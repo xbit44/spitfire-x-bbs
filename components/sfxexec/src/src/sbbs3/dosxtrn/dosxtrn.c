@@ -539,7 +539,7 @@ int main(int argc, char **argv)
 	}
 	if(strcmp(argv[4],"3") && strcmp(argv[4],"4") && strcmp(argv[4],"8") && strcmp(argv[4],"12")) return 17;
     if(strlen(argv[0])>=sizeof(exec_dir)-16 || strlen(argv[1])<4) return 12;
-	sprintf(exec_dir,"%.*s",sizeof(exec_dir)-1,argv[0]);
+	sprintf(exec_dir,"%.*s",(int)(sizeof(exec_dir)-1),argv[0]);
 	p=getfname(exec_dir);
 	*p=0;
     /* Native System32 convention: one exact basename, no alternate attempts.

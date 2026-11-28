@@ -687,8 +687,18 @@ AlphaControlResponse AlphaRuntimeHost::start() {
     if (configuration_) (void)journal_->configure(configuration_->logging);
     for(std::size_t i=0;i<std::min<std::size_t>(8,credential_issues.size());++i){const auto& issue=credential_issues[i];journal_->problem(application::AttentionKind::saved_connection_unavailable,issue.connection,issue.diagnostic);}
     if(credential_issues.size()>8)journal_->problem(application::AttentionKind::saved_connection_unavailable,"Additional saved connections: "+std::to_string(credential_issues.size()-8),"additional_saved_connections_unavailable");
-    if(file_bindings.state!=platform::win32::PortableFileBindingState::ready||file_bindings.deferred)
+    if(file_bindings.state!=platform::win32::PortableFileBindingState::ready)
         journal_->problem(application::AttentionKind::work_preserved,"Portable file identity snapshot","file_identity_snapshot_unavailable_preserved");
+    else if(file_bindings.deferred){
+        auto path=file_bindings.first_unresolved_path;
+        constexpr std::string_view label="File recovery record needs review";
+        constexpr std::size_t max_path_size=128-label.size()-3-std::string_view(". See BBS Health Check.").size();
+        const bool include_path=path.size()<=max_path_size&&
+            std::none_of(path.begin(),path.end(),[](unsigned char c){return c<32||c>=127;});
+        auto resource=std::string(label);
+        if(include_path)resource+=" ("+path+")";
+        journal_->problem(application::AttentionKind::work_preserved,std::move(resource),"file_identity_snapshot_unresolved_preserved");
+    }
     retained_logs_ = journal_->snapshot();
     if(!initialize_clamav_locked())return fail_recovery_locked("clamav_initial_scan_policy_failed");
     const auto controls = platform::win32::load_alpha_node_controls(installation_root_, owner_sid_);

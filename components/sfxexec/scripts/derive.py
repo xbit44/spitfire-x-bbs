@@ -56,7 +56,7 @@ def main():
 		if(!*argv[3] || *end || node<1 || node>SFX_NODE_MAX) return 11;
 	}
 	if(strlen(argv[0])>=sizeof(exec_dir)-16 || strlen(argv[1])<4) return 12;
-	sprintf(exec_dir,"%.*s",sizeof(exec_dir)-1,argv[0]);''')
+	sprintf(exec_dir,"%.*s",(int)(sizeof(exec_dir)-1),argv[0]);''')
     launcher=replace(launcher,'for(i=0;i<2;i++) {','for(i=0;i<1;i++) {')
     launcher=replace(launcher,'DllName=VDD_FILENAME;\t/* try again with no path (for Windows Vista) */','/* Strict full-path load only. Never fall back to any other DLL. */')
     launcher=replace(launcher,'\tvdd_str(VDD_LOAD_INI_FILE, ini_fname);','''	if(vdd_op(SFX_VDD_PAIR)!=SFX_PAIR_WORD || vdd_str(SFX_VDD_BIND,argv[6])!=SFX_PAIR_WORD) {

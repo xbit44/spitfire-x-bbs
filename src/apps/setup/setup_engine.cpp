@@ -82,7 +82,7 @@ std::array<std::vector<std::uint8_t>, current_program_count> payload() {
     expected+="PE32-DLL "+sha256(resource(240))+"\nINI-PRESERVE "+sha256(resource(241))+"\n";
     require(manifest==expected,"setup_payload_hash_mismatch");
     require(sha256(resource(240))==qualified_door_driver_sha256,"setup_dos_driver_not_exact");
-    require(sha256(result[dos_launcher_program_index])=="7512CC632275C310C29E3C8FF5554270C4C7885CF637A1528CCC8A47A101FBA2","setup_dos_launcher_not_exact");
+    require(sha256(result[dos_launcher_program_index])=="C12F491B4B9EB5FE8C713DD0A33BC29F217C1E40FC3017006F90DF8B2DABEF10","setup_dos_launcher_not_exact");
     require(sha256(result[5])=="F6C7E6079AA68F3C10A902A8CC90257C8F0BA158FCEEC76EDA0C9E2CBB7DFB91","setup_message_helper_not_approved");
     require(sha256(result[6])=="D813790C72BA1EDDA5F2E920719798E05A0DF4D722C2E557A32A1678C800F998","setup_packet_helper_not_exact");
     require(sha256(result[file_transfer_program_index])=="8B87D172E85FE23AA792A984E69DC305292A74D125F7414B7607218B487479A4","setup_general_file_helper_not_exact");

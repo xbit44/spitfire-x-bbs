@@ -30,6 +30,8 @@ FilePayloadLease open_ftn_received(application::IFtnMailStorage&,const installat
     const application::FtnIngressReceipt&,const std::function<bool()>&,bool mutable_file=true,
     std::string_view resolved_network={});
 std::string ftn_bad_original_name(const application::FtnIngressReceipt&);
+// Throw if any managed candidate exists or cannot be checked.
+void verify_ftn_original_absent(const installation::Receipt&,const application::FtnIngressReceipt&);
 void migrate_ftn_inbound(application::IFtnMailStorage&,const installation::Receipt&,
     const std::function<bool()>&);
 }

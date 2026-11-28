@@ -930,7 +930,7 @@ if(WIN32)
     target_compile_definitions(sfx_door_bulletin_source_tests PRIVATE WINVER=0x0601 _WIN32_WINNT=0x0601 WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
     sfx_configure_test_executable(sfx_door_bulletin_source_tests)
     add_executable(sfx_portable_file_binding_tests EXCLUDE_FROM_ALL test/platform/portable_file_binding_tests.cpp)
-    target_link_libraries(sfx_portable_file_binding_tests PRIVATE sfx_file_payload_win32 sfx_platform_win32_phase3a)
+    target_link_libraries(sfx_portable_file_binding_tests PRIVATE sfx_file_payload_win32 sfx_platform_win32_phase3a sfx::libsodium)
     sfx_configure_test_executable(sfx_portable_file_binding_tests)
     target_compile_definitions(sfx_file_payload_win32 PRIVATE WINVER=0x0601 _WIN32_WINNT=0x0601 WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
     sfx_configure_portable_target(sfx_file_payload_win32)
@@ -1033,7 +1033,7 @@ if(WIN32)
         src/platform/win32/src/offline_account_administration.cpp
         src/platform/win32/src/offline_file_administration.cpp)
     target_include_directories(sfx_account_administration_win32 PUBLIC src/platform/win32/include)
-    target_link_libraries(sfx_account_administration_win32 PUBLIC sfx_alpha_win32 sfx::authentication sfx_platform_win32_phase3a sfx::archive PRIVATE sfx_file_configuration_win32 sfx_file_administration_win32 sfx_file_backup_win32)
+    target_link_libraries(sfx_account_administration_win32 PUBLIC sfx_alpha_win32 sfx::authentication sfx_platform_win32_phase3a sfx::archive PRIVATE sfx_file_configuration_win32 sfx_file_administration_win32 sfx_file_backup_win32 sfx_ftn_native_win32)
     target_compile_definitions(sfx_account_administration_win32 PRIVATE
         WINVER=0x0601 _WIN32_WINNT=0x0601 WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
     sfx_configure_portable_target(sfx_account_administration_win32)
@@ -1179,7 +1179,7 @@ if(WIN32)
     # External matched DOS component. Its GPL source/notices remain separate;
     # neither Runtime nor Config links this executable or the VDD.
     set(SFX_DOS_DRIVER "${CMAKE_CURRENT_SOURCE_DIR}/build/sfxsys-r2/V-T/SFXSYS/SYSTEM32/SFXEXEC.DLL" CACHE FILEPATH "Exact reviewed SFXEXEC core")
-    set(SFX_DOS_LAUNCHER "${CMAKE_CURRENT_SOURCE_DIR}/build/sfxexec-dos-compile-normal-r1/drive/SRC/DOSXTRN/SFXDOOR.EXE" CACHE FILEPATH "Matched 16-bit DOS launcher")
+    set(SFX_DOS_LAUNCHER "${CMAKE_CURRENT_SOURCE_DIR}/build/sfxexec-dos-compile-codeql5-r1/drive/SRC/DOSXTRN/SFXDOOR.EXE" CACHE FILEPATH "Matched 16-bit DOS launcher")
     set(SFX_DOS_PAIR "${CMAKE_CURRENT_BINARY_DIR}/dos-pair")
     file(MAKE_DIRECTORY "${SFX_DOS_PAIR}")
     add_custom_command(OUTPUT "${SFX_DOS_PAIR}/pair_hashes.hpp"

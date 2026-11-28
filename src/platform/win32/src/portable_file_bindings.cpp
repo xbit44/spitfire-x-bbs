@@ -91,7 +91,10 @@ PortableFileBindingResult configure_portable_file_bindings(const fs::path& root)
                 auto context=std::make_shared<Context>();context->snapshot=*snapshot;
                 for(const auto& record:snapshot->records){
                     if(record.active){context->objects.emplace(ObjectKey{record.volume,record.native_id,record.created},application::FileObjectIdentity{record.logical_volume,record.logical_id});++result.recorded;}
-                    else ++result.deferred;
+                    else {
+                        ++result.deferred;
+                        if(result.first_unresolved_path.empty())result.first_unresolved_path=record.relative;
+                    }
                 }
                 result.state=PortableFileBindingState::ready;
                 if(result.deferred)result.diagnostics.push_back("file_identity_unconfirmed_work_preserved");
@@ -124,6 +127,37 @@ void record_portable_new_file(const fs::path& path,HANDLE file){
 }
 void record_portable_removed_file(const fs::path& path,const application::FileObjectIdentity& logical){
     std::lock_guard<std::mutex> lock(context_mutex);if(active_context&&inside(path,active_context->snapshot.root)&&owned_relative(relative_under(path,active_context->snapshot.root)))removed_objects[active_context->snapshot.root].emplace(logical.volume,logical.file_id);
+}
+void retire_missing_ftn_file_identity(const fs::path& root,const std::wstring& owner,
+    const application::FilePayloadIdentity& expected,const fs::path& original,
+    const fs::path& alternate,bool acknowledged,const std::function<void()>& commit){
+    std::lock_guard<std::mutex> lock(publication_mutex);
+    const auto bad=fs::path(L"FTN")/L"Bad";
+    require(safe_relative(original)&&safe_relative(alternate)&&same(original.parent_path(),bad)&&
+        same(alternate.parent_path(),bad),"ftn_missing_original_path_invalid");
+    const auto key=load_portable_board_key(root);
+    require(static_cast<bool>(key),"file_identity_board_key_unavailable");
+    auto snapshot=read_snapshot(root,*key.value);
+    const auto actual=root_identity(root);
+    require(snapshot&&same(snapshot->root,root)&&snapshot->volume==actual.first&&snapshot->root_id==actual.second,
+        "ftn_missing_original_snapshot_unavailable");
+    const auto item=std::find_if(snapshot->records.begin(),snapshot->records.end(),[&](const auto& record){
+        return record.logical_volume==expected.volume&&record.logical_id==expected.file_id;
+    });
+    if(item==snapshot->records.end()){
+        require(acknowledged,"ftn_missing_original_record_unavailable");
+        return;
+    }
+    const auto path=normalized(fs::u8path(item->relative));
+    require(!item->active&&(same(path,original)||same(path,alternate))&&item->bytes==expected.bytes&&
+        item->digest==expected.sha256,"ftn_missing_original_record_changed");
+    // Check the selected archived path again immediately before the write.
+    const auto pins=pin_path(root,path);
+    require(GetFileAttributesW(native(root/path).c_str())==INVALID_FILE_ATTRIBUTES&&
+        GetLastError()==ERROR_FILE_NOT_FOUND,"ftn_missing_original_file_present");
+    commit();
+    snapshot->records.erase(item);
+    publish(root,owner,*snapshot,*key.value,{});
 }
 bool portable_file_initialization_pending(const fs::path& root)noexcept{
     try{const auto proof=inst::read_file(root/L"Config"/L"file-identities.initialize",4096);const auto actual=root_identity(root);

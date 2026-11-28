@@ -68,7 +68,7 @@ bool message_valid(sqlite3* db,std::int64_t id){
     const auto kind=q.int64(0),echo=q.int64(1),ordinal=q.int64(5);
     if((kind<0 || kind>2) || (kind==0?echo<=0:echo!=0) || ordinal<1 ||
        !app::valid_utc_seconds(q.int64(6)) || q.text(7)!="cp437" ||
-       app::validate_message_subject(message_detail::bytes(q,2),true)!=app::MessageValidation::valid)return false;
+       !message_detail::stored_subject_valid(message_detail::bytes(q,2),q.is_null(10)))return false;
     if(kind!=0 && message_detail::permanent_flag(db,{id}))return false;
     {SqliteStatement state(db,"SELECT recipient_account_id FROM sfx_message_recipient_state WHERE message_id=?1","check exact recipient-state relationship");state.bind(1,id);
         if(q.is_null(9)){if(state.row())return false;}
@@ -96,7 +96,7 @@ bool message_valid(sqlite3* db,std::int64_t id){
             message_detail::bytes(q,3)==derived.off.text.canonical_lf && q.int64(4)==derived.off.extent;
     }
     const auto body=app::normalize_message_body(message_detail::bytes(q,3),app::kMaximumMessageLines);
-    return body && static_cast<std::int64_t>(body.rows.size())==q.int64(4) && app::validate_message_save(message_detail::bytes(q,2),body)==app::MessageValidation::valid;
+    return body && static_cast<std::int64_t>(body.rows.size())==q.int64(4) && app::validate_message_save({},body)==app::MessageValidation::valid;
 }
 void remove_public(sqlite3* db,std::int64_t message){
     if(message_detail::permanent_flag(db,{message}))message_detail::conflict();

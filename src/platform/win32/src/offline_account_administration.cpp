@@ -17,6 +17,7 @@
 #include "sfx/platform/win32/file_configuration.hpp"
 #include "sfx/platform/win32/file_backup.hpp"
 #include "sfx/platform/win32/ftn_native_session.hpp"
+#include "sfx/platform/win32/ftn_native_custody.hpp"
 #include "../../common/ftn_history_recovery.hpp"
 #include "sfx/platform/win32/portable_file_bindings.hpp"
 #include "sfx/adapters/authentication/sodium_authentication.hpp"
@@ -121,6 +122,35 @@ public:
     app::FtnHeldControlResponse ftn_held(const app::FtnHeldControlRequest& request){
         if(authority_!=app::LocalAccountAuthority::installation_owner||!guard_.acquired())return {};
         return app::execute_ftn_held_control(*storage_,{true,{}},request);
+    }
+    void acknowledge_missing_ftn_original(const app::Identifier128& id){
+        using installation::require;
+        const app::MessageConfigurationActor actor{true,{}};
+        const auto config=ftn_configuration();
+        require(config&&config.value&&config.value->settings.mode!=app::FtnMailerMode::external_binkd,
+            "ftn_missing_original_external_custody");
+        const auto result=storage_->ftn_ingress_receipt(actor,id);
+        require(result&&result.value,"ftn_missing_original_receipt_unavailable");
+        const auto& receipt=*result.value;
+        const bool acknowledged=receipt.reason==app::kFtnMissingCollisionOriginalAcknowledged;
+        require(receipt.state==app::FtnIngressState::held&&
+            (receipt.reason==app::kFtnMessageIdCollision||acknowledged)&&
+            receipt.proof!=app::FtnIngressProof::external_packet&&app::ftn_message_wire_name(receipt.file.name)&&
+            receipt.file.size>0&&receipt.received==receipt.file.size,"ftn_missing_original_receipt_ineligible");
+        const auto checkpoint=storage_->ftn_ingress_checkpoint(actor,id);
+        require(checkpoint&&checkpoint.value&&checkpoint.value->has_value()&&
+            (**checkpoint.value).bytes==receipt.received&&(**checkpoint.value).sha256==receipt.digest,
+            "ftn_missing_original_checkpoint_unavailable");
+        verify_ftn_original_absent(installation::read_receipt(root_,owner_),receipt);
+        const auto bad=std::filesystem::path(L"FTN")/L"Bad";
+        retire_missing_ftn_file_identity(root_,owner_,**checkpoint.value,bad/std::filesystem::u8path(receipt.file.name),
+            bad/std::filesystem::u8path(ftn_bad_original_name(receipt)),acknowledged,[&]{
+                const auto status=storage_->advance_ftn_ingress(actor,id,receipt.received,receipt.received,receipt.digest,
+                    app::FtnIngressState::held,app::kFtnMissingCollisionOriginalAcknowledged);
+                require(status.operation!="ftn_missing_original_other_held_messages",
+                    "ftn_missing_original_other_held_messages");
+                require(status.succeeded(),"ftn_missing_original_receipt_still_needed");
+            });
     }
     app::StorageResult<app::FtnRetentionPreview> preview_ftn_retention(const app::FtnTransferToken& token,const app::FtnConfiguration& c){
         if(authority_!=app::LocalAccountAuthority::installation_owner||!guard_.acquired())return {{app::StorageErrorCode::permission_denied,"FTN retention review owner required"},{}};
@@ -436,6 +466,18 @@ application::LocalMessageConfigurationResult offline_change_message_configuratio
 application::LocalQwkPolicyResult offline_qwk_policy_snapshot(const std::filesystem::path& root,const std::wstring& owner){try{OfflineSession session(root,owner);return session.qwk_policy_snapshot();}catch(...){return {};}}
 application::StorageResult<application::FtnConfiguration> offline_ftn_configuration(const std::filesystem::path& root,const std::wstring& owner){try{OfflineSession session(root,owner);return session.ftn_configuration();}catch(...){return {{application::StorageErrorCode::io,"offline FTN configuration unavailable"},{}};}}
 application::FtnHeldControlResponse offline_ftn_held(const std::filesystem::path& root,const std::wstring& owner,const application::FtnHeldControlRequest& request){try{OfflineSession session(root,owner);return session.ftn_held(request);}catch(...){return {};}}
+std::string acknowledge_missing_ftn_original(const std::filesystem::path& root,const std::wstring& owner,
+    const application::Identifier128& id){
+    try{
+        OfflineSession session(root,owner);
+        session.acknowledge_missing_ftn_original(id);
+        return {};
+    }catch(const std::exception& error){
+        return error.what();
+    }catch(...){
+        return "ftn_missing_original_acknowledgment_unavailable";
+    }
+}
 application::StorageResult<application::FtnRetentionPreview> offline_preview_ftn_retention(const std::filesystem::path& root,const std::wstring& owner,const application::FtnTransferToken& token,const application::FtnConfiguration& c){try{OfflineSession session(root,owner);return session.preview_ftn_retention(token,c);}catch(...){return {{application::StorageErrorCode::io,"offline FTN retention review unavailable"},{}};}}
 application::StorageResult<application::FtnConfigurationChangeResult> offline_change_ftn_configuration(const std::filesystem::path& root,const std::wstring& owner,const application::FtnTransferToken& token,const application::FtnConfiguration& c){try{OfflineSession session(root,owner);return session.change_ftn_configuration(token,c);}catch(...){return {{application::StorageErrorCode::io,"offline FTN configuration save unconfirmed"},{}};}}
 application::ChatConfigurationResult offline_chat_configuration(const std::filesystem::path& root,const std::wstring& owner){try{OfflineSession session(root,owner);return session.chat_configuration();}catch(...){return {};}}

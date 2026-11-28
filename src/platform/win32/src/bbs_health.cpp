@@ -77,8 +77,9 @@ BbsHealthReport run_bbs_health_check(const std::filesystem::path& root,const std
             bindings_ok?L"The authenticated file-identity snapshot belongs to this folder and has no retained unresolved entries. Payload contents were not rehashed by this check.":
             bindings.state==PortableFileBindingState::different_host?L"File records still belong to the source copy; this folder needs preparation.":
             bindings.state==PortableFileBindingState::missing?L"The file-identity snapshot is missing. No replacement snapshot was created.":
-            bindings.deferred?L"Unresolved file records retained: "+std::to_wstring(bindings.deferred)+L". Their files and earlier proofs were preserved.":L"The file-identity snapshot or its board key could not be verified.",
-            bindings_ok?L"":L"Preserve this folder and review the matching complete recovery copy. Use preparation for a copied board; restore missing matching files before retrying. This check does not initialize or repair file records.");
+            bindings.deferred?L"Unresolved file records: "+std::to_wstring(bindings.deferred)+L". First path: "+
+                wide(bindings.first_unresolved_path)+L". Earlier file records were preserved.":L"The file-identity snapshot or its board key could not be verified.",
+            bindings_ok?L"":L"Review the matching backup or recovery copy. For a missing FTN bundle, check Held Mail for the saved receipt. Use preparation for a copied board.");
         const auto configured_path=[&](const std::string& value,bool directory,const wchar_t* subject){check_budget();auto path=resolve_portable_owned_path(root,std::filesystem::u8path(value));if(path.is_relative())path=(root/path).lexically_normal();const auto state=local_path_state(path,directory,check_budget);
             if(state==PathState::missing)add(result,BbsHealthState::needs_attention,subject,wide(value),L"Restore or reconnect this configured resource. External files need their own copy; paths were not rewritten.");
             else if(state!=PathState::present)add(result,BbsHealthState::could_not_check,subject,wide(value),L"This path is remote, redirected, inaccessible or outside the supported local check scope. Review it separately; no remote target was probed.");};
@@ -110,7 +111,22 @@ BbsHealthReport run_bbs_health_check(const std::filesystem::path& root,const std
         if(!valid){add(result,budget.expired||(cancelled&&cancelled())?BbsHealthState::could_not_check:BbsHealthState::needs_attention,L"Database integrity",L"The complete supported-schema/integrity/reference checks did not pass or finish. No data or holds were changed.",L"Preserve Data and review the matching recovery copy; rerun after resolving access or cancellation.");}
         else{
             add(result,BbsHealthState::ok,L"Database integrity",L"Supported schema, SQLite integrity, retained schema constraints and foreign-key references passed using an immutable read-only connection.");
-            sql::SqliteStatement holds(raw,"SELECT count(*) FROM sfx_message_integrity_holds","inspect existing message holds without changing them");if(holds.row()&&holds.int64(0))add(result,BbsHealthState::needs_attention,L"Message holds",L"Existing message-integrity holds are still set.",L"Review the original findings through message maintenance. This Health Check does not clear holds.");
+            sql::SqliteStatement holds(raw,
+                "SELECT h.scope,h.findings,COALESCE(e.name,'') FROM sfx_message_integrity_holds h LEFT JOIN sfx_local_echoes e ON e.echo_id=h.scope ORDER BY h.scope LIMIT 256",
+                "read message hold scopes and counts");
+            while (holds.row()) {
+                const auto scope = holds.int64(0);
+                const auto count = holds.int64(1);
+                const auto name = wide(holds.text(2));
+                auto subject = std::wstring(L"Message holds - ");
+                if (scope == 0) subject += L"Shared store";
+                else if (scope == -1) subject += L"Private mail";
+                else if (name.empty()) subject += L"Echo ID " + std::to_wstring(scope);
+                else subject += name + L" (Echo ID " + std::to_wstring(scope) + L")";
+                add(result, BbsHealthState::needs_attention, std::move(subject),
+                    std::to_wstring(count) + (count == 1 ? L" finding remains on hold." : L" findings remain on hold."),
+                    L"Open Tools & Maintenance > Backup & Restore. Select Message Integrity and review the last result. With the BBS running, choose Check Integrity Now to recheck.");
+            }
             sql::SqliteStatement callers(raw,"SELECT count(*) FROM sfx_accounts","inspect caller records");if(callers.row())add(result,BbsHealthState::ok,L"Caller records",L"Caller record count: "+std::to_wstring(callers.int64(0))+L". Database references were checked; authentication was not attempted.");
             sql::SqliteStatement areas(raw,"SELECT storage_path FROM sfx_file_area_paths ORDER BY area_id LIMIT 1000","inspect configured file paths");std::size_t area_count{};while(areas.row()){++area_count;configured_path(areas.text(0),true,L"File Area path");}
             add(result,BbsHealthState::ok,L"File Area configuration",L"Configured storage paths inspected: "+std::to_wstring(area_count)+L". Payload bytes and unfinished job outcomes were not modified or replayed.");

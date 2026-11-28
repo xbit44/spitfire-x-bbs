@@ -6,6 +6,9 @@ bool same(std::string,std::string);
 }
 namespace message_detail {
 namespace app = sfx::application;
+bool stored_subject_valid(std::string_view subject,bool remote){
+    return app::validate_message_subject(subject,true,remote?71:app::kMessageSubjectCells)==app::MessageValidation::valid;
+}
 [[noreturn]] void unavailable() {
     throw StorageFailure(StorageErrorCode::not_found, "message unavailable", SQLITE_NOTFOUND);
 }
@@ -144,7 +147,7 @@ app::OpenedMessage load(sqlite3* db, const app::MessageActor& caller, const Auth
         (h.target.recipient != caller.account ||
             (h.inbox_removed && !(list_review && list_deletion(db,id).inbox)))) unavailable();
     h.subject = bytes(q,6); h.from = q.text(12);
-    if(app::validate_message_subject(h.subject,true,h.author?app::kMessageSubjectCells:71)!=app::MessageValidation::valid)
+    if(!stored_subject_valid(h.subject,!h.author))
         throw StorageFailure(StorageErrorCode::corrupt,"invalid stored message subject",SQLITE_CORRUPT);
     if(!h.author){if(q.is_null(23)||q.is_null(24))throw StorageFailure(StorageErrorCode::corrupt,"remote message identity missing",SQLITE_CORRUPT);h.remote_author=app::MessageHeader::RemoteAuthor{q.text(23),q.text(24),h.from};}
     if(!q.is_null(26))h.target.remote=app::MessageRemoteTarget{q.text(26),q.text(27),q.text(28),q.text(29)};
@@ -174,7 +177,7 @@ app::OpenedMessage load(sqlite3* db, const app::MessageActor& caller, const Auth
         }else result.body=app::normalize_message_body(bytes(q,7),app::kMaximumMessageLines);
     }else if(body)result.body=app::normalize_message_body(bytes(q,7),app::kMaximumMessageLines);
     if (body && !result.original_source && (!result.body || result.body.rows.size() != static_cast<std::size_t>(q.int64(8)) ||
-        app::validate_message_save(h.subject.size()==71&&h.remote_author?std::string_view{}:std::string_view(h.subject),result.body) != app::MessageValidation::valid)
+        app::validate_message_save({},result.body) != app::MessageValidation::valid)
         )
         throw StorageFailure(StorageErrorCode::corrupt,"invalid stored local message",SQLITE_CORRUPT);
     if(body && !result.original_source && policy.second){

@@ -34,7 +34,67 @@ int main(int argc,char** argv){try{
     check(db.shutdown().succeeded(),"stop for account revision change fixture");{internal::SqliteConnection q(file,SQLITE_OPEN_READWRITE,std::chrono::milliseconds(100),false);q.exec("UPDATE sfx_accounts SET revision=revision+1 WHERE account_id=2","fixture account revision changes after owner review");}check(db.start().succeeded(),"reopen real ledger");held_state(db,f,app::FtnIngressState::processing);const auto stale=db.import_ftn_message(owner,f.request);check(!stale&&stale.status.operation=="FTN reviewed recipient is stale","commit rechecks account rather than following stale decision");held_state(db,f,app::FtnIngressState::held);
     conflict.previous_resolution=choice.operation;check(bool(db.resolve_ftn_recipient(owner,conflict)),"new explicit review supersedes stale account through CAS");check(bool(db.resolve_ftn_recipient(owner,choice)),"old reply reconciliation does not reactivate old choice");held_state(db,f,app::FtnIngressState::processing);const auto imported=db.import_ftn_message(owner,f.request);if(!imported)std::cerr<<imported.status.operation<<'\n';check(imported&&imported.value->message,"current resolution imports original message");const app::MessageActor bob{id(3),3,1,1},alice{id(2),2,2,1};const auto body=db.open_message(bob,imported.value->message->id);check(body&&body.value->header.to=="Unknown Remote To"&&!body.value->header.author,"remote To and author retained separately from chosen local recipient");check(!db.open_message(alice,imported.value->message->id),"no delivery to superseded recipient");check(db.import_ftn_message(owner,f.request).value->replayed,"repeat exact import does not deliver twice");conflict.operation=id(502);conflict.previous_resolution=id(501);check(!db.resolve_ftn_recipient(owner,conflict),"committed message cannot be reassigned");check(db.held_ftn_messages(owner,{},10).value->empty(),"completed constituent leaves unresolved page");
     auto direct=held_fixture(db,c,2,true);check(!db.import_ftn_message(owner,direct.request),"direct unknown recipient not caught by Sysop");check(db.record_ftn_held_message(owner,direct.held).succeeded(),"nonsecure observation keeps original receipt");held_state(db,direct,app::FtnIngressState::held);app::FtnRecipientResolutionRequest direct_choice{id(510),direct.held.operation,{},c.revision,3,1};check(bool(db.resolve_ftn_recipient(owner,direct_choice)),"explicit local recipient does not need fabricated session authentication");c.settings.allow_direct_local_netmail=false;check(bool(db.change_ftn_configuration(owner,id(21).bytes,c)),"direct admission disabled after review");c=*db.ftn_configuration(owner).value;direct.request.expected_configuration_revision=c.revision;held_state(db,direct,app::FtnIngressState::processing);check(!db.import_ftn_message(owner,direct.request),"owner resolution cannot bypass current direct admission policy");held_state(db,direct,app::FtnIngressState::held);
+    auto collision=held_fixture(db,c,3);
+    collision.held.reason=app::kFtnMessageIdCollision;
+    check(db.record_ftn_held_message(owner,collision.held).succeeded(),"record collision rejection");
+    const auto acknowledge=[&](const auto& f){
+        const auto& p=f.held.payload;
+        return db.advance_ftn_ingress(owner,f.request.ingress,p.bytes,p.bytes,p.sha256,
+            app::FtnIngressState::held,app::kFtnMissingCollisionOriginalAcknowledged);
+    };
+    check(!acknowledge(direct),"unrelated hold cannot be acknowledged by the collision repair");
+    auto pending=held_fixture(db,c,4);
+    pending.held.reason=app::kFtnMessageIdCollision;
+    check(db.record_ftn_held_message(owner,pending.held).succeeded(),"another held collision");
+    const app::FtnReprocessRequest retry{id(900),pending.request.ingress,{},c.revision};
+    check(bool(db.request_ftn_reprocess(owner,retry)),"queue a valid retry before acknowledgment");
+    check(!acknowledge(pending),"pending replay protects its still-required original");
+    check(db.finish_ftn_reprocess(owner,retry.operation,false,"ftn_message_id_content_collision").succeeded(),
+        "record the rejected synthetic retry");
+    auto mixed=pending.held;
+    mixed.operation=id(902);
+    mixed.message_index=1;
+    mixed.reason="ftn_recipient_unmatched";
+    check(db.record_ftn_held_message(owner,mixed).succeeded(),"retain a different rejection in the same bundle");
+    const auto& mixed_payload=pending.held.payload;
+    check(db.advance_ftn_ingress(owner,pending.request.ingress,mixed_payload.bytes,mixed_payload.bytes,
+        mixed_payload.sha256,app::FtnIngressState::held,app::kFtnMessageIdCollision).succeeded(),
+        "restore the original's first rejection reason");
+    check(acknowledge(pending).operation=="ftn_missing_original_other_held_messages",
+        "another actionable message prevents closing the bundle and reports the specific reason");
+    check(acknowledge(collision).succeeded()&&acknowledge(collision).succeeded(),"acknowledgment is idempotent");
+    review_query.ingress=collision.request.ingress;
+    review=db.ftn_held_review(owner,review_query);
+    check(review&&review.value->rows.front().reason==app::kFtnMissingCollisionOriginalAcknowledged&&
+        review.value->messages.front().reason==app::kFtnMessageIdCollision,"historical rejection survives");
+    check(!db.request_ftn_reprocess(owner,{id(901),collision.request.ingress,{},c.revision}),
+        "acknowledged missing original cannot be queued again");
+    auto ambiguous=held_fixture(db,c,5);
+    ambiguous.held.reason=app::kFtnMessageIdCollision;
+    check(db.record_ftn_held_message(owner,ambiguous.held).succeeded(),"record first collision in mixed bundle");
+    auto second_collision=ambiguous.held;
+    second_collision.operation=id(903);
+    second_collision.message_index=1;
+    check(db.record_ftn_held_message(owner,second_collision).succeeded(),"record second collision in mixed bundle");
+    auto conflicting_controls=ambiguous.held;
+    conflicting_controls.operation=id(904);
+    conflicting_controls.message_index=2;
+    conflicting_controls.reason="ftn_message_identity_or_controls_ambiguous";
+    check(db.record_ftn_held_message(owner,conflicting_controls).succeeded(),"record ambiguous FTN controls in same bundle");
+    const auto& ambiguous_payload=ambiguous.held.payload;
+    check(db.advance_ftn_ingress(owner,ambiguous.request.ingress,ambiguous_payload.bytes,ambiguous_payload.bytes,
+        ambiguous_payload.sha256,app::FtnIngressState::held,app::kFtnMessageIdCollision).succeeded(),
+        "publish the first rejection as the bundle reason");
+    check(acknowledge(ambiguous).succeeded(),"a missing collision bundle can also contain a conflicting-controls rejection");
+    review_query.ingress=ambiguous.request.ingress;
+    review=db.ftn_held_review(owner,review_query);
+    check(review&&review.value->messages.size()==3&&review.value->messages[0].reason==app::kFtnMessageIdCollision&&
+        review.value->messages[1].reason==app::kFtnMessageIdCollision&&
+        review.value->messages[2].reason==conflicting_controls.reason,"all three distinct message observations survive acknowledgment");
     check(db.shutdown().succeeded(),"fixture stopped");check(scalar(file,"SELECT count(*) FROM sfx_ftn_recipient_resolutions")==3,"all three decisions retained separately");check(scalar(file,"SELECT count(*) FROM sfx_local_messages WHERE author_account_id IS NULL")==1,"only one actual private delivery");check(scalar(file,"SELECT count(*) FROM sfx_ftn_ingress WHERE proof=0 AND state=3")==1,"direct receipt retains nonsecure held provenance");check(scalar(file,"SELECT count(*) FROM pragma_foreign_key_check")==0,"held and resolution references valid");
     {internal::SqliteConnection q(file,SQLITE_OPEN_READWRITE,std::chrono::milliseconds(100),false);bool refused=false;try{q.exec("UPDATE sfx_ftn_held_messages SET recipient='Alice'","fixture immutable ledger challenge");}catch(...){refused=true;}check(refused,"database trigger prevents remote To rewrite");refused=false;try{q.exec("DELETE FROM sfx_ftn_recipient_resolutions","fixture immutable resolution challenge");}catch(...){refused=true;}check(refused,"database trigger retains resolution history");}
-    check(db.start().succeeded()&&db.held_ftn_messages(owner,{},10).value->size()==1,"restart retains only unresolved original");check(db.shutdown().succeeded(),"final shutdown");std::cout<<"PASS "<<checks<<" actual SQLite held-message checks (synthetic native custody/authentication)\n";return 0;
+    check(db.start().succeeded()&&db.ftn_held_review(owner,review_query).value->rows.front().reason==
+        app::kFtnMissingCollisionOriginalAcknowledged,"restart retains the acknowledged original history");
+    check(db.held_ftn_messages(owner,{},10).value->size()==7,"other held observations and the original rejections are preserved");
+    check(db.shutdown().succeeded(),"final shutdown");std::cout<<"PASS "<<checks<<" actual SQLite held-message checks (synthetic native custody/authentication)\n";return 0;
 }catch(const std::exception& e){std::cerr<<"FAIL "<<checks<<": "<<e.what()<<'\n';return 1;}}

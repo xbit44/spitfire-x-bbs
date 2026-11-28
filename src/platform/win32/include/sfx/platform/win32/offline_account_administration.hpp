@@ -29,6 +29,8 @@ private:
 application::ChatConfigurationResult offline_chat_configuration(const std::filesystem::path&,const std::wstring&);
 application::StorageResult<application::FtnConfiguration> offline_ftn_configuration(const std::filesystem::path&,const std::wstring&);
 application::FtnHeldControlResponse offline_ftn_held(const std::filesystem::path&,const std::wstring&,const application::FtnHeldControlRequest&);
+std::string acknowledge_missing_ftn_original(const std::filesystem::path&,const std::wstring&,
+    const application::Identifier128&);
 application::StorageResult<application::FtnRetentionPreview> offline_preview_ftn_retention(const std::filesystem::path&,const std::wstring&,const application::FtnTransferToken&,const application::FtnConfiguration&);
 application::StorageResult<application::FtnConfigurationChangeResult> offline_change_ftn_configuration(const std::filesystem::path&,const std::wstring&,const application::FtnTransferToken&,const application::FtnConfiguration&);
 application::ChatConfigurationResult offline_change_chat_configuration(const std::filesystem::path&,const std::wstring&,const application::ChatConfiguration&);

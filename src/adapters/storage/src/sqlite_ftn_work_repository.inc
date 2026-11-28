@@ -62,18 +62,42 @@ application::StorageResult<application::FtnIngressReceipt> SqliteAccountReposito
 }
 application::StorageStatus SqliteAccountRepository::advance_ftn_ingress(const application::MessageConfigurationActor& a,const application::Identifier128& id,std::uint64_t expected,std::uint64_t received,std::optional<application::FtnDigest> digest,application::FtnIngressState state,std::string_view reason){
     namespace app=application;if(!ftn_work_detail::owner(a)||!id.valid()||received<expected||received>app::kFtnTransferMaximumBytes||static_cast<unsigned>(state)>4||!ftn_work_detail::reason(reason))return invalid("validate durable ingress transition");const auto now=impl_->message_utc_now_?impl_->message_utc_now_():0;
-    return impl_->write_result<bool>("advance durable ingress custody",4096,[a,id,expected,received,digest,state,why=std::string(reason),now](sqlite3* db,std::optional<bool>& out){
+    const auto result=impl_->write_result<bool>("advance durable ingress custody",4096,[a,id,expected,received,digest,state,why=std::string(reason),now](sqlite3* db,std::optional<bool>& out){
         message_detail::config_authority(db,a);const auto query=std::string("SELECT ")+ftn_work_detail::ingress_columns+" FROM sfx_ftn_ingress WHERE receipt_id=?1";SqliteStatement prior(db,query.c_str(),"verify exact durable receipt transition");prior.bind(1,id);if(!prior.row())message_detail::unavailable();const auto old=ftn_work_detail::ingress(prior);const bool had_digest=!prior.is_null(12);
         const bool partial=state==app::FtnIngressState::partial,held=state==app::FtnIngressState::held;
         if(received>old.file.size||(partial&&digest)||(!partial&&!held&&(!digest||received!=old.file.size)))message_detail::conflict();
         if(old.received==received&&old.state==state&&old.reason==why&&had_digest==digest.has_value()&&(!digest||ftn_work_detail::same(old.digest,*digest))){out=true;return SQLITE_OK;}
+        if(old.reason==app::kFtnMissingCollisionOriginalAcknowledged)message_detail::conflict();
         if(old.received!=expected||old.state==app::FtnIngressState::processed||(had_digest&&(!digest||!ftn_work_detail::same(old.digest,*digest)))||(old.state!=app::FtnIngressState::partial&&partial))message_detail::conflict();
+        if(why==app::kFtnMissingCollisionOriginalAcknowledged){
+            if(!held||old.state!=app::FtnIngressState::held||old.reason!=app::kFtnMessageIdCollision||
+                !app::ftn_message_wire_name(old.file.name)||old.network.empty()||!had_digest||
+                !digest||received!=old.received||received!=old.file.size)message_detail::conflict();
+            SqliteStatement eligible(db,
+                "SELECT EXISTS(SELECT 1 FROM sfx_ftn_processing_owners o JOIN sfx_ftn_ingress_native n USING(receipt_id) "
+                "WHERE o.receipt_id=?1 AND o.kind=0 AND o.owner_id=?1 AND n.checkpoint_bytes=?2 AND n.prefix_sha256=?3) "
+                "AND NOT EXISTS(SELECT 1 FROM sfx_ftn_reprocess_requests WHERE ingress_id=?1 AND finished=0) "
+                "AND NOT EXISTS(SELECT 1 FROM sfx_ftn_tic_rejections WHERE ingress_id=?1) "
+                "AND NOT EXISTS(SELECT 1 FROM sfx_ftn_tic_retries WHERE ingress_id=?1) "
+                "AND EXISTS(SELECT 1 FROM sfx_ftn_held_messages WHERE ingress_id=?1 AND reason=?4), "
+                "EXISTS(SELECT 1 FROM sfx_ftn_held_messages h WHERE h.ingress_id=?1 "
+                "AND h.reason NOT IN (?4,'ftn_message_identity_or_controls_ambiguous') "
+                "AND NOT EXISTS(SELECT 1 FROM sfx_ftn_toss_progress p "
+                "WHERE p.ingress_id=h.ingress_id AND p.message_index=h.message_index))",
+                "acknowledge only complete rejected message custody with no pending replay");
+            eligible.bind(1,id);eligible.bind(2,static_cast<std::int64_t>(received));eligible.bind(3,*digest);
+            eligible.bind(4,std::string(app::kFtnMessageIdCollision));
+            if(!eligible.row()||!eligible.boolean(0))message_detail::conflict();
+            if(eligible.boolean(1)){out=false;return SQLITE_OK;}
+        }
         SqliteStatement native(db,"SELECT checkpoint_bytes,prefix_sha256 FROM sfx_ftn_ingress_native WHERE receipt_id=?1","bind native custody publication to its flushed verified checkpoint");native.bind(1,id);
         if(native.row()){
             if(partial||received!=static_cast<std::uint64_t>(native.int64(0))||(!held&&(!digest||!ftn_work_detail::same(ftn_work_detail::bytes<32>(native,1),*digest))))message_detail::conflict();
         }
         SqliteStatement update(db,"UPDATE sfx_ftn_ingress SET received_bytes=?2,content_sha256=?3,state=?4,reason=?5,updated_utc=max(updated_utc,?6) WHERE receipt_id=?1","publish flushed durable ingress or incomplete private HOLD");update.bind(1,id);update.bind(2,static_cast<std::int64_t>(received));if(digest)update.bind(3,*digest);else update.bind_null(3);update.bind(4,static_cast<std::int64_t>(state));update.bind(5,why);update.bind(6,now);update.step();if(state==app::FtnIngressState::processed)ftn_retention_detail::record_processed(db,id,now);out=true;return SQLITE_OK;
-    }).status;
+    });
+    if(result&&!*result.value)return {app::StorageErrorCode::conflict,"ftn_missing_original_other_held_messages"};
+    return result.status;
 }
 application::StorageResult<std::optional<application::FilePayloadIdentity>> SqliteAccountRepository::ftn_ingress_checkpoint(const application::MessageConfigurationActor& a,const application::Identifier128& id){
     using Result=std::optional<application::FilePayloadIdentity>;if(!ftn_work_detail::owner(a)||!id.valid())return read_failure<Result>(invalid("validate native FTN checkpoint read"));

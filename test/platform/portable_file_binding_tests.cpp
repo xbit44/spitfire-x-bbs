@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <cwctype>
+#include <sodium.h>
 namespace win=sfx::platform::win32;namespace fs=std::filesystem;namespace app=sfx::application;
 unsigned checks{};void check(bool ok,const char* why){++checks;if(!ok)throw std::runtime_error(why);}
 std::vector<std::uint8_t> read(const fs::path& path){std::ifstream in(path,std::ios::binary);return {std::istreambuf_iterator<char>(in),{}};}
@@ -56,6 +57,40 @@ int main(int argc,char** argv)try{
     const auto bad=copy_to(copied,L"tampered-snapshot");auto tampered=read(bad/L"Config/file-identities.v1");tampered[tampered.size()/2]^=1;write(bad/L"Config/file-identities.v1",{reinterpret_cast<const char*>(tampered.data()),tampered.size()});check(!win::prepare_copied_file_bindings(bad,owner).published&&read(bad/L"Config/file-identities.v1")==tampered,"authenticated metadata alteration refused without overwriting evidence");
     const auto pin_test=copy_to(copied,L"pin-test");const auto moved=root/L"pin-test-moved";check(pin_test.native().rfind(root.native()+L"\\",0)==0&&moved.native().rfind(root.native()+L"\\",0)==0&&!fs::exists(moved),"both native rename fault targets contained in this new fixture");unsigned callbacks{};bool attempted{},blocked{};
     const auto pinned=win::prepare_copied_file_bindings(pin_test,owner,[&]{if(++callbacks==3){attempted=true;blocked=MoveFileExW(pin_test.c_str(),moved.c_str(),MOVEFILE_WRITE_THROUGH)==FALSE;}return false;});check(ready(pinned)&&attempted&&blocked&&fs::exists(pin_test)&&!fs::exists(moved),"actual directory read pins block ancestor replacement while bytes are checked");
+    const auto archived=L"FTN/Bad/missing.mo0";
+    const auto alternate=L"FTN/Bad/missing-alternate.mo0";
+    fs::create_directories(original/L"FTN/Bad");
+    write(original/archived,bytes);
+    const auto capture=win::refresh_portable_file_snapshot(original,owner);
+    check(ready(capture)&&capture.deferred==0,"capture the archived original alongside other files");
+    const auto identity=logical(original/archived);
+    app::FilePayloadIdentity expected{bytes.size(),{},identity.volume,identity.file_id};
+    check(crypto_hash_sha256(expected.sha256.data(),
+        reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size())==0,"exact archived digest");
+    unsigned commits{};
+    const auto commit=[&]{++commits;};
+    const auto retire=[&](bool acknowledged){win::retire_missing_ftn_file_identity(original,owner,expected,archived,alternate,acknowledged,commit);};
+    bool refused{};
+    try{retire(false);}catch(...){refused=true;}
+    check(refused&&!commits&&fs::exists(original/archived),"present original is preserved");
+    check(fs::remove(original/archived),"remove only the synthetic archived original out of band");
+    const auto deferred=win::refresh_portable_file_snapshot(original,owner);
+    check(ready(deferred)&&deferred.deferred==1,"missing archived original is retained as unresolved");
+    const auto warning=win::configure_portable_file_bindings(original);
+    check(warning.first_unresolved_path=="FTN/Bad/missing.mo0","runtime can name the exact unresolved path");
+    const auto snapshot_before=read(original/L"Config/file-identities.v1");
+    auto snapshot_hold=open(original/L"Config/file-identities.v1");
+    refused=false;
+    try{retire(false);}catch(...){refused=true;}
+    check(refused&&commits==1&&read(original/L"Config/file-identities.v1")==snapshot_before,
+        "interrupted retirement keeps the exact file record after the receipt commit");
+    snapshot_hold.reset();
+    retire(true);
+    const auto after=win::configure_portable_file_bindings(original);
+    check(after.state==win::PortableFileBindingState::ready&&after.deferred==0&&after.recorded==initial.recorded,
+        "retry closes only the selected missing record");
+    retire(true);
+    check(commits==2&&same(logical(source_file),original_id),"finished retirement is idempotent and unrelated identity is preserved");
     check(read(original/L"Config/board.key")==key_before&&read(original/L"Work/foreign.tmp")==unknown_before,"original key and unknown work exact after every fault");
     std::cout<<"PASS "<<checks<<" native copied-file identity/pins/partial-history/retry/identical-replacement checks; component only, product journal integration separate\n";return 0;
 }catch(const std::exception& error){std::cerr<<"FAIL "<<checks<<": "<<error.what()<<'\n';return 1;}

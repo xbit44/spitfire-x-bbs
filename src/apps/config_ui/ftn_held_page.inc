@@ -22,6 +22,7 @@ std::wstring ftn_held_reason_name(const std::string& reason){
     if(reason=="ftn_message_import_held")return L"Message import held";
     if(reason=="ftn_message_identity_or_controls_ambiguous")return L"Conflicting message identifiers or controls";
     if(reason=="ftn_message_id_content_collision")return L"Message identifier reused for different content";
+    if(reason==app::kFtnMissingCollisionOriginalAcknowledged)return L"Missing original acknowledged";
     if(reason=="ftn_message_charset_unsupported")return L"Unsupported message character set";
     if(reason=="ftn_message_body_unsupported")return L"Message exceeds supported display limits";
     if(reason=="ftn_tic_password_wrong")return L"TIC password wrong";
@@ -34,7 +35,12 @@ std::wstring ftn_held_reason_name(const std::string& reason){
 void ftn_held_reason_add(State& s,const std::string& reason){auto& h=s.ftn.held;if(std::find(h.reason_codes.begin(),h.reason_codes.end(),reason)!=h.reason_codes.end())return;const auto label=ftn_held_reason_name(reason);h.reason_codes.push_back(reason);SendMessageW(h.reason,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
 std::wstring ftn_held_row_reason(const app::FtnHeldReviewRow& row){if(row.retry_pending)return L"Reviewed retry pending";if(row.state==app::FtnIngressState::processed)return L"Processed";if(row.tic)return ftn_held_reason_name(row.reason);if(row.state==app::FtnIngressState::processing)return L"Processing";return row.reason.empty()?L"Held original":ftn_held_reason_name(row.reason);}
 void ftn_held_buttons(State& s){
-    const auto& h=s.ftn.held;const auto* m=ftn_held_message(s);const bool idle=!h.pending;const bool detail=h.detail&&h.detail->rows.size()==1;const bool mutable_hold=detail&&!h.detail->rows.front().tic&&h.detail->rows.front().state==app::FtnIngressState::held&&!h.detail->rows.front().retry_pending&&h.detail->mode!=app::FtnMailerMode::disabled&&!h.detail->serial_recovery_required;
+    const auto& h=s.ftn.held;const auto* m=ftn_held_message(s);const bool idle=!h.pending;const bool detail=h.detail&&h.detail->rows.size()==1;const bool mutable_hold=detail&&!h.detail->rows.front().tic&&h.detail->rows.front().state==app::FtnIngressState::held&&!h.detail->rows.front().retry_pending&&h.detail->rows.front().reason!=app::kFtnMissingCollisionOriginalAcknowledged&&h.detail->mode!=app::FtnMailerMode::disabled&&!h.detail->serial_recovery_required;
+    const bool missing_review=detail&&!h.detail->rows.front().tic&&!h.detail->rows.front().retry_pending&&
+        h.detail->rows.front().state==app::FtnIngressState::held&&
+        (h.detail->rows.front().reason==app::kFtnMessageIdCollision||
+         h.detail->rows.front().reason==app::kFtnMissingCollisionOriginalAcknowledged);
+    EnableWindow(GetDlgItem(s.pages[36],IDC_FTN_HELD_ACK_MISSING),idle&&missing_review&&s.mode==State::ConnectionMode::offline);
     EnableWindow(GetDlgItem(s.pages[36],IDC_FTN_HELD_RESOLVE),idle&&mutable_hold&&m&&m->local_private&&!m->committed&&SendMessageW(h.accounts,CB_GETCURSEL,0,0)>=0);
     const bool mutable_tic=detail&&h.detail->tic&&h.detail->rows.front().tic&&h.detail->rows.front().state!=app::FtnIngressState::processed&&!h.detail->rows.front().retry_pending&&h.detail->mode!=app::FtnMailerMode::disabled&&!h.detail->serial_recovery_required;
     EnableWindow(GetDlgItem(s.pages[36],IDC_FTN_HELD_REPROCESS),idle&&(mutable_tic||(mutable_hold&&app::ftn_message_wire_name(h.detail->rows.front().file))));
@@ -49,7 +55,9 @@ void ftn_held_buttons(State& s){
 std::wstring ftn_held_help(const std::string& reason){
     if(reason=="ftn_recipient_unmatched"||reason=="ftn_recipient_ambiguous"||reason=="ftn_recipient_stale")return L"Review the original To and choose the intended active local recipient below. Save that choice, then request Reprocess Original.";
     if(reason=="ftn_echo_receive_not_authorized")return L"Review this network's echo mapping and the hub connection. Normal setup links your hub automatically. Connection > Advanced > Echo Access Exceptions contains any saved restrictions. Save a correction, then reload Details and request Reprocess Original.";
-    if(reason=="ftn_message_identity_or_controls_ambiguous"||reason=="ftn_message_id_content_collision")return L"This message has conflicting identifiers or reuses an identifier for different content. Other valid messages can be imported. The complete original stays intact; ask the sending Sysop to review this message. SFX will not invent a replacement identifier.";
+    if(reason==app::kFtnMissingCollisionOriginalAcknowledged)return L"Original rejection: message identifier reused for different content. The Sysop acknowledged the missing original. The saved receipt remains available for review.";
+    if(reason==app::kFtnMessageIdCollision)return L"A message reused an identifier for different content. Review it with the sending Sysop. If the original is missing and you choose to close it, stop the BBS and use Acknowledge Missing Original.";
+    if(reason=="ftn_message_identity_or_controls_ambiguous")return L"This message has conflicting identifiers. Review it with the sending Sysop. Other valid messages can be imported.";
     if(reason=="ftn_packet_password_wrong")return L"Check the sending connection's packet password with its Sysop. After correcting the saved connection, reload Details and request Reprocess Original.";
     return L"Review the exact reason and the saved network, connection or mapping. Reprocessing checks the same original again under current rules. A changed or damaged original cannot be repaired by choosing a recipient.";
 }
@@ -128,14 +136,31 @@ void ftn_held_reprocess(State& s){
     if(MessageBoxW(s.window,body.c_str(),L"Review Reprocess Original",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK){set_status(s,L"Reprocess cancelled. No retry was queued.");return;}ftn_held_submit(s,q);
 }
 bool ftn_held_command(State& s,int id,int notification){
-    if(id<IDC_FTN_HELD_NETWORK||id>IDC_FTN_HELD_CHECK)return false;auto& h=s.ftn.held;
+    if(id<IDC_FTN_HELD_NETWORK||id>IDC_FTN_HELD_ACK_MISSING)return false;auto& h=s.ftn.held;
     if(h.pending&&id!=IDC_FTN_HELD_CHECK){set_status(s,L"Choose Check Action Result before another Held Mail action.");return true;}
     switch(id){case IDC_FTN_HELD_REFRESH:ftn_held_refresh(s);break;case IDC_FTN_HELD_NEXT:ftn_held_refresh(s,true);break;
     case IDC_FTN_HELD_DETAILS:{const auto row=ListView_GetNextItem(h.rows,-1,LVNI_SELECTED);if(h.list&&row>=0&&static_cast<std::size_t>(row)<h.list->rows.size())ftn_held_load_detail(s,h.list->rows[static_cast<std::size_t>(row)].ingress);else set_status(s,L"Select a held original first.");break;}
     case IDC_FTN_HELD_MESSAGES:if(notification==CBN_SELCHANGE){h.recipients.reset();SendMessageW(h.accounts,CB_RESETCONTENT,0,0);ftn_held_describe(s);}break;
     case IDC_FTN_HELD_MESSAGE_NEXT:if(h.detail&&h.detail->more&&!h.detail->messages.empty())ftn_held_load_detail(s,h.detail->rows.front().ingress,static_cast<std::uint32_t>(h.detail->messages.back().message_index)+1);break;
     case IDC_FTN_HELD_ACCOUNT_SEARCH:ftn_held_accounts(s);break;case IDC_FTN_HELD_ACCOUNT_NEXT:ftn_held_accounts(s,true);break;case IDC_FTN_HELD_ACCOUNTS:ftn_held_buttons(s);break;
-    case IDC_FTN_HELD_RESOLVE:ftn_held_resolve(s);break;case IDC_FTN_HELD_REPROCESS:ftn_held_reprocess(s);break;case IDC_FTN_HELD_CHECK:if(h.pending){const auto q=*h.pending;ftn_held_submit(s,q);}break;default:break;
+    case IDC_FTN_HELD_RESOLVE:ftn_held_resolve(s);break;case IDC_FTN_HELD_REPROCESS:ftn_held_reprocess(s);break;case IDC_FTN_HELD_CHECK:if(h.pending){const auto q=*h.pending;ftn_held_submit(s,q);}break;
+    case IDC_FTN_HELD_ACK_MISSING:{
+        if(s.mode!=State::ConnectionMode::offline||!h.detail||h.detail->rows.size()!=1)break;
+        const auto row=h.detail->rows.front();
+        const auto prompt=L"Acknowledge that "+utf8_to_wide(row.file)+L" is unavailable?\r\n\r\n"
+            L"SFX checks its managed folders before closing recovery. This ends retries for the bundle, including messages held for reused IDs or conflicting FTN identifiers or control fields. The rejection history is kept.\r\n\r\n"
+            L"Choose Cancel if you plan to restore the original.";
+        if(MessageBoxW(s.window,prompt.c_str(),L"Acknowledge Missing Original",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK)break;
+        const auto result=win32::acknowledge_missing_ftn_original(s.root,s.owner,row.ingress);
+        ftn_held_load_detail(s,row.ingress);
+        if(result.empty())set_status(s,L"Missing original acknowledged. The rejection receipt was retained.");
+        else if(result=="ftn_missing_original_file_present")set_status(s,L"SFX found a file at an original location. Review that copy before closing the record.");
+        else if(result=="ftn_missing_original_other_held_messages")set_status(s,L"The bundle has other unresolved messages. Review their First rejection in the message list. The recovery record was kept.");
+        else if(result=="ftn_missing_original_receipt_still_needed")set_status(s,L"A pending action or incomplete receipt still needs review. The recovery record was kept.");
+        else set_status(s,L"SFX could not confirm closure. Review BBS Health Check and the original details. "+utf8_to_wide(result));
+        break;
+    }
+    default:break;
     }return true;
 }
 void create_ftn_held(State& s){
@@ -145,7 +170,8 @@ void create_ftn_held(State& s){
     h.rows=control(s,ui.parent,WC_LISTVIEWW,L"",WS_TABSTOP|WS_BORDER|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS,12,150,510,146,IDC_FTN_HELD_ROWS);ListView_SetExtendedListViewStyle(h.rows,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);int column{};for(const auto& entry:std::array<std::pair<const wchar_t*,int>,4>{{{L"Received",170},{L"Network",100},{L"From",120},{L"Reason",220}}}){LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH;c.pszText=const_cast<wchar_t*>(entry.first);c.cx=MulDiv(entry.second,s.dpi,96);ListView_InsertColumn(h.rows,column++,&c);}
     h.messages=ui.combo(L"Message in selected original",12,308,348,IDC_FTN_HELD_MESSAGES);ui.button(L"More Messages",374,330,148,IDC_FTN_HELD_MESSAGE_NEXT);
     h.text=control(s,ui.parent,L"EDIT",L"Select an original and choose Details.",WS_TABSTOP|WS_BORDER|ES_READONLY|ES_MULTILINE|WS_VSCROLL,12,372,510,184,IDC_FTN_HELD_TEXT);
-    ui.button(L"Open FTN History Recovery",12,786,320,IDC_FTN_HISTORY_OPEN);
+    ui.button(L"Open FTN History Recovery",12,786,240,IDC_FTN_HISTORY_OPEN);
+    ui.button(L"Acknowledge Missing Original...",270,786,252,IDC_FTN_HELD_ACK_MISSING);
     h.account_find=ui.edit(L"Find active local recipient",12,570,348,IDC_FTN_HELD_ACCOUNT_FIND,140);ui.button(L"Find Recipients",374,592,148,IDC_FTN_HELD_ACCOUNT_SEARCH);
     h.accounts=ui.combo(L"Choose intended local recipient",12,630,348,IDC_FTN_HELD_ACCOUNTS);ui.button(L"More Recipients",374,652,148,IDC_FTN_HELD_ACCOUNT_NEXT);
     ui.button(L"Review Recipient...",12,698,240,IDC_FTN_HELD_RESOLVE);ui.button(L"Reprocess Original...",270,698,252,IDC_FTN_HELD_REPROCESS);ui.button(L"Check Action Result",12,742,240,IDC_FTN_HELD_CHECK);ui.button(L"Back to Networks",270,742,252,IDC_FTN_BACK);ftn_held_buttons(s);

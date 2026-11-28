@@ -11,9 +11,8 @@ std::string ftn_bad_original_name(const app::FtnIngressReceipt& receipt){
     const auto dot=receipt.file.name.rfind('.');const auto extension=dot==std::string::npos?std::string{}:receipt.file.name.substr(dot);
     const auto stem=receipt.file.name.substr(0,dot);require(extension.size()<=16,"ftn_bad_original_extension_invalid");return stem.substr(0,128-33-extension.size())+"-"+filename(receipt.id).substr(0,32)+extension;
 }
-FilePayloadLease open_ftn_received(app::IFtnMailStorage& storage,const installation::Receipt& installation,const app::FtnIngressReceipt& receipt,const std::function<bool()>& running,bool mutable_file,std::string_view resolved_network){
-    require(running&&running()&&receipt.id.valid()&&(receipt.network.empty()||app::valid_ftn_code(receipt.network)),"ftn_inbound_context_invalid");
-    const auto saved=storage.ftn_ingress_checkpoint(host,receipt.id);require(saved&&saved.value&&saved.value->has_value(),"ftn_inbound_checkpoint_missing");
+namespace {
+auto inbound_candidates(const installation::Receipt& installation,const app::FtnIngressReceipt& receipt,std::string_view resolved_network){
     const auto base=installation.root/L"FTN",code=std::filesystem::u8path(receipt.network);const auto artifact=filename(receipt.id);
     std::vector<std::pair<std::filesystem::path,std::string>> candidates;
     if(!receipt.network.empty())candidates.push_back({base/L"Inbound",receipt.file.name});
@@ -24,6 +23,34 @@ FilePayloadLease open_ftn_received(app::IFtnMailStorage& storage,const installat
         candidates.push_back({base/L"Processed"/code,receipt.file.name});candidates.push_back({base/L"Processed"/code,ftn_bad_original_name(receipt)});candidates.push_back({base/L"Processed"/code,artifact});candidates.push_back({base/L"Bad"/code,artifact});candidates.push_back({base/L"Bad"/code,ftn_bad_original_name(receipt)});
     }
     if(receipt.network.empty()&&!resolved_network.empty()){require(app::valid_ftn_code(resolved_network),"ftn_inbound_resolved_network_invalid");candidates.push_back({base/L"Processed"/std::filesystem::u8path(resolved_network),artifact});}
+    return candidates;
+}
+}
+
+void verify_ftn_original_absent(const installation::Receipt& installation,const app::FtnIngressReceipt& receipt){
+    require(receipt.id.valid()&&app::valid_ftn_code(receipt.network)&&app::valid_ftn_leaf_name(receipt.file.name),
+        "ftn_missing_original_receipt_invalid");
+    installation::verify_ftn_directory(installation);
+    auto candidates=inbound_candidates(installation,receipt,{});
+    const auto base=installation.root/L"FTN";
+    candidates.push_back({base/L"Partial",filename(receipt.id)});
+    candidates.push_back({base/L"Bad"/std::filesystem::u8path(receipt.network),receipt.file.name});
+    for(const auto& candidate:candidates){
+        const auto attributes=GetFileAttributesW(candidate.first.c_str());
+        if(attributes==INVALID_FILE_ATTRIBUTES){
+            const auto error=GetLastError();
+            require(error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND,"ftn_inbound_directory_unavailable");
+            continue;
+        }
+        auto directory=FilePayloadDirectory::private_store(candidate.first,installation.owner);
+        require(directory.absent(candidate.second),"ftn_missing_original_file_present");
+    }
+}
+
+FilePayloadLease open_ftn_received(app::IFtnMailStorage& storage,const installation::Receipt& installation,const app::FtnIngressReceipt& receipt,const std::function<bool()>& running,bool mutable_file,std::string_view resolved_network){
+    require(running&&running()&&receipt.id.valid()&&(receipt.network.empty()||app::valid_ftn_code(receipt.network)),"ftn_inbound_context_invalid");
+    const auto saved=storage.ftn_ingress_checkpoint(host,receipt.id);require(saved&&saved.value&&saved.value->has_value(),"ftn_inbound_checkpoint_missing");
+    const auto candidates=inbound_candidates(installation,receipt,resolved_network);
     for(const auto& candidate:candidates){
         const auto attributes=GetFileAttributesW(candidate.first.c_str());if(attributes==INVALID_FILE_ATTRIBUTES){require(GetLastError()==ERROR_FILE_NOT_FOUND||GetLastError()==ERROR_PATH_NOT_FOUND,"ftn_inbound_directory_unavailable");continue;}
         auto directory=FilePayloadDirectory::private_store(candidate.first,installation.owner);if(directory.absent(candidate.second))continue;

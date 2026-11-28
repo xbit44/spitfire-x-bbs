@@ -2,7 +2,7 @@
   "files": [
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "D02118D68EDD339C7DB0EB151E70BF3356C3926005A42D762122CBC50AC50B7C"
+      "sha256": "686F7A80670765CEA28417A29B41F65096B8C1D0244AF88F9890B9E300CEAF8B"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -46,7 +46,7 @@
     },
     {
       "path": "docs/sysop/ftn-networks.html",
-      "sha256": "704A0032E737073EF068052632509BE149B607C9368B90B9FCB69326B7D08F67"
+      "sha256": "3DE3E77574C83D3955BF78E04C33F71061E97A1D663AAA0EBCFE1522DA2D782B"
     },
     {
       "path": "docs/sysop/get-ready.html",
@@ -66,7 +66,7 @@
     },
     {
       "path": "docs/sysop/maintenance-recovery.html",
-      "sha256": "04240B257E0057EE6715F9E4E5763716EE9E4DC986F9A6698200E6981B63DDB6"
+      "sha256": "A272F1074236AAC438336F72133DEF3DAEE1CE55F8AC869EC96C6B9B6899C396"
     },
     {
       "path": "docs/sysop/messages-mail.html",

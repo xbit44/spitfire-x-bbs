@@ -35,6 +35,9 @@ inline bool ftn_queue_offer_allowed(FtnIngressProof proof,bool outbound)noexcept
     return proof==FtnIngressProof::inbound_cram||proof==FtnIngressProof::inbound_legacy;
 }
 enum class FtnIngressState : std::uint8_t { partial,received,processing,held,processed };
+inline constexpr std::string_view kFtnMessageIdCollision = "ftn_message_id_content_collision";
+inline constexpr std::string_view kFtnMissingCollisionOriginalAcknowledged =
+    "ftn_missing_collision_original_acknowledged";
 struct FtnIngressReceipt {
     Identifier128 id,session;FtnDigest identity{},digest{};
     std::string network,link;FtnIngressProof proof{FtnIngressProof::nonsecure};bool outbound{};

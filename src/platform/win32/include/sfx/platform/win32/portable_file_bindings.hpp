@@ -12,6 +12,7 @@ struct PortableFileBindingResult {
     bool published{};std::size_t recorded{},deferred{};
     std::filesystem::path snapshot;
     std::vector<std::string> diagnostics;
+    std::string first_unresolved_path;
 };
 // Read-only process context. A namespace binding never grants mutation, replay,
 // successful completion or cleanup. Actual operations retain current native pins.
@@ -38,4 +39,9 @@ PortableFileBindingResult refresh_portable_file_snapshot(const std::filesystem::
 // rebind only proven entries, preserve/flag affected unknown or changed work.
 PortableFileBindingResult prepare_copied_file_bindings(const std::filesystem::path&,const std::wstring& owner,
     const std::function<bool()>& cancelled={});
+// Caller holds the stopped-board guard and checks all native custody paths.
+// Commit the reviewed FTN receipt before publishing the retired file record.
+void retire_missing_ftn_file_identity(const std::filesystem::path&,const std::wstring& owner,
+    const application::FilePayloadIdentity&,const std::filesystem::path& original,
+    const std::filesystem::path& alternate,bool acknowledged,const std::function<void()>& commit);
 }

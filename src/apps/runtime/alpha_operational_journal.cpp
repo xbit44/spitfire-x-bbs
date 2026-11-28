@@ -412,7 +412,10 @@ void AlphaOperationalJournal::problem(app::AttentionKind kind,std::string resour
         }
         dispatch_clamav_attention(notice);
         app::OperationalContext context;context.resource_id=1;context.diagnostic_code=notice.diagnostic;
-        context.resource_name=(kind==app::AttentionKind::work_preserved?"Unconfirmed work preserved: ":kind==app::AttentionKind::door_bulletin_unavailable?"Door Bulletin source unavailable: ":"Saved connection unavailable: ")+notice.resource+(kind==app::AttentionKind::door_bulletin_unavailable?". Review HEYSYSOP.LOG and Doors > Door Bulletins.":". Review HEYSYSOP.LOG and BBS Health Check.");
+        if(notice.diagnostic=="file_identity_snapshot_unresolved_preserved")
+            context.resource_name=notice.resource+". See BBS Health Check.";
+        else
+            context.resource_name=(kind==app::AttentionKind::work_preserved?"Unconfirmed work preserved: ":kind==app::AttentionKind::door_bulletin_unavailable?"Door Bulletin source unavailable: ":"Saved connection unavailable: ")+notice.resource+(kind==app::AttentionKind::door_bulletin_unavailable?". Review HEYSYSOP.LOG and Doors > Door Bulletins.":". Review HEYSYSOP.LOG and BBS Health Check.");
         emit({app::OperationalKind::file_maintenance_problem,app::OperationalOutcome::unavailable,std::move(context)});
     }catch(...){mark_event_failed();}
 }

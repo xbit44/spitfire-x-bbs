@@ -83,7 +83,23 @@ BbsHealthReport run_bbs_health_check(const fs::path& root,const std::function<bo
         require(sql::validate_sfx_shipping_database(raw,true),"health_database_validation_failed");budget();
         struct stat after{},named{};require(fstat(database.get(),&after)==0&&fstatat(data.get(),"sfx.db",&named,AT_SYMLINK_NOFOLLOW)==0&&same(stamp,after)&&same(stamp,named)&&stamp.st_size==after.st_size&&stamp.st_mtim.tv_sec==after.st_mtim.tv_sec&&stamp.st_mtim.tv_nsec==after.st_mtim.tv_nsec&&stamp.st_ctim.tv_sec==after.st_ctim.tv_sec&&stamp.st_ctim.tv_nsec==after.st_ctim.tv_nsec,"health_database_changed");
         add(result,State::ok,"Database integrity","Supported schema, SQLite integrity and foreign-key references passed on a pinned immutable read-only database. This does not clear recovery guards.");
-        sql::SqliteStatement holds(raw,"SELECT count(*) FROM sfx_message_integrity_holds","read message holds");if(holds.row()&&holds.int64(0))add(result,State::needs_attention,"Message holds","Existing integrity holds remain set.","Review their original message-maintenance findings. Health Check never clears holds.");
+        sql::SqliteStatement holds(raw,
+            "SELECT h.scope,h.findings,COALESCE(e.name,'') FROM sfx_message_integrity_holds h LEFT JOIN sfx_local_echoes e ON e.echo_id=h.scope ORDER BY h.scope LIMIT 256",
+            "read message hold scopes and counts");
+        while (holds.row()) {
+            const auto scope = holds.int64(0);
+            const auto count = holds.int64(1);
+            auto name = holds.text(2);
+            for (auto& c : name) if (static_cast<unsigned char>(c) < 32) c = ' ';
+            auto subject = std::string("Message holds - ");
+            if (scope == 0) subject += "Shared store";
+            else if (scope == -1) subject += "Private mail";
+            else if (name.empty()) subject += "Echo ID " + std::to_string(scope);
+            else subject += name + " (Echo ID " + std::to_string(scope) + ")";
+            add(result, State::needs_attention, std::move(subject),
+                std::to_string(count) + (count == 1 ? " finding remains on hold." : " findings remain on hold."),
+                "In SFXConfig, open Tools & Maintenance > Backup & Restore, then Open Backup Settings. Select Message Integrity and review the last result. With the BBS running, choose Run Now to recheck.");
+        }
         sql::SqliteStatement accounts(raw,"SELECT count(*) FROM sfx_accounts","read caller count");if(accounts.row())add(result,State::ok,"Caller records","Caller record count: "+std::to_string(accounts.int64(0))+". No authentication was attempted.");
         sql::SqliteStatement areas(raw,"SELECT storage_path FROM sfx_file_area_paths ORDER BY area_id LIMIT 1001","read file-area paths");std::size_t count{};while(areas.row()){if(++count>1000){add(result,State::could_not_check,"File Area configuration","The 1,000-path check limit was reached.");break;}configured_path(areas.text(0),true,"File Area path");}
         sql::SqliteStatement doors(raw,"SELECT definition FROM sfx_door_definitions ORDER BY door_id LIMIT 1001","read Door definitions");count=0;std::size_t bad_secrets{};bool secrets_complete=true;
