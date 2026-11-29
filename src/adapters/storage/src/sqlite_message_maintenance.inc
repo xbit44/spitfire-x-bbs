@@ -5,25 +5,40 @@ using Reason=app::MessageMaintenanceReason;
 struct MaintenanceAbort { bool cancelled{},deadline{}; };
 
 struct SqlBudget {
+    using Clock = std::chrono::steady_clock;
+    using Now = std::function<Clock::time_point()>;
+
     sqlite3* db;
     app::MessageMaintenanceStop stop;
-    std::chrono::steady_clock::time_point until;
+    Now now;
+    Clock::time_point until;
     bool cancelled{}, expired{};
     MaintenanceAbort* abort{};
-    SqlBudget(sqlite3* database,app::MessageMaintenanceStop callback,std::uint64_t milliseconds,MaintenanceAbort* outcome=nullptr)
-        :db(database),stop(std::move(callback)),until(std::chrono::steady_clock::now()+std::chrono::milliseconds(milliseconds)),abort(outcome){
+    SqlBudget(sqlite3* database, app::MessageMaintenanceStop callback, std::uint64_t milliseconds,
+        MaintenanceAbort* outcome = nullptr, Now clock = {})
+        : db(database), stop(std::move(callback)), now(std::move(clock)),
+          until(current_time() + std::chrono::milliseconds(milliseconds)), abort(outcome) {
         sqlite3_progress_handler(db,1000,[](void* context)->int{
-            auto& self=*static_cast<SqlBudget*>(context);
-            try{self.cancelled=self.cancelled || (self.stop && self.stop());}catch(...){self.cancelled=true;}
-            self.expired=std::chrono::steady_clock::now()>=self.until;
-            return self.cancelled || self.expired;
+            return static_cast<SqlBudget*>(context)->should_stop();
         },this);
     }
     ~SqlBudget(){sqlite3_progress_handler(db,0,nullptr,nullptr);if(abort){abort->cancelled=cancelled;abort->deadline=expired;}}
     void poll(){
-        try{cancelled=cancelled || (stop && stop());}catch(...){cancelled=true;}
-        expired=std::chrono::steady_clock::now()>=until;
-        if(cancelled || expired)throw StorageFailure(StorageErrorCode::busy,cancelled?"message maintenance cancelled":"message maintenance deadline",SQLITE_INTERRUPT);
+        if(should_stop())throw StorageFailure(StorageErrorCode::busy,cancelled?"message maintenance cancelled":"message maintenance deadline",SQLITE_INTERRUPT);
+    }
+
+private:
+    Clock::time_point current_time() const {
+        return now ? now() : Clock::now();
+    }
+    bool should_stop() noexcept {
+        try {
+            cancelled = cancelled || (stop && stop());
+            expired = current_time() >= until;
+        } catch (...) {
+            cancelled = true;
+        }
+        return cancelled || expired;
     }
 };
 app::MessageMaintenanceRun run(sqlite3* db,app::Identifier128 id,bool required=true){
@@ -138,8 +153,10 @@ application::StorageResult<application::MessageMaintenanceRun> SqliteAccountRepo
     if(!id.valid())return read_failure<Run>(invalid("validate retention operation"));
     const auto now=impl_->message_utc_now_?impl_->message_utc_now_():std::int64_t{};
     if(!application::valid_utc_seconds(now))return read_failure<Run>(invalid("retention clock"));
-    return impl_->write_result<Run>("begin bounded message retention",65536,[actor,id,now](sqlite3* db,std::optional<Run>& out){
-        maintenance_detail::SqlBudget budget(db,{},application::kMessageRetentionSqlBudgetMillis);budget.poll();
+    return impl_->write_result<Run>("begin bounded message retention",65536,
+        [actor,id,now,retention_now=impl_->retention_now_](sqlite3* db,std::optional<Run>& out){
+        maintenance_detail::SqlBudget budget(db,{},application::kMessageRetentionSqlBudgetMillis,nullptr,retention_now);
+        budget.poll();
         message_detail::config_authority(db,actor);
         auto previous=maintenance_detail::run(db,id,false);if(previous.id.valid()){
             maintenance_detail::same_owner(db,actor,id);if(previous.kind!=application::MessageMaintenanceKind::retention)message_detail::conflict();
@@ -168,7 +185,8 @@ application::StorageResult<application::MessageRetentionBatch> SqliteAccountRepo
     using Batch=application::MessageRetentionBatch;using Reason=application::MessageMaintenanceReason;
     if(!id.valid() || expected<1)return read_failure<Batch>(invalid("validate retention batch sequence"));
     auto abort=std::make_shared<maintenance_detail::MaintenanceAbort>();
-    auto completed=impl_->write_result<Batch>("bounded public/unread-mail retention batch",32768,[actor,id,expected,abort,stop=std::move(stop)](sqlite3* db,std::optional<Batch>& out){
+    auto completed=impl_->write_result<Batch>("bounded public/unread-mail retention batch",32768,
+        [actor,id,expected,abort,stop=std::move(stop),retention_now=impl_->retention_now_](sqlite3* db,std::optional<Batch>& out){
         maintenance_detail::same_owner(db,actor,id);auto run=maintenance_detail::run(db,id);
         if(run.kind!=application::MessageMaintenanceKind::retention)message_detail::conflict();
         SqliteStatement progress(db,"SELECT arrival_fence,unread_age_days,unread_revision,private_cursor,private_done,last_sequence,last_public,last_private,last_complete,policy_changed FROM sfx_message_maintenance_progress WHERE run_id=?1","read last committed retention batch");progress.bind(1,id);
@@ -176,7 +194,8 @@ application::StorageResult<application::MessageRetentionBatch> SqliteAccountRepo
         const auto sequence=progress.int64(5);
         if(expected==sequence){out=Batch{run,sequence,progress.int64(6),progress.int64(7),progress.boolean(8),true,progress.boolean(9)};return SQLITE_OK;}
         if(sequence==INT64_MAX || expected!=sequence+1 || run.outcome!=application::MessageMaintenanceOutcome::running)message_detail::conflict();
-        maintenance_detail::SqlBudget budget(db,stop,application::kMessageRetentionSqlBudgetMillis,abort.get());budget.poll();
+        maintenance_detail::SqlBudget budget(db,stop,application::kMessageRetentionSqlBudgetMillis,abort.get(),retention_now);
+        budget.poll();
         Batch result;result.sequence=expected;result.policy_changed=progress.boolean(9);
         const auto fence=progress.int64(0);auto private_cursor=progress.int64(3);bool private_done=progress.boolean(4);
         SqliteStatement area(db,"SELECT echo_id,expected_revision,maximum_count,maximum_age_days FROM sfx_message_maintenance_plan WHERE run_id=?1 AND completed=0 ORDER BY echo_id LIMIT 1","select next captured retention area");area.bind(1,id);

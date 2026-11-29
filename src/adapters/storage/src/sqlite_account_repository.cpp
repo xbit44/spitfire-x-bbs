@@ -592,6 +592,7 @@ public:
         writer_ = &writer;
         other_board_text_=settings.other_board_text;
         message_utc_now_=settings.utc_now;
+        retention_now_ = settings.retention_now;
         {
             std::lock_guard<std::mutex> lock(maintenance_mutex_);
             maintenance_path_=database_path;
@@ -680,6 +681,7 @@ public:
     SqliteWriterCoordinator* writer_{nullptr};
     std::shared_ptr<application::IOtherBoardTextStorage> other_board_text_;
     std::function<std::int64_t()> message_utc_now_;
+    std::function<std::chrono::steady_clock::time_point()> retention_now_;
     std::mutex maintenance_mutex_;
     std::filesystem::path maintenance_path_;
     std::chrono::milliseconds maintenance_busy_timeout_{250};

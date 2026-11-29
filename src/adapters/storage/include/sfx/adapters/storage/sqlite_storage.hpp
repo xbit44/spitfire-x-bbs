@@ -114,6 +114,9 @@ struct SqliteStorageSettings {
     // Trusted native-host selection, never an arbitrary filename or a migration
     // of established file-area paths. Windows/generic callers retain canonical.
     SqliteStorageLayoutProfile layout_profile{SqliteStorageLayoutProfile::canonical};
+    // Allows retention tests to control elapsed time independently of utc_now.
+    // Production uses steady_clock.
+    std::function<std::chrono::steady_clock::time_point()> retention_now;
 };
 
 struct SqliteMigration {
