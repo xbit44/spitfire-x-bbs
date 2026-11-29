@@ -54,7 +54,7 @@ int main(int argc,char** argv){try{
         check(text(s.status).find(L"loaded")!=std::wstring::npos,"initial list reports loaded state");
         {
             const auto root=s.route_items[26];wchar_t title[64]{};TVITEMW item{};item.hItem=root;item.mask=TVIF_TEXT;item.pszText=title;item.cchTextMax=64;
-            check(TreeView_GetItem(s.navigation,&item)&&std::wstring(title)==L"Door Menu","left route is named Door Menu");
+            check(TreeView_GetItem(s.navigation,&item)&&std::wstring(title)==L"Main Doors","left route is named Main Doors");
             HTREEITEM category{};for(const auto& node:d.navigation_items)if(node.entry.kind==app::DoorEntryKind::submenu&&node.entry.target==2)category=node.handle;
             check(category&&TreeView_SelectItem(s.navigation,category)&&d.view==DoorPage::entries&&d.menu==2,"left category click opens right contents");
             owner_toggle(s.navigation,category);HTREEITEM game{},nested{};

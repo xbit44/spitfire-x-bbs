@@ -40,10 +40,20 @@ int main(int argc,char** argv){try{
         chat_pump();render_png(s,output/("rooms-busy-"+tag+".png"));chat_model.detach(occupant.identity);check(save_chat_room(s),"empty retry saved");
         refresh_chat(s);remember_page(s);select_list(s.chat.list,1);chat_edit(s,false);check(!IsWindowEnabled(s.chat.enabled),"entry cannot disable");
         chat_pump();render_png(s,output/("rooms-entry-"+tag+".png"));remember_page(s);s.chat.editing=false;
-        show_page(s,28);refresh_chat(s);remember_page(s);chat_command_edit(s,true);check(SendMessageW(s.chat.command_door,CB_GETCOUNT,0,0)==2,"registered Doors by name");
+        check(s.route_items[28]&&TreeView_GetNextSibling(s.navigation,s.route_items[26])==s.route_items[28],"Menu Doors follows Main Doors under the same parent");
+        check(navigate_route(s,L"general.door_commands")&&text(s.heading)==L"Doors > Menu Doors","shortcut route opens the Menu Doors editor");
+        chat_command_edit(s,true);check(SendMessageW(s.chat.command_door,CB_GETCOUNT,0,0)==2,"registered Doors by name");
         SendMessageW(s.chat.command_door,CB_SETCURSEL,0,0);door_set(s.chat.command_key,"K");door_set(s.chat.command_name,"Play Space Game");
         check(save_chat_command(s),"save shared Door placement");check(chat_model.configuration().commands.size()==1&&chat_model.configuration().commands[0].door==17,"one registered definition referenced");
-        SendMessageW(s.chat.commands,LB_SETCURSEL,0,0);chat_command_edit(s,false);door_set(s.chat.command_key,"C");check(!save_chat_command(s)&&door_text(s.chat.command_key)=="C","built-in conflict retains edit");door_set(s.chat.command_key,"K");check(save_chat_command(s),"save corrected key");
+        SendMessageW(s.chat.commands,LB_SETCURSEL,0,0);chat_command_edit(s,false);door_set(s.chat.command_key,"C");
+        check(!save_chat_command(s)&&door_text(s.chat.command_key)=="C"&&
+              door_text(s.status)=="C on MAIN MENU is reserved for Chat Menu. Choose another letter.","built-in conflict names the command and retains the draft");
+        door_set(s.chat.command_key,"k");check(save_chat_command(s),"save same shortcut with lowercase input");
+        chat_command_edit(s,true);SendMessageW(s.chat.command_door,CB_SETCURSEL,0,0);
+        door_set(s.chat.command_name,"Another game");door_set(s.chat.command_key,"K");
+        check(!save_chat_command(s)&&door_text(s.status)=="K on MAIN MENU is assigned to Play Space Game. Choose another letter."&&
+              chat_model.configuration().commands.size()==1,"duplicate names saved assignment without overwriting it");
+        door_set(s.chat.command_key,"V");check(save_chat_command(s),"save retained draft with a free letter");
         check(door_text(s.status)=="Door commands saved. Available commands appear when callers next refresh that menu.","Door command save describes normal menu refresh");
         chat_pump();render_png(s,output/("commands-"+tag+".png"));show_page(s,18);refresh_chat(s);remember_page(s);check(door_checked(s.chat.stats),"statistics default on");
         check(chat_configuration_command(s,IDC_CHAT_STATS_SAVE,BN_CLICKED),"statistics Save routed");

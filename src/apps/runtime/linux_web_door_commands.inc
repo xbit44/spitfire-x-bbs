@@ -23,8 +23,8 @@ Json door_command_page(const app::ChatConfiguration& current,const app::DoorCata
     if(!selected){for(char key='A';key<='Z';++key)if(app::available_door_command_key(command.menu,key)&&std::none_of(current.commands.begin(),current.commands.end(),[&](const auto& value){return value.menu==command.menu&&value.key==key;})){command.key=key;break;}}
     const auto fields=command_fields(command,catalog);Json records=Json::array();for(const auto& value:current.commands)records.push_back({{"id",door_command_identity(value)},{"name",std::string(app::menu_definition(value.menu).title)+" ["+value.key+"] "+value.name+(value.enabled?"":" (disabled)")}});
     if(missing)records.push_back({{"id",selected},{"name","Removed command (draft retained)"}});
-    return {{"route","general.door_commands"},{"title",selected?"Door Commands":"Add Door Command"},{"category","General"},{"revision",std::to_string(current.revision)},
-        {"activation",missing?"This command was removed. Discard the draft to select another command; saving cannot recreate it.":"Commands share saved settings with Chat Rooms and Statistics. Shared Door access and execution requirements still apply."},
+    return {{"route","general.door_commands"},{"title","Menu Doors"},{"category","Doors"},{"revision",std::to_string(current.revision)},
+        {"activation",missing?"This command was removed. Discard the draft to select another command; saving cannot recreate it.":"The registered Door's access and execution requirements still apply."},
         {"record",selected},{"records",records},{"can_save",!missing&&!catalog.doors.empty()},{"can_remove",selected&&!missing},{"fields",fields},{"active_fields",fields}};
 }
 app::ChatConfiguration door_command_update(const Json& request,const app::ChatConfiguration& current,const app::DoorCatalog& catalog,bool remove){
@@ -34,6 +34,8 @@ app::ChatConfiguration door_command_update(const Json& request,const app::ChatCo
     if(remove){require(selected&&found!=next.commands.end(),"command_not_found");next.commands.erase(found);}
     else{app::ChatDoorCommand command;if(selected){require(found!=next.commands.end(),"command_not_found");command=*found;}else require(next.commands.size()<130,"command_limit_reached");
         (void)command_fields(command,catalog,&request.at("values"));require(std::any_of(catalog.doors.begin(),catalog.doors.end(),[&](const auto& door){return door.id==command.door;}),"command_door_unavailable");
+        const auto problem=app::door_command_key_problem(next,command.menu,command.key,selected?&*found:nullptr);
+        if(!problem.empty())throw DoorCommandKeyError(problem);
         if(selected)*found=command;else next.commands.push_back(command);
     }
     require(app::valid_chat_configuration(next),"command_configuration_invalid");return next;

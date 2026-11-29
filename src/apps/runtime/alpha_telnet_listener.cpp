@@ -1,3 +1,5 @@
+#include "netmail_center.hpp"
+#include "sfx/platform/win32/portable_file_bindings.hpp"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
@@ -1358,6 +1360,7 @@ public:
                 if(!ok)return false;
                 return before==arrival_presentations || !active_menu_redraw || active_menu_redraw();
             };
+            const auto center_compose=compose;
             MessageCallerSession messages({std::move(compose),own_name,message_date,message_boundary,
                 []{return TerminalDisplayPagingPolicy{true,std::uint16_t{24}};},
                 [&]{std::lock_guard<std::mutex> lock(owner.state_mutex);return owner.configuration.menus.lightbars_enabled;},

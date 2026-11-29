@@ -3,6 +3,7 @@ DoorSessionPorts doors{owner.storage,ports,message_actor,{}};
                 const auto bulletin_sources=platform::win32::door_bulletin_sources(owner.database_path.parent_path().parent_path(),owner.installation_owner_sid,[weak=std::weak_ptr<AlphaOperationalJournal>(owner.journal)](DoorBulletinId id,std::string_view diagnostic){if(const auto journal=weak.lock())journal->problem(AttentionKind::door_bulletin_unavailable,"Door Bulletin "+std::to_string(id.value),std::string(diagnostic));});
                 doors.bulletin_refresh=[&](DoorBulletinId id,TrustedDisplaySelectionRequest request,std::int64_t revision){const auto actor=message_actor();if(!actor)return DoorBulletinRefreshResult{{StorageErrorCode::permission_denied,"Caller session ended"},{},{},{}};return refresh_door_bulletin(owner.storage,{false,*actor},id,std::move(request),bulletin_sources,revision);};
                 DoorAutomaticEvent active_door_event{DoorAutomaticEvent::none};
+                std::string center_session;
                 std::optional<MenuDoorSelection> active_menu_door;
                 const auto authorize_door=[&](const MessageActor& actor,const DoorLaunch& selected){
                     if(active_menu_door)return owner.storage.menu_door_launch(actor,*active_menu_door);
@@ -138,7 +139,20 @@ DoorSessionPorts doors{owner.storage,ports,message_actor,{}};
                         for(auto& op:program.operations)if(op.kind==TerminalDisplayOperationKind::paging_newline)op.kind=TerminalDisplayOperationKind::logical_newline;
                         if(!ports.display(program))return {};
                     }
-                    const auto result=doors.launch(*authorized.value);if(!result)return {};
+                    if(selection.menu==MenuId::messages && effective_door_code(authorized.value->door)=="NETMAILCENTER") {
+                    return netmail_center::visit(owner.database_path.parent_path().parent_path(),authorized.value->door,center_compose,own_name(),*screen,owner.storage,
+                        [&](const std::filesystem::path& path){return sfx::platform::win32::resolve_portable_owned_path(owner.database_path.parent_path().parent_path(),path);},
+                        [&](const std::string& token){
+                            center_session=token;
+                            struct Clear {std::string& token; ~Clear(){token.clear();}} clear{center_session};
+                            const auto live_actor=message_actor();
+                            if(!live_actor || live_actor->account!=actor->account) return decltype(doors.launch(*authorized.value)){};
+                            const auto fresh=owner.storage.menu_door_launch(*live_actor,selection);
+                            if(!fresh || !fresh.value || !netmail_center::configured(fresh.value->door) || fresh.value->door.program.startup_directory!=authorized.value->door.program.startup_directory) return decltype(doors.launch(*authorized.value)){};
+                            return doors.launch(*fresh.value);
+                        });
+                }
+                const auto result=doors.launch(*authorized.value);if(!result)return {};
                     switch(*result){case DoorEnd::caller_disconnected:case DoorEnd::game_disconnect:case DoorEnd::shutdown:case DoorEnd::authority_lost:case DoorEnd::calling_time:case DoorEnd::inactivity:return {};default:break;}
                     if(*result==DoorEnd::busy)return "This Door is busy. Try again later.";
                     if(*result==DoorEnd::launch_failed||*result==DoorEnd::unavailable)return "The Door could not be started.";

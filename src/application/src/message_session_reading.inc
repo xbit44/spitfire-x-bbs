@@ -248,8 +248,10 @@ std::optional<std::string> MessageCallerSession::specific_caller(){
             if(!retry.has_key())return {};
             continue;
         }
+        const auto viewer=p.actor();
+        if(!viewer)return {};
         for(const auto& entry:offered){
-            const auto source=entry.network.empty()?"header name":entry.network+
+            const auto source=entry.network.empty()?"header name":message_network_name(p.storage,*viewer,entry.network)+
                 (entry.address.empty()?" header name":" "+entry.address);
             if(!present_message_text(p.terminal,"message.specific.candidate",entry.name+" ("+source+")"))return {};
             const auto use=p.terminal.read_key({"message.specific.remote.confirm","Use this header name? [Y]es [N]ext [Q]uit [N]: ",{'Y','N','Q'},'N'});

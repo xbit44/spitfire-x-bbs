@@ -123,7 +123,6 @@ void create_display_menu_page(State& state) {
     state.menu_bars=control(state,parent,L"BUTTON",L"Enable light bars (callers may turn them off)",WS_TABSTOP|BS_AUTOCHECKBOX,12,216,400,25,IDC_MENU_BARS);
     state.menu_save=control(state,parent,L"BUTTON",L"Save",WS_TABSTOP|BS_PUSHBUTTON,12,249,120,28,IDC_MENU_SAVE);
     control(state,parent,L"BUTTON",L"Open Display Folder",WS_TABSTOP|BS_PUSHBUTTON,145,249,170,28,IDC_MENU_FOLDER);
-    control(state,parent,L"BUTTON",L"Door Commands...",WS_TABSTOP|BS_PUSHBUTTON,328,249,247,28,IDC_CHAT_COMMANDS);
 
     label(state,parent,L"Message Pipe Colors",12,292,328,22);
     state.private_pipe_colors=control(state,parent,L"BUTTON",L"Enable pipe colors for private mail and NetMail",

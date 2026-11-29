@@ -249,6 +249,11 @@ bool quote_prompt(const MessageComposePorts& p,MessageEditorState& editor,Messag
 } // namespace
 MessageComposeOutcome compose_local_message(const MessageComposePorts& p,const MessageTarget& target,
     std::string to,std::string from,std::optional<MessageId> parent,std::string subject){
+    const auto result=compose_local_message_detail(p,target,std::move(to),std::move(from),parent,std::move(subject));
+    return result==MessageComposeOutcome::discarded?MessageComposeOutcome::cancelled:result;
+}
+MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,const MessageTarget& target,
+    std::string to,std::string from,std::optional<MessageId> parent,std::string subject){
     if(!p.actor || !p.operation || !p.dimensions || !p.byte || !p.write)return MessageComposeOutcome::failed;
     auto actor=p.actor();if(!actor)return MessageComposeOutcome::failed;
     auto context=p.storage.begin_message(*actor,target,parent);
@@ -396,7 +401,7 @@ MessageComposeOutcome compose_local_message(const MessageComposePorts& p,const M
             const auto answer=editor.full_screen()?TerminalKeyResult{TerminalOutcome::completed,
                 lightbar(p,editor,to,from,decoder,"Discard this message?",{{'Y',"Yes - Discard"},{'N',"No - Edit"}},'N','N')}:
                 p.terminal.read_key({"message.abort.confirm","Discard this message? [y/N]",{'Y','N'},'N'});
-            if(answer.key=='Y'){reset_terminal();return MessageComposeOutcome::cancelled;}
+            if(answer.key=='Y'){return reset_terminal()?MessageComposeOutcome::discarded:MessageComposeOutcome::failed;}
             if(!answer.has_key() && answer.outcome!=TerminalOutcome::cancelled)return MessageComposeOutcome::failed;
         }else if(command.command==MessageEditorCommand::subject){if(!subject_prompt(p,editor))return MessageComposeOutcome::failed;}
         else if(command.command==MessageEditorCommand::quote){if(parent){if(!quote_prompt(p,editor,*parent,to,from,decoder))return MessageComposeOutcome::failed;}else if(!say(p,"Quote is available only while replying."))return MessageComposeOutcome::failed;live_command_row.reset();}

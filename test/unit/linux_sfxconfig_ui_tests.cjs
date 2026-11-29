@@ -9,6 +9,7 @@ class Node{
  replaceChildren(...nodes){const detach=n=>{n.parentElement=null;for(const c of n.children)detach(c);if(n.id&&ids.get(n.id)===n)ids.delete(n.id);};for(const n of this.children)detach(n);this.children=[];this.append(...nodes);}
  prepend(n){this.append(n);this.children=[n,...this.children.filter(x=>x!==n)];}
  setAttribute(k,v){this.attributes[k]=String(v);}getAttribute(k){return this.attributes[k];}removeAttribute(k){delete this.attributes[k];}
+ closest(selector){for(let n=this;n;n=n.parentElement)if(selector.startsWith('.')&&(n.className||'').split(' ').includes(selector.slice(1)))return n;return null;}
  querySelectorAll(selector){const match=n=>selector.split(',').some(s=>s.startsWith('.')?n.className.split(' ').includes(s.slice(1)):n.tag===s);return this.children.flatMap(n=>[...(match(n)?[n]:[]),...n.querySelectorAll(selector)]);}
  querySelector(s){return this.querySelectorAll(s)[0]||null;}addEventListener(){}scrollIntoView(){}focus(){}
 }
@@ -24,9 +25,9 @@ const run=s=>vm.runInContext(s,c),help=run('configHelp'),safe=run('safeDraftFiel
 const independent=['qwk-form','statistics-form','sound-editor','message-utilities','antivirus-section','offline-tools'];const parents=Object.fromEntries(independent.map(k=>[k,$(k).parentElement]));
 function fields(keys){$('config-fields').replaceChildren();return keys.map((key,i)=>{const input=new Node('input');input.id='field-'+key;input.type=i%3===0?'checkbox':'text';input.value='9007199254740993';input.checked=true;const label=new Node('label');label.id=input.id+'-label';label.textContent=key;if(input.type==='checkbox')label.append(input);$('config-fields').append(label);if(input.type!=='checkbox')$('config-fields').append(input);const active=new Node('p');active.id=input.id+'-active';active.textContent='Currently active: preserved';$('config-fields').append(active);return {key,type:input.type==='checkbox'?'checkbox':'text',value:input.type==='checkbox'?true:input.value};});}
 (async()=>{
- check(Object.keys(help).length===33,'exact33 primary help targets');
+ check(Object.keys(help).length===34,'exact34 primary help targets');
  const routesHeader=fs.readFileSync('src/apps/config_ui/routes.hpp','utf8').split('inline constexpr Route ftn_network_route')[0],shared=[...routesHeader.matchAll(/\{L"([a-z_]+\.[a-z_]+)", L"([^"]+)"/g)];
- check(shared.length===31&&new Set(shared.map(m=>m[2])).size===11,'source has31 shared pages in11 groups');
+ check(shared.length===32&&new Set(shared.map(m=>m[2])).size===11,'source has32 shared pages in11 groups');
  assert.deepEqual(Object.keys(help).sort(),[...shared.map(m=>m[1]),'security.web_access','system.event_sounds'].sort());++checks;
  for(const route of Object.keys(help)){
   c.route=route;c.board={route,title:route,fields:fields(safe[route]||[]),activation:'Saved; applies at the next run',records:[],record:null};
@@ -44,6 +45,6 @@ function fields(keys){$('config-fields').replaceChildren();return keys.map((key,
  run("configCatalogRows('messages',$('catalog-list'))");list.children[0].children[0].onclick();check($('config-messages-selected').textContent==='Selected: Group One','wide catalog publishes named selected context');$('config-messages-actions').children[0].onclick();check(oldAction===1,'selected action uses original feature-owned callback');c.mainPending={exact:true};run('configPresentationControls()');check($('config-messages-actions').children[0].disabled,'unknown existing operation locks selected actions');c.mainPending=null;
  c.route='ftn.networks';for(const section of ['networks','settings','links','echoes','files','routes','permissions','clone','import','setup','held']){c.ftnState={section,exactDraft:'unchanged'};const before=JSON.stringify(c.ftnState);run('configFtnPresentation()');check(JSON.stringify(c.ftnState)===before&&!!$('config-ftn-scope').textContent,'FTN presentation preserves '+section+' state and explicit save boundary');}
  c.ftnState={section:'links'};const slot=run("configFtnFieldSlot('address')");check(slot.parentElement.parentElement===$('ftn-fields'),'FTN field slot is inside the visible form');$('ftn-fields').replaceChildren();const next=run("configFtnFieldSlot('address')");check(next.parentElement.parentElement===$('ftn-fields')&&next.parentElement!==slot.parentElement,'a refreshed FTN form creates attached groups rather than appending into removed old groups');
- check(requests===0,'all33page/11FTN presentation operations issue zero API requests');
- console.log('PASS '+checks+' Linux SFXConfig33page/scoped-form/selection/FTN presentation checks');
+ check(requests===0,'all34page/11FTN presentation operations issue zero API requests');
+ console.log('PASS '+checks+' Linux SFXConfig34page/scoped-form/selection/FTN presentation checks');
 })().catch(e=>{console.error(e);process.exitCode=1;});

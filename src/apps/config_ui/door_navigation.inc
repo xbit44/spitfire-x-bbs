@@ -24,7 +24,7 @@ void door_navigation_refresh(State& s){
     while(const auto child=TreeView_GetChild(s.navigation,root))TreeView_DeleteItem(s.navigation,child);
     d.navigation_items.clear();d.navigation_revision=d.catalog->revision;
     TVITEMW item{};item.mask=TVIF_TEXT|TVIF_CHILDREN;item.hItem=root;
-    item.pszText=const_cast<wchar_t*>(L"Door Menu");item.cChildren=!door_tree_entries(*d.catalog,0).empty();TreeView_SetItem(s.navigation,&item);
+    item.pszText=const_cast<wchar_t*>(sfx::config_ui::route(26).title.data());item.cChildren=!door_tree_entries(*d.catalog,0).empty();TreeView_SetItem(s.navigation,&item);
     door_navigation_expand(s,root);TreeView_Expand(s.navigation,root,TVE_EXPAND);s.navigating=guard;
 }
 bool door_navigation_path(const app::DoorCatalog& catalog,app::DoorMenuId from,app::DoorMenuId target,

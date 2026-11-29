@@ -59,7 +59,12 @@
                         const auto qwk=owner.storage.qwk_policy({true,{}});if(!qwk||!qwk.value)return DoorEnd::launch_failed;drop_context.board_code=qwk.value->board_id;
                         const auto current_menu=ports.snapshot();caller.ansi=current_menu&&current_menu->graphics==GraphicsMode::ansi;
                         release_door_reservation=false;
-                        auto result=run_alpha_local_door(owner.database_path.parent_path().parent_path(),owner.installation_owner_sid,launch.door,caller,channel,std::move(prefix.bytes),prefix.discard_delimiter_lf);
+                        auto program=launch.door;
+            if(!center_session.empty()) {
+                if(!netmail_center::configured(program))return DoorEnd::authority_lost;
+                program.program.command_line+=" "+center_session;
+            }
+            auto result=run_alpha_local_door(owner.database_path.parent_path().parent_path(),owner.installation_owner_sid,program,caller,channel,std::move(prefix.bytes),prefix.discard_delimiter_lf);
                         release_door_reservation=result.cleanup_complete;
                         if(result.work_preserved||!result.cleanup_complete||result.cleanup_command_failed)
                             owner.journal->problem(AttentionKind::work_preserved,"Door "+std::to_string(launch.door.id)+" / Node "+std::to_string(caller.node)+(result.retained_location.empty()?" / Node or startup files":" / "+result.retained_location),"door_work_incomplete_preserved");

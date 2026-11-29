@@ -1,0 +1,5 @@
+add_executable(netmailcenter main.cpp)
+target_compile_features(netmailcenter PRIVATE cxx_std_17)
+if(MSVC)
+    set_property(TARGET netmailcenter PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()

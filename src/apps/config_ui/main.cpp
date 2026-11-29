@@ -17,6 +17,7 @@
 #include "sfx/platform/win32/trusted_display_asset_reader.hpp"
 #include "sfx/application/scheduler.hpp"
 #include "sfx/application/menu_session.hpp"
+#include "sfx/application/door_command_key.hpp"
 #include "sfx/application/control_panel.hpp"
 #include "sfx/platform/win32/trusted_display_asset_reader.hpp"
 #include "sfx/archive/backup_service.hpp"
@@ -3135,7 +3136,7 @@ bool create_ui(State& state) {
             previous=item.category;
         }
         node.hParent=category; node.item.pszText=const_cast<wchar_t*>(item.title.data());
-        if(item.page==26){node.item.pszText=const_cast<wchar_t*>(L"Door Menu");node.item.mask|=TVIF_CHILDREN;node.item.cChildren=1;}
+        if(item.page==26){node.item.mask|=TVIF_CHILDREN;node.item.cChildren=1;}
         else{node.item.mask&=~TVIF_CHILDREN;node.item.cChildren=0;}
         node.item.lParam=item.page;
         state.route_items[item.page]=TreeView_InsertItem(state.navigation,&node);

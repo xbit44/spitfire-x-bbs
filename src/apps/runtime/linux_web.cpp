@@ -320,6 +320,7 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
         const auto current=runtime.chat_configuration();const auto catalog=runtime.complete_door_catalog();
         if(current.code!=app::ChatResult::ok||!current.configuration||!catalog){json_response(response,{{"detail","Door Commands could not be read. Your draft has been kept."}},409);return;}
         app::ChatConfiguration next;Json value;try{value=parse(request);next=rt::web::door_command_update(value,*current.configuration,*catalog,remove);}
+        catch(const rt::web::DoorCommandKeyError& error){json_response(response,{{"detail",error.what()}},400);return;}
         catch(const std::exception& error){json_response(response,{{"detail",std::string_view(error.what())=="command_not_found"?"This command was removed. Discard your draft to select another command. Saving cannot recreate it.":"Choose a registered Door, an unused uppercase letter, a menu name and security level from 1 to 999. Built-in menu keys cannot be replaced."}},400);return;}
         const auto result=runtime.change_chat_configuration(next);const bool ok=result.code==app::ChatResult::ok&&result.configuration;
         const auto selected=remove?0U:value.at("values").at("menu").template get<unsigned>()*26U+static_cast<unsigned>(value.at("values").at("key").template get<std::string>()[0]-'A')+1U;

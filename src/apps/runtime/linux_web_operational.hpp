@@ -8,7 +8,9 @@
 #include "sfx/application/external_events.hpp"
 #include "linux_runtime_jobs.hpp"
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 namespace sfx::apps::runtime::web {
+struct DoorCommandKeyError : std::runtime_error { using std::runtime_error::runtime_error; };
 bool operational_route(std::string_view);
 nlohmann::json configuration_routes();
 nlohmann::json operational_page(std::string_view,const application::AlphaConfigurationSnapshot&);

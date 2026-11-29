@@ -61,7 +61,7 @@ jobs:
       - name: Build applications
         run: >-
           cmake --build --preset linux-gcc --parallel 4 --target
-          SFXWeb SFXRuntime SFXHostLookup SFXBinkD SFXFileTransfer SFXQWKTransfer
+          SFXWeb SFXRuntime SFXHostLookup SFXBinkD SFXFileTransfer SFXQWKTransfer netmailcenter
 
   windows:
     name: Windows x86 build and smoke tests
@@ -99,7 +99,7 @@ jobs:
       - name: Build applications and smoke tests
         run: >-
           cmake --build --preset windows-v143-x86 --parallel 4 --target
-          SFXRuntime SFXControlPanel SFXConfig
+          SFXRuntime SFXControlPanel SFXConfig netmailcenter
           sfx_file_transfer_completion_tests sfx_scheduler_tests -- /nr:false
       - name: Run smoke tests
         run: >-

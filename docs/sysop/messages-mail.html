@@ -175,6 +175,7 @@
 <p>Classic CP437 QWK packets use byte <code>0xE3</code> as a line-break marker. If that byte appears as the pi character (<code>&pi;</code>) in a message body, SFX substitutes <code>*</code> in the downloaded classic packet and continues. The stored message and its real line breaks stay unchanged.</p>
 <p>For a reader that supports UTF-8, choose <strong>Full headers: Yes</strong> and <strong>Encoding: UTF-8</strong> in the caller's Packet Settings to keep that character in the packet. Read <strong>Packet choice saved.</strong> after changing a choice, then return to the QWK menu and choose <strong>D</strong> to download.</p></section>
 <section><h3>NetMail</h3><p>For newly composed REP NetMail without an explicit domain or known reply network, SFX chooses one eligible route: first a zone-and-net match, then a zone match, then the first configured eligible fallback. There is no network prompt and the message is not sent through several networks.</p><p>An explicit domain or the network of a known reply is retained.</p></section>
+<p>The optional <a href="doors.html#netmail-center">NetMail Center Door</a> adds a personal address book and nodelist lookup to the Message Menu. Saved NetMail follows the configured hub route.</p>
 <div class="related"><h2>Related topics</h2><a href="callers-chat.html">Manage callers and chat</a><a href="files-transfers.html">Files and transfers</a></div></article>
  <footer>Spitfire-X BBS <span aria-hidden="true">/</span> Sysop documentation <a href="#main">Back to top</a></footer>
 </main>

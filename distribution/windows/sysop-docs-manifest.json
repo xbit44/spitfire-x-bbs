@@ -2,7 +2,7 @@
   "files": [
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "E96F52F9EEBE7B36FEA24CF8B64D7C5F30D3DE9280DFBCB76F26130E6B134CF4"
+      "sha256": "802310ABE4B98E71F6E9E3446CDC998B000281C04B71BA7A011CE355BE478EE4"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -22,7 +22,7 @@
     },
     {
       "path": "docs/sysop/customization-reference.html",
-      "sha256": "AD582330910AC28025CB7D285A02A1929F2D50A32E762C046AB7F814B9777D36"
+      "sha256": "6A749833A2A9734230A02348C6C2196F84F82D2756427F5C706550EA79E3A872"
     },
     {
       "path": "docs/sysop/daily-operation.html",
@@ -30,7 +30,7 @@
     },
     {
       "path": "docs/sysop/doors.html",
-      "sha256": "70BA544A0D42E27A63C3CD9ED6E7A4831223B603C5BBEAEE4E9EDB4A1AB3865E"
+      "sha256": "7CF0F5D79653D425819FEFE7DCF4C44A29887933A4311555692B5E6A830AD542"
     },
     {
       "path": "docs/sysop/external-binkd-profile.html",
@@ -58,7 +58,7 @@
     },
     {
       "path": "docs/sysop/linux-controls.html",
-      "sha256": "88A68496F54AD637FA5534A1B1ED9F7CA17C5AE84D0A58C8330E64FFAB43AE87"
+      "sha256": "A22B54BE50F8F94E69994D4A9932BC86C06F7FD9DFB963E5013AC8007C3AE8DA"
     },
     {
       "path": "docs/sysop/linux-prerequisites.html",
@@ -70,7 +70,7 @@
     },
     {
       "path": "docs/sysop/messages-mail.html",
-      "sha256": "9EDA79B27BD418B9262AE2040D4F1BB74112290451B3075B6DC7F446FBAC607B"
+      "sha256": "6DD6C1BA95AC555D27DA8EFCB6DEBBD919E48D079095B7D8F9D2FCE91E22C9C0"
     },
     {
       "path": "docs/sysop/search.html",

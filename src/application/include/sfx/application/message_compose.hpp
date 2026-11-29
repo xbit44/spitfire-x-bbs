@@ -23,7 +23,10 @@ struct MessageComposePorts {
     std::function<std::uint8_t()> text_color{};
     bool real_name_editable{};
 };
-enum class MessageComposeOutcome : std::uint8_t { saved, cancelled, failed };
+enum class MessageComposeOutcome : std::uint8_t { saved, cancelled, failed, discarded };
 MessageComposeOutcome compose_local_message(const MessageComposePorts&,const MessageTarget&,
+    std::string to,std::string from,std::optional<MessageId> parent={},std::string subject={});
+// Distinguishes an explicit editor discard from a pre-editor refusal.
+MessageComposeOutcome compose_local_message_detail(const MessageComposePorts&,const MessageTarget&,
     std::string to,std::string from,std::optional<MessageId> parent={},std::string subject={});
 } // namespace sfx::application

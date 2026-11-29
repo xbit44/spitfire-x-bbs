@@ -38,7 +38,8 @@ void chat_fill(State& s){
 }
 void refresh_chat(State& s){
     const auto result=query_chat(s);s.chat.config=result.configuration;s.chat.editing=false;s.chat.command_editing=false;chat_editor_enable(s,false);chat_command_enable(s,false);chat_fill(s);
-    set_status(s,result.code==app::ChatResult::ok?L"Saved Chat settings loaded.":L"Chat settings are unavailable. No change was made.");
+    if(s.current_page==28)set_status(s,result.code==app::ChatResult::ok?L"Saved menu shortcuts loaded.":L"Menu shortcuts could not be loaded.");
+    else set_status(s,result.code==app::ChatResult::ok?L"Saved Chat settings loaded.":L"Chat settings are unavailable. No change was made.");
 }
 enum class ChatSaveTask { rooms, statistics, commands };
 bool chat_commit(State& s,const app::ChatConfiguration& next,ChatSaveTask task=ChatSaveTask::rooms){
@@ -89,8 +90,17 @@ void chat_command_edit(State& s,bool add){
 bool save_chat_command(State& s){
     auto& c=s.chat;if(!c.config||!c.command_editing)return true;app::ChatDoorCommand value;
     const auto menu=SendMessageW(c.command_menu,CB_GETCURSEL,0,0),door=SendMessageW(c.command_door,CB_GETCURSEL,0,0);unsigned level{};auto key=door_text(c.command_key);
-    if(menu==CB_ERR||door==CB_ERR||key.size()!=1||!door_number(c.command_level,level,999)||!level){set_status(s,L"Choose a menu, Door, unused letter and security level.");return false;}
+    if(menu==CB_ERR){set_status(s,L"Choose the menu for this shortcut.");return false;}
+    if(door==CB_ERR){set_status(s,L"Choose a registered Door.");return false;}
+    if(key.size()!=1){set_status(s,L"Enter one letter from A to Z.");SetFocus(c.command_key);return false;}
+    if(!door_number(c.command_level,level,999)||!level){set_status(s,L"Enter a security level from 1 to 999.");return false;}
     value.menu=static_cast<app::MenuId>(SendMessageW(c.command_menu,CB_GETITEMDATA,menu,0));value.door=static_cast<app::DoorId>(SendMessageW(c.command_door,CB_GETITEMDATA,door,0));value.key=static_cast<char>(key[0]>='a'&&key[0]<='z'?key[0]-'a'+'A':key[0]);value.name=door_text(c.command_name);value.enabled=door_checked(c.command_enabled);value.access={static_cast<app::DoorSecurityMode>(SendMessageW(c.command_mode,CB_GETCURSEL,0,0)),static_cast<std::uint16_t>(level),door_checked(c.command_sysop)};
+    const auto* editing=c.command<0?nullptr:&c.config->commands.at(c.command);
+    const auto problem=app::door_command_key_problem(*c.config,value.menu,value.key,editing);
+    if(!problem.empty()){
+        set_status(s,utf8_to_wide(problem));SetFocus(c.command_key);
+        SendMessageW(c.command_key,EM_SETSEL,0,-1);return false;
+    }
     auto next=*c.config;if(c.command<0)next.commands.push_back(value);else next.commands[c.command]=value;
     if(!chat_commit(s,next,ChatSaveTask::commands))return false;c.command_editing=false;chat_command_enable(s,false);remember_page(s);return true;
 }
@@ -102,8 +112,7 @@ bool chat_configuration_command(State& s,int id,int notification){
     case IDC_CHAT_RELOAD:case IDC_CHAT_CANCEL:if(resolve_dirty(s)){refresh_chat(s);remember_page(s);}return true;
     case IDC_CHAT_SAVE:save_chat_room(s);return true;
     case IDC_CHAT_STATS_SAVE:if(changed_control(s,s.opening_date)){set_status(s,L"Save or discard the opening date edit first. Your statistics edit remains.");return true;}if(s.chat.config){auto next=*s.chat.config;next.exclude_sysop_statistics=door_checked(s.chat.stats);chat_commit(s,next,ChatSaveTask::statistics);}return true;
-    case IDC_CHAT_COMMANDS:if(resolve_dirty(s)){activate_page(s,28);refresh_chat(s);remember_page(s);}return true;
-    case IDC_CHAT_COMMAND_BACK:if(resolve_dirty(s))activate_page(s,17);return true;
+    case IDC_CHAT_COMMAND_BACK:TreeView_SelectItem(s.navigation,s.route_items[26]);return true;
     case IDC_CHAT_COMMAND_ADD:chat_command_edit(s,true);return true;
     case IDC_CHAT_COMMAND_EDIT:chat_command_edit(s,false);return true;
     case IDC_CHAT_COMMAND_SAVE:save_chat_command(s);return true;
@@ -132,8 +141,8 @@ void create_chat_pages(State& s){
     c.stats=control(s,s.pages[18],L"BUTTON",L"Exclude Sysop from Statistics",WS_TABSTOP|BS_AUTOCHECKBOX,12,310,494,25,IDC_CHAT_STATS);
     label(s,s.pages[18],L"Exclude future Sysop logons, system time online and recent-caller summaries. Personal account history and existing totals are preserved.",12,346,494,55);
     button(s.pages[18],L"Save Statistics Setting",12,414,250,IDC_CHAT_STATS_SAVE);
-    const auto q=s.pages[28]=page(s);label(s,q,L"Door Commands on Primary Menus",12,8,494,28);
-    label(s,q,L"Choose a registered Door by name. Shared Door access and execution requirements still apply.",12,44,494,42);
+    const auto q=s.pages[28]=page(s);label(s,q,L"Menu shortcuts",12,8,494,28);
+    label(s,q,L"Assign a registered Door to a menu letter, such as N on the Message Menu. The Door's access settings still apply.",12,44,494,42);
     c.commands=control(s,q,L"LISTBOX",L"",WS_TABSTOP|WS_BORDER|WS_VSCROLL|LBS_NOTIFY,12,96,494,130,IDC_CHAT_COMMAND_LIST,WS_EX_CLIENTEDGE);
     button(q,L"Add Command",12,240,150,IDC_CHAT_COMMAND_ADD);button(q,L"Edit Command",176,240,150,IDC_CHAT_COMMAND_EDIT);button(q,L"Remove Command",340,240,166,IDC_CHAT_COMMAND_DELETE);
     label(s,q,L"Menu",12,286,200,20);label(s,q,L"Registered Door",224,286,282,20);
@@ -146,5 +155,5 @@ void create_chat_pages(State& s){
     c.command_enabled=control(s,q,L"BUTTON",L"Enabled on this menu",WS_TABSTOP|BS_AUTOCHECKBOX,12,412,494,25,IDC_CHAT_COMMAND_ENABLED);
     requirement(q,455,IDC_CHAT_COMMAND_MODE,IDC_CHAT_COMMAND_LEVEL,IDC_CHAT_COMMAND_SYSOP,c.command_mode,c.command_level,c.command_sysop);
     label(s,q,L"This is an additional restriction. Minimum 1 adds no restriction beyond the Door's shared requirements.",12,546,494,42);
-    button(q,L"Save Changes",12,608,238,IDC_CHAT_COMMAND_SAVE);button(q,L"Back to Displays & Menus",268,608,238,IDC_CHAT_COMMAND_BACK);
+    button(q,L"Save Changes",12,608,238,IDC_CHAT_COMMAND_SAVE);button(q,L"Back to Main Doors",268,608,238,IDC_CHAT_COMMAND_BACK);
 }

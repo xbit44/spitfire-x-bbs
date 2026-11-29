@@ -172,8 +172,8 @@ void door_show_view(State& s,DoorPage view){
         wchar_t cls[32]{};GetClassNameW(h,cls,32);if(_wcsicmp(cls,L"STATIC"))EnableWindow(h,!d.pending);
     }
     const auto context=door_menu_name(d,d.menu);
-    std::wstring title=L"Door Menu";
-    std::wstring help=L"Select a category or Door to use its actions below. Drag to reorder; right-click for more actions.";
+    std::wstring title=L"Main Doors";
+    std::wstring help=L"Organize the Doors callers see when they press D on the Main Menu. Drag to reorder or right-click for more actions.";
     if(view==DoorPage::entries){title=context+L" - Doors";help=L"Select a category or Door on either side. The buttons below apply to the selected item.";}
     if(d.editing()){
         title=d.new_door?L"Add Door - "+context:L"Edit Door - "+text(d.name);
@@ -198,7 +198,7 @@ void door_show_view(State& s,DoorPage view){
     if(d.back_settings)SetWindowTextW(d.back_settings,d.return_view==DoorPage::definitions?L"Back to Configured Doors":L"Back to Door List");
     if(view==DoorPage::destination||view==DoorPage::category||view==DoorPage::placement)for(const auto h:d.controls[static_cast<unsigned>(view)])if(GetDlgCtrlID(h)==IDC_DOOR_CANCEL)SetWindowTextW(h,(view==DoorPage::destination?d.back_view:d.return_view)==DoorPage::categories?L"Back to Categories":L"Back to Door List");
     SetWindowTextW(d.heading,title.c_str());SetWindowTextW(d.help,help.c_str());
-    if(s.current_page==26)SetWindowTextW(s.heading,L"Doors");
+    if(s.current_page==26)SetWindowTextW(s.heading,L"Doors > Main Doors");
     ShowWindow(d.error,GetWindowTextLengthW(d.error)?SW_SHOW:SW_HIDE);
     ShowWindow(d.recovery,d.pending?SW_SHOW:SW_HIDE);
     ShowWindow(d.reload_draft,d.conflict&&!d.pending?SW_SHOW:SW_HIDE);

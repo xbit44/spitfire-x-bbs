@@ -28,14 +28,16 @@ std::string preview_text(const Json& screen){std::string text;for(const auto& ce
 int main(int argc,char** argv){try{
     check(argc==2&&sfx::platform::linux_host::LinuxBbsTimeZoneRuleProvider::initialize(argv[1]),"native time rules initialized");
     app::AlphaConfigurationSnapshot snapshot;snapshot.saved.bbs_time_zone="UTC";snapshot.saved.configuration_revision=9007199254740993ULL;snapshot.saved.security_policy_revision=1;snapshot.saved.security_policy_hash=std::string(64,'a');snapshot.active=snapshot.saved;snapshot.active.bbs_name="Active board";snapshot.saved.bbs_name="Saved board";
-    const auto routes=web::configuration_routes();check(routes.size()==31,"canonical route inventory");unsigned available{};
+    const auto routes=web::configuration_routes();check(routes.size()==32,"canonical route inventory");unsigned available{};
+    const auto menu_doors=std::find_if(routes.begin(),routes.end(),[](const auto& row){return row.at("id")=="general.door_commands";});
+    check(menu_doors!=routes.end()&&menu_doors!=routes.begin()&&menu_doors->at("category")=="Doors"&&menu_doors->at("title")=="Menu Doors"&&std::prev(menu_doors)->at("title")=="Main Doors","Doors pages share a group in caller-menu order");
     for(const auto& route:routes){if(!route.at("available").get<bool>())continue;++available;const auto id=route.at("id").get<std::string>();if(!web::operational_route(id))continue;const auto page=web::operational_page(id,snapshot);auto value=request(page);
         const auto unchanged=web::operational_update(id,value,snapshot);check(unchanged.expected_revision==snapshot.saved.configuration_revision&&unchanged.configuration.configuration_revision==9007199254740994ULL,"revision remains exact beyond JS integer precision");
         check(app::serialize_operational_configuration(unchanged.configuration)==app::serialize_operational_configuration([&]{auto expected=snapshot.saved;++expected.configuration_revision;return expected;}()),"page roundtrip preserves unrelated settings");
         value["values"]["unrelated"]=true;refuses([&]{web::operational_update(id,value,snapshot);});value=request(page);value["values"].erase(value["values"].begin());refuses([&]{web::operational_update(id,value,snapshot);});
         value=request(page);value["revision"]=9007199254740993ULL;refuses([&]{web::operational_update(id,value,snapshot);});
     }
-    check(available==31,"thirty-one supporting configuration and recovery routes available");
+    check(available==32,"thirty-two supporting configuration and recovery routes available");
     const auto page=web::operational_page("general.board_identity",snapshot);check(page["fields"][0]["value"]=="Saved board"&&page["active_fields"][0]["value"]=="Active board","saved and active values remain distinct");
     for(const auto& bad:std::vector<Json>{0,-1,129,UINT64_MAX,1.5,"3",true,nullptr}){auto value=request(web::operational_page("system.nodes",snapshot));value["values"]["logical_nodes"]=bad;refuses([&]{web::operational_update("system.nodes",value,snapshot);});}
     for(const auto& bad:{"0","01","-1","1x","18446744073709551615"}){auto value=request(page);value["revision"]=bad;refuses([&]{web::operational_update("general.board_identity",value,snapshot);});}
@@ -201,7 +203,23 @@ int main(int argc,char** argv){try{
     const auto selected_id=web::door_command_identity(added.commands[0]);check(selected_id==11,"stable menu plus key identity independent of vector position");
     auto selected_page=web::door_command_page(added,doors,selected_id);auto edit=request(selected_page);edit["record"]=selected_id;edit["values"]["name"]="Renamed Test Door";
     const auto edited=web::door_command_update(edit,added,doors,false);check(edited.commands.size()==1&&edited.commands[0].name=="Renamed Test Door"&&web::door_command_identity(edited.commands[0])==selected_id,"edit keeps exact selected identity");
-    auto duplicate=command_request;refuses([&]{web::door_command_update(duplicate,added,doors,false);});
+    const auto key_problem=[&](Json attempt,const app::ChatConfiguration& saved,const std::string& expected){
+        try{web::door_command_update(attempt,saved,doors,false);}
+        catch(const web::DoorCommandKeyError& e){check(expected==e.what(),"sysop sees the conflicting letter, menu and assigned action");return;}
+        throw std::runtime_error("conflicting shortcut accepted");
+    };
+    key_problem(command_request,added,"K on MAIN MENU is assigned to Run Test Door. Choose another letter.");
+    auto disabled=added;disabled.commands.front().enabled=false;
+    key_problem(command_request,disabled,"K on MAIN MENU is assigned to Run Test Door (disabled). Choose another letter.");
+    auto on_messages=command_request;on_messages["values"]["menu"]=1;
+    check(web::door_command_update(on_messages,added,doors,false).commands.size()==2,"the same key is available on another menu");
+    on_messages["values"]["key"]="R";
+    key_problem(on_messages,commands,"R on MESSAGE MENU is reserved for Read Messages. Choose another letter.");
+    on_messages["values"]["key"]="Y";
+    key_problem(on_messages,commands,"Y on MESSAGE MENU is reserved for Your Message Scan. Choose another letter.");
+    auto legacy=added;legacy.commands.front().menu=app::MenuId::messages;legacy.commands.front().key='Y';
+    on_messages["record"]=web::door_command_identity(legacy.commands.front());
+    check(web::door_command_update(on_messages,legacy,doors,false).commands.size()==1,"existing Message Menu Y remains editable");
     for(const auto* bad:{"M","k","KK",""}){auto value=command_request;value["values"]["key"]=bad;refuses([&]{web::door_command_update(value,commands,doors,false);});}
     for(const auto& bad:std::vector<Json>{0,1000,"17",true}){auto value=command_request;value["values"]["door"]=bad;refuses([&]{web::door_command_update(value,commands,doors,false);});}
     auto missing_door=command_request;missing_door["values"]["door"]=18;refuses([&]{web::door_command_update(missing_door,commands,doors,false);});

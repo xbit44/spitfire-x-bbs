@@ -1,3 +1,5 @@
+#include "netmail_center.hpp"
+#include "sfx/platform/linux/portable_file_bindings.hpp"
 #include "linux_caller_engine.hpp"
 #include "linux_hostname_lookup.hpp"
 #include "../product_version.h"
@@ -483,7 +485,8 @@ public:
             });
             return accepted||storage_failed;
         };
-        app::MessageCallerSession messages({std::move(compose),own_name,message_date,[&]{return message_boundary(false);},
+        const auto center_compose=compose;
+            app::MessageCallerSession messages({std::move(compose),own_name,message_date,[&]{return message_boundary(false);},
             []{return app::TerminalDisplayPagingPolicy{true,std::uint16_t{24}};},
             [&]{return config.menus.lightbars_enabled;},
             [&]{return std::atomic_load(&live_settings)->configuration.menus.legacy_message_pipe_colors;}});
@@ -718,7 +721,8 @@ public:
         doors.bulletin_refresh=[&](app::DoorBulletinId id,app::TrustedDisplaySelectionRequest request,std::int64_t revision){const auto actor=message_actor();if(!actor)return app::DoorBulletinRefreshResult{{app::StorageErrorCode::permission_denied,"Caller session ended"},{},{},{}};return app::refresh_door_bulletin(database(),{false,*actor},id,std::move(request),bulletin_sources,revision);};
         doors.actor=message_actor;
         app::DoorAutomaticEvent active_door_event{app::DoorAutomaticEvent::none};
-        std::optional<app::MenuDoorSelection> active_menu_door;
+        std::string center_session;
+                std::optional<app::MenuDoorSelection> active_menu_door;
         const auto authorize_door=[&](const app::MessageActor& actor,const app::DoorLaunch& selected){
             if(active_menu_door)return database().menu_door_launch(actor,*active_menu_door);
             return active_door_event==app::DoorAutomaticEvent::none?
@@ -785,7 +789,12 @@ public:
             record_door(launch.door.id,launch.door.name,"door_entered",app::DoorEnd::returned);
             durable->activity(ready.durable_session_id,{app::CallerActivityKind::door_entered,clock.unix_seconds(),launch.door.name},{});
             auto prefix=terminal.take_binary_input_prefix();clean=false;
-            const auto result=run_alpha_local_door(root,std::to_wstring(geteuid()),launch.door,user,channel,std::move(prefix.bytes),prefix.discard_delimiter_lf);
+            auto program=launch.door;
+            if(!center_session.empty()) {
+                if(!netmail_center::configured(program))return app::DoorEnd::authority_lost;
+                program.program.command_line+=" "+center_session;
+            }
+            const auto result=run_alpha_local_door(root,std::to_wstring(geteuid()),program,user,channel,std::move(prefix.bytes),prefix.discard_delimiter_lf);
             clean=result.cleanup_complete;if(!clean)assignment->cleanup_health->failed=true;
             if(result.work_preserved||!result.cleanup_complete||result.cleanup_command_failed)journal->problem(app::AttentionKind::work_preserved,"Door "+std::to_string(launch.door.id)+" / Node "+std::to_string(user.node)+(result.retained_location.empty()?" / Node or startup files":" / "+result.retained_location),"door_work_incomplete_preserved");
             if(result.diagnostic.rfind("door_dos_",0)==0&&result.diagnostic.size()<=96&&
@@ -818,7 +827,20 @@ public:
                 for(auto& op:program.operations)if(op.kind==app::TerminalDisplayOperationKind::paging_newline)op.kind=app::TerminalDisplayOperationKind::logical_newline;
                 if(!ports.display(program))return {};
             }
-            const auto result=doors.launch(*authorized.value);if(!result)return {};
+            if(selection.menu==app::MenuId::messages && app::effective_door_code(authorized.value->door)=="NETMAILCENTER") {
+                    return netmail_center::visit(root,authorized.value->door,center_compose,own_name(),*screen,database(),
+                        [&](const std::filesystem::path& path){return store.file_bindings()->resolve_path(path);},
+                        [&](const std::string& token){
+                            center_session=token;
+                            struct Clear {std::string& token; ~Clear(){token.clear();}} clear{center_session};
+                            const auto live_actor=message_actor();
+                            if(!live_actor || live_actor->account!=actor->account) return decltype(doors.launch(*authorized.value)){};
+                            const auto fresh=database().menu_door_launch(*live_actor,selection);
+                            if(!fresh || !fresh.value || !netmail_center::configured(fresh.value->door) || fresh.value->door.program.startup_directory!=authorized.value->door.program.startup_directory) return decltype(doors.launch(*authorized.value)){};
+                            return doors.launch(*fresh.value);
+                        });
+                }
+                const auto result=doors.launch(*authorized.value);if(!result)return {};
             switch(*result){case app::DoorEnd::caller_disconnected:case app::DoorEnd::game_disconnect:case app::DoorEnd::shutdown:case app::DoorEnd::authority_lost:case app::DoorEnd::calling_time:case app::DoorEnd::inactivity:return {};default:break;}
             if(*result==app::DoorEnd::busy)return "This Door is busy. Try again later.";
             if(*result==app::DoorEnd::launch_failed||*result==app::DoorEnd::unavailable)return "The Door could not be started.";

@@ -1,4 +1,5 @@
 #include "linux_web_operational.hpp"
+#include "sfx/application/door_command_key.hpp"
 #include "sfx/platform/linux/bbs_time_zone_provider.hpp"
 #include "../config_ui/routes.hpp"
 #include "../product_version.h"
@@ -75,7 +76,7 @@ Json fields(std::string_view route,app::OperationalConfiguration& config,const J
 }
 }
 bool operational_route(std::string_view route){return supported.count(route)!=0;}
-Json configuration_routes(){Json result=Json::array();for(const auto& route:sfx::config_ui::routes){const auto id=ascii(route.id);result.push_back({{"id",id},{"category",ascii(route.category)},{"title",ascii(route.title)},{"available",operational_route(id)||id=="ftn.networks"||id=="connections.external_client"||id=="system.runtime_behavior"||id=="doors.manager"||id=="files.groups_areas"||id=="messages.local_echoes"||id=="messages.clone_permissions"||id=="general.system_information"||id=="chat.rooms"||id=="files.transfer_policy"||id=="security.clamav"||id=="files.count_rules"||id=="files.caller_exemptions"||id=="users.security_levels"||id=="users.accounts"||id=="system.system_password"||id=="security.throttle_recovery"||id=="tools.scheduled_jobs"||id=="tools.bbs_health"||id=="tools.backup_restore"}});}return result;}
+Json configuration_routes(){Json result=Json::array();for(const auto& route:sfx::config_ui::routes){const auto id=ascii(route.id);result.push_back({{"id",id},{"category",ascii(route.category)},{"title",ascii(route.title)},{"available",operational_route(id)||id=="ftn.networks"||id=="connections.external_client"||id=="system.runtime_behavior"||id=="doors.manager"||id=="general.door_commands"||id=="files.groups_areas"||id=="messages.local_echoes"||id=="messages.clone_permissions"||id=="general.system_information"||id=="chat.rooms"||id=="files.transfer_policy"||id=="security.clamav"||id=="files.count_rules"||id=="files.caller_exemptions"||id=="users.security_levels"||id=="users.accounts"||id=="system.system_password"||id=="security.throttle_recovery"||id=="tools.scheduled_jobs"||id=="tools.bbs_health"||id=="tools.backup_restore"}});}return result;}
 Json operational_page(std::string_view route,const app::AlphaConfigurationSnapshot& snapshot){
     require(operational_route(route),"page_not_available");auto saved=snapshot.saved,active=snapshot.active;const auto rows=fields(route,saved);const auto current=fields(route,active);const auto routes=configuration_routes();
     const auto title=std::find_if(routes.begin(),routes.end(),[&](const auto& value){return value.at("id")==route;});require(title!=routes.end(),"page_not_available");

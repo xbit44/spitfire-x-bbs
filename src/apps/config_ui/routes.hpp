@@ -6,7 +6,7 @@
 namespace sfx::config_ui {
 // Storage slots are private UI implementation details. Persist and link by ID.
 struct Route { std::wstring_view id, category, title; int page; };
-inline constexpr std::array<Route, 31> routes{{
+inline constexpr std::array<Route, 32> routes{{
     {L"general.board_identity", L"General", L"Board Identity", 0},
     {L"general.regional_time", L"General", L"Regional & Time", 13},
     {L"general.displays_menus", L"General", L"Displays & Menus", 17},
@@ -17,7 +17,8 @@ inline constexpr std::array<Route, 31> routes{{
     {L"files.transfer_policy", L"Files", L"Transfer Policy", 22},
     {L"files.count_rules", L"Files", L"Security-level Count Rules", 23},
     {L"files.caller_exemptions", L"Files", L"Caller Exemptions", 24},
-    {L"doors.manager", L"Doors", L"Doors", 26},
+    {L"doors.manager", L"Doors", L"Main Doors", 26},
+    {L"general.door_commands", L"Doors", L"Menu Doors", 28},
     {L"chat.rooms", L"Chat", L"Chat Rooms", 27},
     {L"ftn.networks", L"FTN Networking", L"Networks", 29},
     {L"system.runtime_behavior", L"System", L"Runtime Behavior", 14},
@@ -61,12 +62,10 @@ inline constexpr const Route& route(std::wstring_view id) {
 }
 inline constexpr bool security_page(int page) { return (page>=9 && page<=11)||page==25; }
 inline constexpr std::array<int,4> security_tab_pages{{11,9,10,25}};
-inline constexpr Route commands_route{L"general.displays_menus",L"General",L"Displays & Menus > Door Commands",28};
 inline constexpr const Route& route(int page) {
     if(page==30)return ftn_network_route;
     if(page==31)return ftn_connections_route;
     for(const auto& r:ftn_editor_routes)if(r.page==page)return r;
-    if(page==28)return commands_route;
     for (const auto& value : routes) if (value.page == page) return value;
     return routes.front();
 }

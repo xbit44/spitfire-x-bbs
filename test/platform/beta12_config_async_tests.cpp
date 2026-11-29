@@ -36,11 +36,11 @@ int main(){State state;state.instance=GetModuleHandleW(nullptr);try{
     check(state.window&&create_ui(state),"actual Config controls created without first-run actions");
     check(!IsWindowVisible(state.window)&&win32::clamav_available(),"supported Windows hidden fixture only");
     show_page(state,17);
-    const auto folder=GetDlgItem(state.pages[17],IDC_MENU_FOLDER), doors=GetDlgItem(state.pages[17],IDC_CHAT_COMMANDS);
-    RECT save_rect{},folder_rect{},door_rect{},switch_rect{},style_rect{};
-    check(GetWindowRect(state.menu_save,&save_rect)&&GetWindowRect(folder,&folder_rect)&&GetWindowRect(doors,&door_rect),"native display action rectangles");
-    check(save_rect.top==folder_rect.top&&folder_rect.top==door_rect.top&&save_rect.right<folder_rect.left&&folder_rect.right<door_rect.left,
-        "Door Commands immediately follows Open Display Folder on Save row without overlap");
+    const auto folder=GetDlgItem(state.pages[17],IDC_MENU_FOLDER);
+    RECT save_rect{},folder_rect{},switch_rect{},style_rect{};
+    check(GetWindowRect(state.menu_save,&save_rect)&&GetWindowRect(folder,&folder_rect),"native display action rectangles");
+    check(save_rect.top==folder_rect.top&&save_rect.right<folder_rect.left&&!GetDlgItem(state.pages[17],IDC_CHAT_COMMANDS),
+        "display actions share a row and menu shortcut setup lives under Doors");
     check(GetWindowRect(state.private_pipe_colors,&switch_rect)&&GetWindowRect(state.menu_pipe_style,&style_rect)&&switch_rect.top==style_rect.top&&switch_rect.right<style_rect.left&&
         GetParent(state.private_pipe_colors)==state.pages[17]&&!GetDlgItem(state.pages[0],IDC_PRIVATE_PIPE_COLORS),"private check and style share a distinct nonoverlapping row on Displays & Menus");
     message_query_fixture=[](const app::LocalMessageConfigurationQuery&){

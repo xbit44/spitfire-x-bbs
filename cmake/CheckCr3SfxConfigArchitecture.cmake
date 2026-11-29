@@ -67,15 +67,14 @@ read_source("src/apps/config_ui/main.cpp" config_ui)
 require_contains("${config_ui}" "L\"Spitfire-X BBS Configuration\"" "configuration identity is missing")
 require_contains("${config_ui}" "std::array<HWND, 42> pages" "current forty-two configuration page slots are missing")
 read_source("src/apps/config_ui/routes.hpp" config_routes)
-require_contains("${config_routes}" "std::array<Route, 31> routes" "current thirty-one primary routes are missing")
+require_contains("${config_routes}" "std::array<Route, 32> routes" "current thirty-two primary routes are missing")
 set(required_routes general.board_identity general.regional_time general.displays_menus general.system_information
     messages.local_echoes messages.clone_permissions files.groups_areas files.transfer_policy files.count_rules
-    files.caller_exemptions doors.manager chat.rooms ftn.networks system.runtime_behavior system.nodes system.system_password
+    files.caller_exemptions doors.manager general.door_commands chat.rooms ftn.networks system.runtime_behavior system.nodes system.system_password
     users.accounts users.security_levels users.new_user_registration users.caller_password_policy
     connections.telnet_ssh connections.caller_idle_limits connections.external_client security.connection_limits security.throttle_recovery
     security.botgate security.clamav tools.backup_restore tools.scheduled_jobs tools.logging tools.bbs_health
-    ftn.network ftn.connections ftn.echoes ftn.files ftn.routing ftn.import ftn.held ftn.review ftn.permissions
-    general.displays_menus) # Commands subpage shares the stable Displays & Menus route.
+    ftn.network ftn.connections ftn.echoes ftn.files ftn.routing ftn.import ftn.held ftn.review ftn.permissions)
 string(REGEX MATCHALL "[{][ \t]*L\"[a-z_.]+\"" route_definitions "${config_routes}")
 set(observed_routes)
 foreach(definition IN LISTS route_definitions)
