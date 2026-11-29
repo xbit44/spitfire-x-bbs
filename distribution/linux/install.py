@@ -103,7 +103,9 @@ def stock_menu_refresh(root):
     names = [p.name for p in directory.iterdir()]
     previous_pairs = dict(RC10_STOCK_PAIRS, msg={
         'ans': '6cf06a76921da2c0f4f36418015970da9ece642fdf5e4613600bc0d9b7f27cc0',
-        'asc': '18d6e5e6b46015a2bde44272bad5f259ceee5dcee9af02c663cbcc231d5e403a'})
+        'asc': '18d6e5e6b46015a2bde44272bad5f259ceee5dcee9af02c663cbcc231d5e403a'}, qwk={
+        'ans': '57a1cad9e90195bbfa7807a5c083834f8d2f28ea7c21ee9ac8fbbbc02927ade6',
+        'asc': '0e950dd9edc83dcf474a99c3e5beeb545e4c347df9aead9c632d72b7fc6308cd'})
     for stem, hashes in previous_pairs.items():
         pair = [stem + '.' + ext for ext in ('ans', 'asc')]
         found = [name for name in names if name.lower() in pair]

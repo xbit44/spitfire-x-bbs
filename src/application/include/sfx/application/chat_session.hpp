@@ -56,9 +56,9 @@ private:
     bool show_list(std::string_view title,const std::vector<std::string>& rows);
     bool redraw(bool private_mode,bool full=true);
     bool framed() const;
-    void append(std::string_view,ChatLineStyle=ChatLineStyle::text,std::size_t prefix=0,bool yellow=false);
+    void append(std::string_view,ChatLineStyle=ChatLineStyle::text,std::size_t name_length=0,std::uint8_t text_color=7);
     void show_roster();
-    struct HistoryLine { std::string text; ChatLineStyle style{}; std::size_t prefix{}; bool yellow{}; };
+    struct HistoryLine { std::string text; ChatLineStyle style{}; std::size_t name_length{}; std::uint8_t text_color{7}; };
     ChatHub& hub_; ChatIdentity identity_; ChatSessionPorts ports_;
     std::deque<HistoryLine> history_;std::string draft_;std::uint64_t presentations_{};
     std::array<std::string,24> public_rows_{};

@@ -81,7 +81,9 @@ const std::array<MenuDefinition,12> definitions{{
         {'Q',"Return to Message Menu",Action::open,Id::messages},
         {'S',"Packet Settings",Action::qwk_settings},
         {'A',"Message Scan Settings",Action::message_settings},
-        {'?',"Help",Action::help}}}
+        {'?',"Help",Action::help},
+        {'G',"Goodbye / Logoff",Action::goodbye},
+        {'/',"Quick Goodbye / Logoff",Action::quick_goodbye}}}
 }};
 bool authenticated(const MenuAccess& access) {
     return access.security_level >= 1 && access.security_level <= 999;

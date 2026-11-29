@@ -85,12 +85,12 @@
       "sha256": "b245b3e65240096b95aa8b7891d4a9029ab27256ac256c3b19740abd2a7b7bcd"
     },
     "qwk.ans": {
-      "bytes": 939,
-      "sha256": "57a1cad9e90195bbfa7807a5c083834f8d2f28ea7c21ee9ac8fbbbc02927ade6"
+      "bytes": 958,
+      "sha256": "30c3f96d27ec0683fb75df70c7be7f220d1adfe491eb54a740b8ef20f71e3b54"
     },
     "qwk.asc": {
       "bytes": 634,
-      "sha256": "0e950dd9edc83dcf474a99c3e5beeb545e4c347df9aead9c632d72b7fc6308cd"
+      "sha256": "5db29072a8128c96436278b8b9e06ce360675a6e6b526563a289224c080d9750"
     },
     "chat-emote.txt": {
       "bytes": 2561,

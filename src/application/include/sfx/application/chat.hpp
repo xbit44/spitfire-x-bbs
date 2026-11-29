@@ -37,6 +37,7 @@ struct ChatParticipant {
     ChatPreferences preferences; ChatRoomId room{}; bool safe{};
     std::optional<std::uint32_t> private_chat_minutes;
     std::optional<std::int64_t> private_seconds_remaining_today;
+    std::uint8_t text_color{7};
 };
 enum class ChatEventKind : std::uint8_t { public_text,private_text,presence,notice,invite,started,ended };
 enum class ChatLineStyle : std::uint8_t { text, caller, presence, emote, warning };
@@ -46,6 +47,7 @@ struct ChatEvent {
     ChatLineStyle style{};
     std::uint64_t reply_token{};
     bool direct_reply{};
+    std::uint8_t text_color{7};
 };
 enum class ChatResult : std::uint8_t { ok,unavailable,denied,dnd,busy,full,conflict,invalid };
 struct ChatConfigurationResult {ChatResult code{ChatResult::unavailable};std::optional<ChatConfiguration> configuration{};};

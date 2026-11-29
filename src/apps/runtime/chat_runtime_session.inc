@@ -7,6 +7,11 @@ const auto chat_allowance=[&](const MessageActor& actor)->StorageResult<PrivateC
     if(!stamp||stamp->size()<10)return {{StorageErrorCode::internal,"private Chat date unavailable"},{}};
     return owner.storage.private_chat_allowance(actor,stamp->substr(0,10));
 };
+const auto chat_text_color=[&]{
+    const auto saved=owner.storage.menu_preferences(ready->account_id);
+    if(saved&&saved.value&&saved.value->preferences.color)return saved.value->preferences.color;
+    std::lock_guard<std::mutex> lock(owner.state_mutex);return owner.configuration.menus.text_color;
+};
 const auto chat_refresh=[&] {
     if(!modal_tick())return false;
     const auto actor=message_actor();if(!actor)return false;
@@ -20,6 +25,7 @@ const auto chat_refresh=[&] {
     caller.level=live_security_level.load();caller.sysop=live_sysop.load();
     caller.sysop_threshold=policy.value->sysop_threshold;caller.preferences=*preference.value;
     caller.private_chat_minutes=allowance.value->minutes_per_chat;caller.private_seconds_remaining_today=allowance.value->seconds_remaining_today;
+    caller.text_color=chat_text_color();
     return owner.chat_hub.refresh(caller);
 };
 {
@@ -30,7 +36,7 @@ const auto chat_refresh=[&] {
     ChatParticipant caller;caller.identity=chat_identity;caller.name=own_name();caller.activity="Main Menu";
     caller.level=live_security_level.load();caller.sysop=live_sysop.load();caller.sysop_threshold=policy.value->sysop_threshold;
     caller.private_chat_minutes=allowance.value->minutes_per_chat;caller.private_seconds_remaining_today=allowance.value->seconds_remaining_today;
-    caller.preferences=*preference.value;if(!owner.chat_hub.attach(std::move(caller)))return false;
+    caller.preferences=*preference.value;caller.text_color=chat_text_color();if(!owner.chat_hub.attach(std::move(caller)))return false;
 }
 struct ChatDetach {ChatHub& hub;ChatIdentity identity;Connection& caller;~ChatDetach(){
     hub.end_operator(identity,caller.owner.clock.monotonic_millis());
@@ -69,11 +75,7 @@ chat_ports.take_idle_warning=[&]{
 chat_ports.write=[&](std::string_view text){return write_all(modal_stream,text);};
 chat_ports.now=[] {return GetTickCount64();};chat_ports.refresh=chat_refresh;
 chat_ports.ansi=[&]{return ready->graphics==GraphicsMode::ansi;};
-chat_ports.text_color=[&]{
-    const auto saved=owner.storage.menu_preferences(ready->account_id);
-    if(saved&&saved.value&&saved.value->preferences.color)return saved.value->preferences.color;
-    std::lock_guard<std::mutex> lock(owner.state_mutex);return owner.configuration.menus.text_color;
-};
+chat_ports.text_color=chat_text_color;
 chat_ports.rows=[&]{return state->snapshot().terminal_rows;};chat_ports.columns=[&]{return state->snapshot().terminal_columns;};
 chat_ports.node_count=[&]{std::lock_guard<std::mutex> lock(owner.state_mutex);return owner.configuration.logical_nodes;};
 chat_ports.accepted_key=[&](bool cr){terminal.finish_editor_key(cr);};

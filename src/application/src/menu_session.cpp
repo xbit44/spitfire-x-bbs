@@ -166,9 +166,10 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
                 transfer_picker=false;event="Default transfer preference is unavailable. Nothing changed.";
             }
         }
+        const bool quick_goodbye=std::any_of(shown.commands.begin(),shown.commands.end(),
+            [](const MenuCommand& command){return command.action==MenuAction::quick_goodbye;});
         input.reset(helping || confirming_logoff || state->preferences.preferences.hotkey,color_picker || transfer_picker,
-            !confirming_logoff && !color_picker && !transfer_picker &&
-            (location==MenuId::main || location==MenuId::messages || location==MenuId::files || location==MenuId::chat || location==MenuId::doors));
+            !confirming_logoff && !color_picker && !transfer_picker && quick_goodbye);
         bool initial_draw=true;
         const auto draw=[&]() {
             if(!initial_draw){

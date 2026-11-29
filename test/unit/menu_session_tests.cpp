@@ -135,7 +135,7 @@ int main(){try {
     }
     unsigned topics=0;
     for(const auto retired:{3,4}){Fixture closed("");check(!app::run_menu_session(closed.ports,static_cast<app::MenuId>(retired)),"retired menu IDs rejected without throwing");}
-    for(unsigned id=0;id<=static_cast<unsigned>(app::MenuId::batch_transfer);++id){
+    for(unsigned id=0;id<=static_cast<unsigned>(app::MenuId::qwk);++id){
         if(id==3||id==4)continue;
         const auto menu=static_cast<app::MenuId>(id);
         const auto shown=app::menu_snapshot(menu,{999,true,1},1);
@@ -155,7 +155,7 @@ int main(){try {
                 check(row.text.size()<=40,"help wraps at terminal width");
         }
     }
-    check(topics==77,"77 Help topics including Your Message Scan and Chat Menu quick logoff");
+    check(topics==86,"Help includes the QWK menu and its two logoff commands");
     Fixture chat_settings("Y\rN\rL\rQ\r/G\r",true);check(app::run_menu_session(chat_settings.ports)&&chat_settings.actions==2,"DND and notice keys dispatch their operations");
     Fixture page_sysop("P\r/G\r",true);check(app::run_menu_session(page_sysop.ports)&&page_sysop.actions==1,"Page Sysop key reaches its action handler");
     Fixture help_ack("?\rMZ\r/G\r",true);
@@ -183,7 +183,7 @@ int main(){try {
         check(append.art_frames==(ansi && art?1U:0U),"opening Help never reloads artwork");
     }
     for(bool ansi:{false,true}) for(bool hot:{false,true})
-        for(auto menu:{app::MenuId::main,app::MenuId::messages,app::MenuId::files}) {
+        for(auto menu:{app::MenuId::main,app::MenuId::messages,app::MenuId::files,app::MenuId::qwk}) {
             Fixture quick("/g\r",ansi);quick.art=ansi;
             quick.state.preferences.preferences.hotkey=hot;
             unsigned goodbye_requests=0;
@@ -198,6 +198,23 @@ int main(){try {
             check(quick.output.find("[O] Other Bulletin Boards")==std::string::npos &&
                 quick.output.find("[I] This System")==std::string::npos,"custom and native menus have no injected hints");
         }
+    for(bool ansi:{false,true}) for(bool hot:{false,true}){
+        Fixture qwk(hot?"LGNQ":"L\rG\rNQ\r",ansi);
+        qwk.state.preferences.preferences.hotkey=hot;
+        std::vector<app::MenuId> visited;
+        qwk.ports.menu_entered=[&](auto menu){visited.push_back(menu);};
+        unsigned logoffs{};
+        qwk.ports.door_event=[&](auto){++logoffs;return true;};
+        check(!app::run_menu_session(qwk.ports,app::MenuId::messages)&&logoffs==0,
+              "QWK G can cancel logoff and Q keeps the session active");
+        check(qwk.output.find("Logoff the BBS?")!=std::string::npos&&visited.back()==app::MenuId::messages,
+              "QWK G prompts and Q returns to Message Menu");
+        Fixture confirm(hot?"GY":"G\rY",ansi);
+        confirm.state.preferences.preferences.hotkey=hot;
+        confirm.ports.door_event=qwk.ports.door_event;
+        check(app::run_menu_session(confirm.ports,app::MenuId::qwk)&&logoffs==1,
+              "QWK G confirms and runs the normal logoff event once");
+    }
     {Fixture f("D\r");unsigned events{};f.ports.doors=[]()->std::optional<app::DoorMenuExit>{return app::DoorMenuExit::quick_goodbye;};f.ports.door_event=[&](auto event){if(event==app::DoorAutomaticEvent::logoff)++events;return true;};check(app::run_menu_session(f.ports)&&events==1&&f.output.find("Logoff the BBS?")==std::string::npos,"Door quick exit performs one normal logoff event without confirmation");}
     for(auto menu:{app::MenuId::door_bulletins,app::MenuId::file_groups,app::MenuId::file_areas}){const auto snapshot=app::menu_snapshot(menu,{10,false,1},1);for(const auto& command:snapshot.commands)check(command.action!=app::MenuAction::goodbye&&command.action!=app::MenuAction::quick_goodbye,"selection menus expose no logoff actions");}
     Fixture stale_quick("/G\r/G\r");stale_quick.change_access=true;

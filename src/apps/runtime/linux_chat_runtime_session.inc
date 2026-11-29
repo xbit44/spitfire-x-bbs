@@ -1,6 +1,7 @@
 // The caller worker owns presentation; the shared hub owns bounded routing and
 // exact session identities. Storage and authority are refreshed at each entry.
 const app::ChatIdentity chat_identity{ready.durable_session_id,ready.account_id,ready.node_id};
+const auto chat_text_color=[&]{return caller.caller_color>0&&caller.caller_color<=15?caller.caller_color:config.menus.text_color;};
 const auto chat_participant=[&]() -> std::optional<app::ChatParticipant>{
     const auto actor=message_actor();if(!actor)return {};
     const auto account=database().find_account_by_id(ready.account_id);
@@ -12,7 +13,9 @@ const auto chat_participant=[&]() -> std::optional<app::ChatParticipant>{
     const auto node=assignment->snapshot();participant.activity=node.door_id?"Door Menu ["+node.activity+"]":node.activity;
     participant.level=*account.value->security_level;participant.sysop=caller.live_sysop;participant.sysop_threshold=policy.value->sysop_threshold;
     participant.preferences=*preferences.value;participant.private_chat_minutes=allowance.value->minutes_per_chat;
-    participant.private_seconds_remaining_today=allowance.value->seconds_remaining_today;return participant;
+    participant.private_seconds_remaining_today=allowance.value->seconds_remaining_today;
+    participant.text_color=chat_text_color();
+    return participant;
 };
 const auto initial_chat=chat_participant();if(!initial_chat||!chat.attach(*initial_chat))return false;
 struct ChatDetach{
@@ -52,7 +55,7 @@ chat_ports.take_idle_warning=[&]{
 chat_ports.ansi=[&]{return ready.graphics==app::GraphicsMode::ansi;};
 chat_ports.rows=[&]{return assignment->snapshot().terminal_rows;};chat_ports.columns=[&]{return assignment->snapshot().terminal_columns;};
 chat_ports.node_count=[&]{return config.logical_nodes;};chat_ports.accepted_key=[&](bool cr){terminal.finish_editor_key(cr);};
-chat_ports.text_color=[&]{return caller.caller_color>0&&caller.caller_color<=15?caller.caller_color:config.menus.text_color;};
+chat_ports.text_color=chat_text_color;
 chat_ports.hotkeys=[&]{const auto saved=database().menu_preferences(ready.account_id);return saved&&saved.value&&saved.value->preferences.hotkey;};
 chat_ports.emotes=[&]{const auto text=chat_asset("chat-emote.txt");return text?app::parse_chat_emotes(*text):std::vector<app::ChatEmote>{};};
 chat_ports.private_art=[&](bool ansi){return chat_asset(ansi?"pchat.ans":"pchat.asc");};

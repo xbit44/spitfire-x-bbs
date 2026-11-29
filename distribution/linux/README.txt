@@ -8,7 +8,7 @@
                         ____      Personal Computers     ____
                            _______________________________
                              ____                    ____
-                               _____  1.0.0b6   ____
+                               _____  1.0.0b7   ____
                                  ___________________
 
 
@@ -19,12 +19,12 @@
                                Sysop Quick Start
                                   MIT License
                                    
-                         Linux AMD64 v1.0.0b6 Beta
+                         Linux AMD64 v1.0.0b7 Beta
 
 
 
                      ------------------------------------------
-                      >>> Release Date   November 24, 2026   <<<  
+                      >>> Release Date   November 28, 2026   <<<
                      ------------------------------------------
 
 
@@ -92,8 +92,8 @@
         Linux desktop in your download folder, extract it once, then enter its
         versioned folder. For this release:
 
-            tar -xzf spitfire-x-1.0.0b6-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b6-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b7-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b7-linux-x86_64
             python3 install.py
 
              Keep two folders separate. The extracted versioned folder is
@@ -268,8 +268,8 @@
         separate staging folder, then run the new installer against your
         EXISTING board:
 
-            tar -xzf spitfire-x-1.0.0b6-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b6-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b7-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b7-linux-x86_64
             python3 install.py --prefix "$HOME/sfx" --upgrade
 
              Replace $HOME/sfx with the actual existing folder if different.

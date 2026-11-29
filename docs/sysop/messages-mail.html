@@ -46,7 +46,7 @@
 <tr><td>S Specific Caller Messages</td><td>Find public messages to, from or involving a confirmed local caller or remote/header name.</td></tr>
 <tr><td>A Message Scan Settings</td><td>Choose each conference's independent Unread and To-you scan flags.</td></tr>
 <tr><td>C Change Conference</td><td>Choose and save the current conference, then optionally read it now.</td></tr>
-<tr><td>L QWK / Offline Mail</td><td>Keep the existing packet-download, REP-upload, packet-settings, shared scan-settings and pointer controls.</td></tr>
+<tr><td>L QWK / Offline Mail</td><td>Download packets, upload replies, edit packet and scan settings, and set new-message pointers. Use <strong>G</strong> for Goodbye with confirmation, <strong>/G</strong> for Quick Goodbye, or <strong>Q</strong> to return to the Message Menu.</td></tr>
 <tr><td>E Enter a Message</td><td>Use the existing public/local-private composition flow, with NetMail offered where configured and permitted.</td></tr>
 <tr><td>Q Main Menu</td><td>Leave Message Menu for Main. This does not log off.</td></tr>
 <tr><td>G Goodbye / /G Quick</td><td>G keeps the normal logoff confirmation; /G is the existing quick logoff.</td></tr>
@@ -163,6 +163,7 @@
 <p>Use <strong>Space</strong> to mark lines, <strong>A</strong> for all lines, or <strong>N</strong> to enter line numbers/ranges. <strong>Enter</strong> applies the current or marked quote lines and returns to message composition. <strong>Esc</strong> cancels the quote selection and returns to composition.</p></section>
 <section id="qwk-policy"><h2>QWK settings and offline mail</h2>
 <p>Open <strong>General &gt; Board Identity</strong> for the separate QWK settings.</p>
+<p>The b7 upgrade refreshes the QWK artwork when both files still match the previous stock pair. Customized artwork is kept. The Goodbye commands work with either menu.</p>
 <div class="table-scroll"><table class="settings-table"><thead><tr><th>Setting</th><th>Allowed value</th><th>Fresh default</th></tr></thead><tbody>
 <tr><td>QWK ID</td><td>1–8 ASCII characters, starting with a letter. Letters are saved uppercase. Remaining characters may be letters, digits or <code>! # $ % &amp; ' ( ) - @ ^ _ &#96; { } ~</code> (without spaces). Reserved names are refused: SYSOP, NETMAIL, CON, PRN, AUX, NUL, CLOCK$, COM1–COM9 and LPT1–LPT9.</td><td><code>SFX</code> followed by five generated hexadecimal characters. This is not derived from your board name.</td></tr>
 <tr><td>Messages per QWK download</td><td>A whole number from 1–65,535. This caps the message count per packet. Zero and Unlimited are not accepted.</td><td>10,000.</td></tr>

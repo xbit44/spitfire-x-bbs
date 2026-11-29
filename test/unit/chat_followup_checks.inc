@@ -41,7 +41,8 @@ void followup_checks(){
         ChatCallerSession session(f.hub,f.a.identity,std::move(ports));
         check(session.enter(1)==ChatExit::chat_menu,"framed commands return to room and exit");
         const auto& out=f.stream.output;
-        check(out.find("Alice, Bob")!=out.npos&&out.find("Lobby - 2 callers")!=out.npos,"entry shows room roster");
+        check(out.find("Alice, Bob")!=out.npos&&out.find("Lobby:  \x1b[0;35m2 caller(s)")!=out.npos,"entry shows room roster");
+        check(out.find("Quit Chat Menu")!=out.npos,"help explains that /Q quits to Chat Menu");
         check(out.find("logged off.")!=out.npos,"idle warning rendered inside chat");
         check(out.find("Enter for more, Q to return")==out.npos&&out.find("/LAG *")!=out.npos,"all stock commands fit in one view");
         check(out.find("Chat Rooms")!=out.npos&&out.find("Change Chat Room")!=out.npos,"room commands open separate panels");
@@ -49,6 +50,35 @@ void followup_checks(){
         const auto events=f.hub.poll(f.b.identity,true);
         check(std::count_if(events.begin(),events.end(),[](const auto& e){return e.text=="Alice waves to Bob";})==2,"both wave forms reach the room");
         check(std::none_of(events.begin(),events.end(),[](const auto& e){return e.text.find("Will somebody help")!=std::string::npos;}),"removed Help emote never broadcasts");
+    }
+    {
+        FollowupCaller f;
+        f.ansi=true;
+        f.a.text_color=3;
+        f.b.text_color=13;
+        check(f.hub.refresh(f.a)&&f.hub.refresh(f.b),"caller colors updated");
+        check(f.hub.join(f.b.identity,1)==ChatResult::ok,"second caller in room");
+        f.stream.input="a\b/Q\r";
+        bool posted=false, left=false;
+        f.stream.reading=[&]{
+            if(!posted){
+                posted=true;
+                check(f.hub.say(f.b.identity,"Hello Alice")==ChatResult::ok,"other caller posts");
+            }else if(!left){
+                left=true;
+                f.hub.leave(f.b.identity);
+            }
+        };
+        ChatCallerSession session(f.hub,f.a.identity,f.ports());
+        check(session.enter(1)==ChatExit::chat_menu,"colored public room exits normally");
+        const auto& out=f.stream.output;
+        check(out.find(menu_text_sgr(13)+"Bob\x1b[1;37m:\x1b[0;37m Hello Alice")!=out.npos,
+              "posted handle uses sender color, bright-white colon, and gray message");
+        check(out.find("\x1b[23;3H\x1b[1;36m> "+menu_text_sgr(3)+"a")!=out.npos,
+              "input uses local caller color on row 23");
+        check(out.find("Lobby:  \x1b[0;35m1 caller(s)")!=out.npos,
+              "leaving updates the caller count");
+        check(out.find("\x1b[25;")==out.npos,"public room leaves terminal row 25 alone");
     }
     for(bool ansi:{false,true})for(const std::string suffix:{"-","1","+","A","anything"}){
         FollowupCaller f;f.ansi=ansi;f.stream.input="Q"+suffix+"\rQ\r";ChatCallerSession c(f.hub,f.a.identity,f.ports());
@@ -126,7 +156,7 @@ void followup_checks(){
     }
     {FollowupCaller f;f.stream.input="/Q\r";ChatCallerSession c(f.hub,f.a.identity,f.ports());
         check(c.menu_action(MenuAction::chat_room)==ChatExit::chat_menu,"room Q returns Chat Menu");
-        check(f.stream.output.find("/Q Chat Menu")!=std::string::npos&&f.hub.participant(f.a.identity)->room==0,"room help and membership match return");}
+        check(f.stream.output.find("/Q quit")!=std::string::npos&&f.hub.participant(f.a.identity)->room==0,"room hint and membership match return");}
     for(bool ansi:{false,true}){
         FollowupCaller f;f.ansi=ansi;auto config=f.hub.configuration();
         config.rooms.push_back({2,"Games",true,{DoorSecurityMode::minimum,10,false}});

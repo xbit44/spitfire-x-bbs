@@ -2,7 +2,7 @@
   "files": [
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "686F7A80670765CEA28417A29B41F65096B8C1D0244AF88F9890B9E300CEAF8B"
+      "sha256": "E96F52F9EEBE7B36FEA24CF8B64D7C5F30D3DE9280DFBCB76F26130E6B134CF4"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -14,7 +14,7 @@
     },
     {
       "path": "docs/sysop/callers-chat.html",
-      "sha256": "8E641321AAA78257C6EC1706E51925528E66178D1C08D54BEA86D1DEB5FB96D8"
+      "sha256": "17DBCE578C158644C6D6BFADA6BC062690EF49D7743FE39054DCEC8EE43EFBB5"
     },
     {
       "path": "docs/sysop/custom-display-checks.html",
@@ -70,7 +70,7 @@
     },
     {
       "path": "docs/sysop/messages-mail.html",
-      "sha256": "4C74871980CEBD7A5908B968ACBA09CF2E12190EC7137CBD902E2678F9815F7E"
+      "sha256": "9EDA79B27BD418B9262AE2040D4F1BB74112290451B3075B6DC7F446FBAC607B"
     },
     {
       "path": "docs/sysop/search.html",

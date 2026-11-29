@@ -43,18 +43,27 @@ std::string who_action(char key,std::string_view label,bool ansi){
 constexpr std::string_view clear_screen="\x1b[0m\x1b[2J\x1b[H";
 constexpr std::string_view gray="\x1b[0;37m", cyan="\x1b[1;36m", magenta="\x1b[1;35m",
     yellow="\x1b[1;33m", green="\x1b[1;32m", white="\x1b[1;37m";
-std::string arcade_frame(){
+constexpr std::string_view frame_gray="\x1b[1;30m", count_magenta="\x1b[0;35m",
+    hint_green="\x1b[0;32m", label_cyan="\x1b[0;36m";
+std::string public_frame(){
     std::string out;
     for(unsigned y=1;y<=24;++y){
         out+=at(y,1);
-        out+=y==3?magenta:cyan;
+        out+=frame_gray;
         switch(y){
         case 1: out+="\xda"+std::string(77,'\xc4')+"\xbf";break;
-        case 3: case 20: case 22: out+="\xc3"+std::string(77,'\xc4')+"\xb4";break;
+        case 3: case 22: out+="\xc3"+std::string(77,'\xc4')+"\xb4";break;
         case 24: out+="\xc0"+std::string(77,'\xc4')+"\xd9";break;
         default: out+="\xb3"+at(y,79)+"\xb3";break;
         }
     }
+    out+=at(3,54);
+    out+=gray; out+="[ ";
+    out+=count_magenta; out+="/Q ";
+    out+=hint_green; out+="quit  ";
+    out+=count_magenta; out+="/? ";
+    out+=hint_green; out+="help";
+    out+=gray; out+=" ]";
     return out;
 }
 }
@@ -87,60 +96,87 @@ std::optional<std::string> ChatCallerSession::line(std::string_view prompt,std::
     hub_.safe(identity_,false);struct Restore{ChatHub& hub;ChatIdentity id;~Restore(){hub.safe(id,true);}} restore{hub_,identity_};
     const auto r=ports_.terminal.read_visible({"chat.input",std::string(prompt),maximum,EmptyInputPolicy::use_default});if(!completed(r.outcome))return {};return r.value;
 }
-void ChatCallerSession::append(std::string_view text,ChatLineStyle style,std::size_t prefix,bool is_yellow){
+void ChatCallerSession::append(std::string_view text,ChatLineStyle style,std::size_t name_length,std::uint8_t text_color){
     const auto clean=chat_safe_text(text,16384);
     notice_rows(clean,76,[&](std::string row){
-        history_.push_back({std::move(row),style,prefix,is_yellow});
-        prefix=0;
+        history_.push_back({std::move(row),style,name_length,text_color});
+        name_length=0;
         ++history_version_;
         if(history_.size()>16)history_.pop_front();
     });
 }
 void ChatCallerSession::show_roster(){
+    if(framed())return;
     std::string names;
     for(const auto& caller:hub_.visible(identity_,true)){
         if(!names.empty())names+=", ";
         names+=caller.name;
     }
-    if(!names.empty())append("Here: "+names,ChatLineStyle::caller,6,true);
+    if(!names.empty())append("Here: "+names);
 }
 bool ChatCallerSession::framed()const{return ports_.ansi()&&ports_.rows()>=24&&ports_.columns()>=80;}
 bool ChatCallerSession::redraw(bool private_mode,bool full){
     const auto me=hub_.participant(identity_);if(!me)return false;std::string title;
     if(private_mode){const auto id=hub_.peer(identity_);const auto peer=id?hub_.participant(*id):std::nullopt;title=peer?"Private Chat with "+peer->name+" (Node "+chat_node(peer->identity.node)+")":hub_.operator_active(identity_)?"Private Chat with Sysop":"Private Chat";}
-    else{title="Chat Lobby";for(const auto& r:hub_.rooms(identity_))if(r.id==me->room)title=r.name;title+=" - "+std::to_string(hub_.visible(identity_,true).size())+" callers";}
-    const auto hint=private_mode?"/Q End Chat   /? Help":"/Q Chat Menu   /? Commands";
+    else{title="Chat Lobby";for(const auto& r:hub_.rooms(identity_))if(r.id==me->room)title=r.name;}
+    const auto callers=private_mode?std::vector<ChatParticipant>{}:hub_.visible(identity_,true);
+    const auto count_label=std::to_string(callers.size())+" caller(s)";
+    if(!private_mode&&!framed())title+=":  "+count_label;
+    const auto hint=private_mode?"/Q End Chat   /? Help":"/Q quit   /? help";
     if(framed()&&!private_mode){
         std::array<std::string,24> rows;
-        const auto row=[&](unsigned y,std::string_view color,std::string_view body,std::size_t prefix=0,std::string_view rest=gray){
-            body=body.substr(0,75);
-            prefix=prefix?std::min(prefix,body.size()):body.size();
-            auto& s=rows[y-1];
-            s.append(color).append(body.substr(0,prefix)).append(rest).append(body.substr(prefix));
-            s.append(75-body.size(),' ');
+        constexpr std::size_t width=75;
+        constexpr std::size_t draft_width=72;
+        const auto row=[&](unsigned y,std::string_view color,std::string_view body){
+            body=body.substr(0,width);
+            rows[y-1].append(color).append(body).append(width-body.size(),' ');
         };
-        row(2,magenta,title);
-        unsigned y=4;
-        for(const auto& h:history_){
-            auto color=gray;
-            if(h.style==ChatLineStyle::caller&&h.prefix)color=h.yellow?yellow:cyan;
-            if(h.style==ChatLineStyle::presence)color=green;
-            if(h.style==ChatLineStyle::emote)color=magenta;
-            if(h.style==ChatLineStyle::warning)color=yellow;
-            row(y++,color,h.text,h.prefix);
+        const auto room_title=title.substr(0,width-count_label.size()-3)+":  ";
+        rows[1].append(gray).append(room_title).append(count_magenta).append(count_label).append(gray)
+            .append(width-room_title.size()-count_label.size(),' ');
+
+        std::string roster;
+        for(const auto& caller:callers){
+            const std::size_t separator=roster.empty()?0:2;
+            if(roster.size()+separator+caller.name.size()>width-6){
+                roster.resize(std::min(roster.size(),width-9));
+                roster+="...";
+                break;
+            }
+            if(separator)roster+=", ";
+            roster+=caller.name;
         }
-        while(y<=19)row(y++,gray,{});
-        row(21,cyan,"> "+draft_.substr(draft_.size()>72?draft_.size()-72:0),2,white);
-        rows[22]="\x1b[0;30;46m /Q "+std::string(gray)+" Chat Menu   \x1b[0;30;45m /? "+
-            std::string(gray)+" Commands";
+        rows[3]=std::string(label_cyan)+"Here"+std::string(white)+": "+std::string(gray)+roster;
+        rows[3].append(width-6-roster.size(),' ');
+
+        unsigned y=5;
+        for(const auto& h:history_){
+            if(h.style==ChatLineStyle::caller&&h.name_length<h.text.size()&&h.name_length!=0){
+                const auto text=std::string_view(h.text).substr(0,width);
+                auto& output=rows[y++-1];
+                output.append(menu_text_sgr(h.text_color)).append(text.substr(0,h.name_length))
+                    .append(white).append(":").append(gray).append(text.substr(h.name_length+1))
+                    .append(width-text.size(),' ');
+            }else{
+                auto color=gray;
+                if(h.style==ChatLineStyle::presence)color=green;
+                if(h.style==ChatLineStyle::emote)color=magenta;
+                if(h.style==ChatLineStyle::warning)color=yellow;
+                row(y++,color,h.text);
+            }
+        }
+        while(y<=21)row(y++,gray,{});
+        const auto draft=std::string_view(draft_).substr(draft_.size()>draft_width?draft_.size()-draft_width:0);
+        rows[22].append(cyan).append("> ").append(menu_text_sgr(me->text_color)).append(draft)
+            .append(width-2-draft.size(),' ');
         std::string out;
-        if(full){out=clear_screen;out+=arcade_frame();}
+        if(full){out=clear_screen;out+=public_frame();}
         for(unsigned i=0;i<rows.size();++i)
             if(!rows[i].empty()&&(full||rows[i]!=public_rows_[i]))out+=at(i+1,3)+rows[i];
         public_rows_=std::move(rows);
         if(out.empty())return true;
-        out+=white;
-        out+=at(21,5+static_cast<unsigned>(std::min<std::size_t>(draft_.size(),72)));
+        out+=menu_text_sgr(me->text_color);
+        out+=at(23,5+static_cast<unsigned>(draft.size()));
         return present(out);
     }
     if(framed()){std::string out(clear_screen);auto art=ports_.private_art?ports_.private_art(true):std::nullopt;out+=art&&valid_pchat_frame(*art)?*art:stock_pchat_frame();out+="\x1b[0;37m";
@@ -281,7 +317,7 @@ bool ChatCallerSession::events(bool conversation,const std::function<void(std::s
         plain_prompt_pending_=true;
     }
     else if(e.kind==ChatEventKind::invite){const auto color=ports_.ansi()?menu_text_sgr(7):std::string{};if(!present(color+"\r\n"+e.name+" (Node "+chat_node(e.sender.node)+") requests a private chat.\r\n"))return false;const auto answer=consent(e.request);if(!answer)return false;const auto r=hub_.answer(identity_,e.request,*answer,ports_.now());if(r==ChatResult::ok&&!private_chat())return false;plain_prompt_pending_=true;}
-    else if(e.kind==ChatEventKind::public_text&&conversation){append(e.text,e.style,e.style==ChatLineStyle::caller?e.name.size()+1:0,e.sender.node%2==0);}
+    else if(e.kind==ChatEventKind::public_text&&conversation){append(e.text,e.style,e.style==ChatLineStyle::caller?e.name.size():0,e.text_color);}
     else if(!e.text.empty()){if(conversation)append(e.text,e.kind==ChatEventKind::presence?ChatLineStyle::presence:ChatLineStyle::text);else if(e.kind==ChatEventKind::notice)notice_rows(e.text,ports_.columns(),notice);else notice(e.text);}
     if(conversation&&(!private_mode||hub_.peer(identity_)||hub_.operator_active(identity_))&&!redraw(hub_.peer(identity_).has_value()||hub_.operator_active(identity_),modal&&framed()))return false;
 }return true;}
@@ -313,7 +349,7 @@ bool ChatCallerSession::help(bool private_mode){
     hub_.safe(identity_,false);struct Restore{ChatHub& hub;ChatIdentity id;~Restore(){hub.safe(id,true);}} restore{hub_,identity_};
     static constexpr std::pair<std::string_view,std::string_view> room_commands[]={
         {"/R","Change chat room"},{"/L","List chat rooms"},{"/W","Who's online"},{"/T","Private online text"},
-        {"/WHISPER","Private text in room"},{"/Q","Chat menu"},{"G","Goodbye"},{"/G","Quick goodbye"},
+        {"/WHISPER","Private text in room"},{"/Q","Quit Chat Menu"},{"G","Goodbye"},{"/G","Quick goodbye"},
         {"/? /HELP Esc","Commands"},{"//text","Send a leading slash"},
         {"//help","Posts /help to chat"},{"/WAVE mellie","Waves to mellie"}
     };
@@ -450,7 +486,12 @@ bool ChatCallerSession::run_conversation(bool private_mode,ChatExit& exit){
         }
         if(!events(true,[](std::string){},private_mode))return false;
         if(private_mode&&!hub_.peer(identity_)&&!hub_.operator_active(identity_))return true;
-        const auto key=ports_.read();if(key.outcome==TerminalOutcome::timed_out){if(escape==1&&ports_.now()-escape_at>=200){escape=0;if(!help(private_mode)||!redraw(private_mode))return false;}continue;}
+        const auto key=ports_.read();
+        if(key.outcome==TerminalOutcome::timed_out){
+            if(escape==1&&ports_.now()-escape_at>=200){escape=0;if(!help(private_mode)||!redraw(private_mode))return false;}
+            else if(!private_mode&&framed()&&!redraw(false,false))return false;
+            continue;
+        }
         if(!completed(key.outcome))return false;
         if(!key.byte)continue;
         const auto c=*key.byte;

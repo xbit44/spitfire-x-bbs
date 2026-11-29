@@ -72,6 +72,7 @@ bool ChatHub::attach(ChatParticipant p){std::lock_guard<std::mutex> lock(mutex_)
     sessions_.emplace(p.identity.node,Session{std::move(p),{}, {}});return true;
 }
 bool ChatHub::refresh(const ChatParticipant& p){std::lock_guard<std::mutex> lock(mutex_);auto* s=find(p.identity);if(!s)return false;s->caller.level=p.level;s->caller.sysop=p.sysop;s->caller.sysop_threshold=p.sysop_threshold;s->caller.preferences=p.preferences;s->caller.preferences.ghost=p.preferences.ghost&&p.sysop;s->caller.name=chat_safe_text(p.name,64);s->caller.activity=chat_safe_text(p.activity,96);
+    s->caller.text_color=p.text_color;
     s->caller.private_chat_minutes=p.private_chat_minutes;s->caller.private_seconds_remaining_today=p.private_seconds_remaining_today;
     if(s->caller.room){const auto r=std::find_if(config_.rooms.begin(),config_.rooms.end(),[&](const auto& v){return v.id==s->caller.room;});if(r==config_.rooms.end()||!chat_room_access(*r,s->caller))leave_locked(*s);}return true;}
 void ChatHub::safe(const ChatIdentity& id,bool value){std::lock_guard<std::mutex> lock(mutex_);if(auto* s=find(id)){
@@ -101,7 +102,7 @@ ChatResult ChatHub::say(const ChatIdentity& id,std::string_view text,bool action
     if(!s->caller.room)return ChatResult::unavailable;
     for(const auto& item:sessions_)if(item.second.caller.room==s->caller.room&&item.second.events.size()>=64)return ChatResult::full;
     for(auto& item:sessions_)if(item.second.caller.room==s->caller.room)
-        push(item.second,{ChatEventKind::public_text,id,s->caller.name,line,0,s->caller.room,false,action?ChatLineStyle::emote:ChatLineStyle::caller});
+        push(item.second,{ChatEventKind::public_text,id,s->caller.name,line,0,s->caller.room,false,action?ChatLineStyle::emote:ChatLineStyle::caller,0,false,s->caller.text_color});
     return ChatResult::ok;}
 ChatResult ChatHub::text(const ChatIdentity& from,const ChatIdentity& to,std::string_view text,bool whisper,bool override_dnd){std::lock_guard<std::mutex> lock(mutex_);auto* a=find(from);auto* b=find(to);if(!a||!b||from==to||!visible_to(*a,*b,whisper))return ChatResult::unavailable;
     if(b->caller.preferences.dnd&&!(override_dnd&&a->caller.sysop))return ChatResult::dnd;
