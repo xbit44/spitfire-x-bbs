@@ -8,7 +8,7 @@
                         ____      Personal Computers     ____
                            _______________________________
                              ____                    ____
-                               _____  1.0.0b8   ____
+                               _____  1.0.0b9   ____
                                  ___________________
 
 
@@ -19,12 +19,12 @@
                                Sysop Quick Start
                                   MIT License
                                    
-                         Linux AMD64 v1.0.0b8 Beta
+                         Linux AMD64 v1.0.0b9 Beta
 
 
 
                      ------------------------------------------
-                      >>> Release Date   November 29, 2026   <<<
+                      >>> Release Date   November 30, 2026   <<<
                      ------------------------------------------
 
 
@@ -92,8 +92,8 @@
         Linux desktop in your download folder, extract it once, then enter its
         versioned folder. For this release:
 
-            tar -xzf spitfire-x-1.0.0b8-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b8-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b9-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b9-linux-x86_64
             python3 install.py
 
              Keep two folders separate. The extracted versioned folder is
@@ -162,9 +162,9 @@
         ownership, or run the installer as root. The default folder under your
         own home avoids that extra step.
 
-             Source builds remain available through the matching Full-Source
-        archive and REBUILD.txt. It documents the build, verified runtime
-        assets, staging and installer. Source builds use the same fresh-
+             Source builds use the b9 source tag and the b7 Full-Source archive.
+        See distribution/BUILDING.txt in the tagged source for the build,
+        verified runtime assets, staging and installer. Source builds use the same fresh-
         install and upgrade choices; vendor components retain their own
         runtime requirements.
 
@@ -268,8 +268,8 @@
         separate staging folder, then run the new installer against your
         EXISTING board:
 
-            tar -xzf spitfire-x-1.0.0b8-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b8-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b9-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b9-linux-x86_64
             python3 install.py --prefix "$HOME/sfx" --upgrade
 
              Replace $HOME/sfx with the actual existing folder if different.

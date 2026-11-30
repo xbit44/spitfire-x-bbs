@@ -1,6 +1,6 @@
 SPITFIRE-X BBS WINDOWS SOFTWARE CREDITS AND SOURCE
 
-This is the 1.0.0b8 Windows beta. The Windows programs are
+This is the 1.0.0b9 Windows beta. The Windows programs are
 unsigned. Check the supplied archive SHA-256 before running Setup.
 
 Original SFX source is under the MIT license in SFX-LICENSE.txt beside this
@@ -8,8 +8,7 @@ file. Original third-party notices accompany the included components
 under Docs/ThirdParty. Their original terms apply; this short guide does not
 replace those terms or put third-party work under SFX's license.
 
-The private b8 test is based on the public b7 release. The source for the
-unchanged file transfer helper is in:
+The source for the unchanged file transfer helper is in:
 
   SFX-1.0.0b5-Full-Source.zip
 
