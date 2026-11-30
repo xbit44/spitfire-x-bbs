@@ -6,6 +6,16 @@ endif()
 
 project(spitfire_x_bbs VERSION 1.0.0 LANGUAGES C CXX)
 
+set(SFX_STOCK_CONFIG_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/generated/stock-config")
+set(SFX_STOCK_ANSI_SPEED_FILE "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Config/ansi-speed.ini")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SFX_STOCK_ANSI_SPEED_FILE}")
+file(READ "${SFX_STOCK_ANSI_SPEED_FILE}" SFX_STOCK_ANSI_SPEED_HEX HEX)
+file(SIZE "${SFX_STOCK_ANSI_SPEED_FILE}" SFX_STOCK_ANSI_SPEED_SIZE)
+file(SHA256 "${SFX_STOCK_ANSI_SPEED_FILE}" SFX_STOCK_ANSI_SPEED_HASH_LOWERCASE)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," SFX_STOCK_ANSI_SPEED_BYTES "${SFX_STOCK_ANSI_SPEED_HEX}")
+string(TOUPPER "${SFX_STOCK_ANSI_SPEED_HASH_LOWERCASE}" SFX_STOCK_ANSI_SPEED_HASH)
+configure_file(cmake/StockAnsiSpeed.hpp.in "${SFX_STOCK_CONFIG_INCLUDE}/sfx_stock_ansi_speed.hpp" @ONLY)
+
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
@@ -381,7 +391,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(sfx_linux_caller_files STATIC src/apps/runtime/linux_caller_files.cpp src/apps/runtime/linux_file_viewer.cpp)
     target_link_libraries(sfx_linux_caller_files PUBLIC sfx_linux_file_transfer sfx_linux_file_intake sfx_linux_file_scanner)
     sfx_configure_portable_target(sfx_linux_caller_files)
-    target_include_directories(sfx_linux_runtime_store PUBLIC src/apps/runtime)
+    target_include_directories(sfx_linux_runtime_store PUBLIC src/apps/runtime PRIVATE "${SFX_STOCK_CONFIG_INCLUDE}")
     target_link_libraries(sfx_linux_runtime_store PUBLIC sfx_linux_time_zone sfx_linux_portable_keys sfx_linux_file_payload sfx_linux_file_intake sfx::storage_sqlite sfx::authentication PRIVATE sfx::libsodium)
     sfx_configure_portable_target(sfx_linux_runtime_store)
     if(BUILD_TESTING)
@@ -467,6 +477,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(sfx_linux_portable_key_tests PRIVATE sfx_linux_portable_keys)
         sfx_configure_test_executable(sfx_linux_portable_key_tests)
         target_link_libraries(sfx_linux_runtime_store_tests PRIVATE sfx_linux_runtime_store)
+        target_include_directories(sfx_linux_runtime_store_tests PRIVATE "${SFX_STOCK_CONFIG_INCLUDE}")
         sfx_configure_test_executable(sfx_linux_runtime_store_tests)
         add_executable(sfx_linux_local_control_tests test/platform/linux_local_control_tests.cpp)
         target_link_libraries(sfx_linux_local_control_tests PRIVATE sfx_linux_local_control sfx_linux_runtime_store)
@@ -977,7 +988,7 @@ if(WIN32)
         src/platform/win32/src/other_board_text_file.cpp
     )
     target_include_directories(sfx_alpha_win32 PUBLIC src/platform/win32/include)
-    target_include_directories(sfx_alpha_win32 PRIVATE src/adapters/storage/src third_party/sqlite/3.53.4)
+    target_include_directories(sfx_alpha_win32 PRIVATE src/adapters/storage/src third_party/sqlite/3.53.4 "${SFX_STOCK_CONFIG_INCLUDE}")
     target_link_libraries(sfx_alpha_win32
         PUBLIC sfx::application sfx_platform_win32_storage sfx_installation_win32
         PRIVATE sfx::archive sfx_platform_win32_phase3a sfx_file_payload_win32 sfx_clamav_component_win32 advapi32 authz bcrypt iphlpapi pdh ws2_32 comctl32 shell32)
@@ -1261,13 +1272,14 @@ if(WIN32)
             "-DMAINTENANCE=$<TARGET_FILE:SFXMaintenance>"
             "-DDOS_HOST=$<TARGET_FILE:SFXDOSHost>" "-DDOS_LAUNCHER=${SFX_DOS_LAUNCHER}" "-DDOS_DRIVER=${SFX_DOS_DRIVER}"
             "-DDOS_INI=${CMAKE_CURRENT_SOURCE_DIR}/distribution/sfxexec.ini"
+            "-DANSI_SPEED_INI=${SFX_STOCK_ANSI_SPEED_FILE}"
             "-DBOTGATE_ART=${CMAKE_CURRENT_SOURCE_DIR}/distribution/Display/bg-prelog.ans"
             "-DSTOCK_MENU_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/distribution"
             "-DSTARTER_DOOR_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/doors/door-workshop/outputs"
             "-DOUTPUT_DIRECTORY=${SFX_SETUP_PAYLOAD}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateSetupPayload.cmake"
         DEPENDS SFXControlPanel SFXRuntime SFXZip SFXUnzip SFXConfig SFXFileManager SFXMaintenance SFXDOSHost "${SFX_DOS_LAUNCHER}" "${SFX_DOS_DRIVER}" distribution/sfxexec.ini SFXMessageHelper SFXPacketHelper SFXFileHelper cmake/GenerateSetupPayload.cmake distribution/Display/bg-prelog.ans
-            distribution/stock-menu-manifest.json ${SFX_STOCK_MENU_ASSETS}
+            distribution/Config/ansi-speed.ini distribution/stock-menu-manifest.json ${SFX_STOCK_MENU_ASSETS}
             cmake/GenerateStarterDoors.cmake cmake/GenerateSysopDocs.cmake ${SFX_SYSOP_DOCS}
             distribution/ThirdParty/manifest.json distribution/windows/THIRD_PARTY.txt ${SFX_CORE_NOTICE_INPUTS}
             distribution/windows/sysop-docs-manifest.json
@@ -1281,7 +1293,7 @@ if(WIN32)
         "${SFX_SETUP_PAYLOAD}/payload.rc")
     target_link_libraries(SFXSetup PRIVATE
         sfx_alpha_win32 sfx_platform_win32_phase3a sfx_file_payload_win32 sfx_clamav_component_win32 sfx_file_backup_win32 sfx::archive shell32 ole32 uuid version comdlg32 winhttp)
-    target_include_directories(SFXSetup PRIVATE "${SFX_SETUP_PAYLOAD}")
+    target_include_directories(SFXSetup PRIVATE "${SFX_SETUP_PAYLOAD}" "${SFX_STOCK_CONFIG_INCLUDE}")
     set_target_properties(SFXSetup PROPERTIES OUTPUT_NAME "SFX-BBS-Setup")
     sfx_configure_win32_product(SFXSetup)
     sfx_clamav_https(SFXSetup)

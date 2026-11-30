@@ -16,6 +16,7 @@ import uuid
 
 LAYOUT_SCHEMA = 'linux-lowercase-v1'
 LAYOUT_MARKER = 'config/linux-layout.v1'
+ANSI_SPEED_CONFIG = 'config/ansi-speed.ini'
 LAYOUT_BYTES = b'SFX-LINUX-LAYOUT-1\nlinux-lowercase-v1\n'
 OWNED_ROOTS = {'bin', 'web', 'docs', 'display', 'doors', 'botgate', 'config', 'data',
                'files', 'ftn', 'logs', 'backup', 'work', 'node', 'management', 'games', 'service'}
@@ -106,6 +107,14 @@ def stock_menu_refresh(root):
         'asc': '18d6e5e6b46015a2bde44272bad5f259ceee5dcee9af02c663cbcc231d5e403a'}, qwk={
         'ans': '57a1cad9e90195bbfa7807a5c083834f8d2f28ea7c21ee9ac8fbbbc02927ade6',
         'asc': '0e950dd9edc83dcf474a99c3e5beeb545e4c347df9aead9c632d72b7fc6308cd'})
+    alternate_pairs = {
+        'bulletin': {
+            'ans': '0eca8eca68e26bc65346e7d34ad3cad06df8507155add2acefdb36b18682f23f',
+            'asc': '8043eb04f820eccf2f91057ae6b1a1ee42136576f0fe6c271e8a75260cb619e1'},
+        'sysop': {
+            'ans': 'f0f87e321942b52205b7e6e2af5588fe3787c0c720298497206acfeb6dc22b98',
+            'asc': '72ce0251b9495c531fa1ade62d093d69686d1bb94dfb4e20d18f85e94db6fc3a'},
+    }
     for stem, hashes in previous_pairs.items():
         pair = [stem + '.' + ext for ext in ('ans', 'asc')]
         found = [name for name in names if name.lower() in pair]
@@ -119,9 +128,7 @@ def stock_menu_refresh(root):
                     path = directory / (stem + '.' + ext)
                     checked_path(path)
                     actual[ext] = digest(path)
-                matched = actual == hashes or (stem == 'bulletin' and actual == {
-                    'ans': '0eca8eca68e26bc65346e7d34ad3cad06df8507155add2acefdb36b18682f23f',
-                    'asc': '8043eb04f820eccf2f91057ae6b1a1ee42136576f0fe6c271e8a75260cb619e1'})
+                matched = actual in (hashes, alternate_pairs.get(stem))
             except (OSError, RuntimeError):
                 matched = False
         if matched:
@@ -156,7 +163,7 @@ def valid_hash(value):
 def payload_path(name):
     rel = relative(name)
     require((rel.parts[0] in PAYLOAD_ROOTS and len(rel.parts) > 1) or
-            (name in ROOT_FILES) or name == LAYOUT_MARKER, 'Invalid package destination: ' + name)
+            (name in ROOT_FILES) or name in (LAYOUT_MARKER, ANSI_SPEED_CONFIG), 'Invalid package destination: ' + name)
     # These two upstream trees contain required original vendor/IANA spellings.
     # Integrated first-party help (including Door help) has lowercase aliases.
     vendor = name.startswith('bin/tzdata/') or name.startswith('docs/thirdparty/clamav/')
@@ -366,6 +373,8 @@ def package_manifest(package):
                 'Invalid package entry.')
         require(rel.parts[0] not in ('display', 'doors', 'botgate') or row['policy'] == 'fresh',
                 'Board content may only be installed fresh.')
+        require(row['path'] != ANSI_SPEED_CONFIG or (row['policy'] == 'fresh' and row['mode'] == '0600'),
+                'ANSI playback settings must be private and may only be seeded when missing.')
         seen.add(row['path'].casefold())
         by_name[row['path']] = row
         source = package / 'payload' / rel
@@ -479,10 +488,13 @@ def install(package, root, upgrade=False, recover=None):
         for row in manifest['files']:
             rel = relative(row['path'])
             source = package / 'payload' / rel
-            if upgrade and row['policy'] == 'fresh' and row['path'] not in refresh_menus:
+            ansi_speed_seed = row['path'] == ANSI_SPEED_CONFIG
+            if upgrade and row['policy'] == 'fresh' and row['path'] not in refresh_menus and not ansi_speed_seed:
                 continue
             target = root / rel
             checked_target(root, rel)
+            if ansi_speed_seed and target.exists():
+                continue
             if rel.parts[0] == 'docs':
                 installed_hash = digest(target) if target.exists() else None
                 if upgrade and installed_hash is not None and installed_hash not in (stock_docs.get(row['path']), row['sha256']):
@@ -490,7 +502,8 @@ def install(package, root, upgrade=False, recover=None):
                     continue
                 # A preserved edit never becomes its own stock baseline.
                 stock_docs[row['path']] = row['sha256']
-            plan.append(dict(path=row['path'], source=source, old=digest(target) if target.exists() else None,
+            plan.append(dict(path=row['path'], source=source,
+                             old=digest(target) if not ansi_speed_seed and target.exists() else None,
                              new=row['sha256'], mode=0o700 if int(row['mode'], 8) & 0o111 else 0o600))
         require(refresh_menus <= {x['path'] for x in plan}, 'Package is missing a complete stock menu pair.')
         require(any(x['path'] == 'bin/sfxweb' for x in plan) and any(x['path'] == 'spitfire-x' for x in plan), 'Package is missing its normal entry points.')

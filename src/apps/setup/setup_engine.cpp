@@ -1,4 +1,5 @@
 #include "setup_engine.hpp"
+#include "sfx_stock_ansi_speed.hpp"
 #include <chrono>
 #include "sfx/platform/win32/backup_read_access.hpp"
 #include "stock_menu_rc10.hpp"
@@ -160,6 +161,19 @@ DoorComponentPolicy door_component_policy(){
 }
 
 void refresh_known_stock_menu_pairs(const Path&,const std::wstring&,const Progress&);
+constexpr int stock_ansi_speed_resource = 246;
+void seed_missing_ansi_speed_settings(const Path& root, const std::wstring& owner) {
+    auto directory = open_object(root / L"Config", true);
+    const auto path = root / L"Config" / L"ansi-speed.ini";
+    if (!absent(path)) return;
+    const auto content = resource(stock_ansi_speed_resource);
+    require(sha256(content) == sfx::stock_config::ansi_speed_sha256, "setup_ansi_speed_payload_hash_mismatch");
+    auto descriptor = mutable_descriptor(owner);
+    create_file(path, content, descriptor.get());
+    require(platform::win32::WindowsStorageDaclPolicy(owner).apply(
+        path, platform::win32::StorageDaclObjectKind::file).succeeded(), "setup_ansi_speed_protection_failed");
+}
+
 void seed_missing_stock_menus(const Path& root, const std::wstring& owner,const Progress& progress) {
     auto directory = open_object(root/L"Display",true);
     auto descriptor = mutable_descriptor(owner);
@@ -1327,6 +1341,8 @@ void verify_payload() {
     (void)payload();
     require(sha256(resource(207))=="F4536F582FAE940C589078AEAA37F229B33EEF0A96D5375346E9E13588294F79",
         "setup_botgate_artwork_hash_mismatch");
+    require(sha256(resource(stock_ansi_speed_resource)) == sfx::stock_config::ansi_speed_sha256,
+        "setup_ansi_speed_payload_hash_mismatch");
     for (const auto& asset : stock_menu_assets)
         require(sha256(resource(asset.resource_id))==asset.sha256,"setup_stock_menu_payload_hash_mismatch");
     for (const auto& asset : starter_door_assets)
@@ -1619,6 +1635,7 @@ bool execute(const Plan& plan, const Options& options, HWND window, Progress out
                     "setup_botgate_artwork_protection_failed");
             }
             ensure_file_store_directories(plan.root,who);
+            seed_missing_ansi_speed_settings(plan.root, who);
             seed_missing_stock_menus(plan.root,who,progress);
             retire_other_board_folder(plan.root,who,tick);
             platform::win32::initialize_other_board_text(plan.root,who);
@@ -1646,6 +1663,7 @@ bool execute(const Plan& plan, const Options& options, HWND window, Progress out
                 }
             }
             ensure_file_store_directories(plan.root,who);
+            seed_missing_ansi_speed_settings(plan.root, who);
             seed_missing_stock_menus(plan.root,who,progress);
             // Declining the optional ZIP does not authorize loss of migration
             // material. Preserve a verified copy; retire originals after commit.

@@ -98,11 +98,11 @@
     },
     "sysop.ans": {
       "bytes": 1005,
-      "sha256": "f0f87e321942b52205b7e6e2af5588fe3787c0c720298497206acfeb6dc22b98"
+      "sha256": "118f0c5a913a9932065559c808dd15e2208a5605eebb88f79338fdd6984d96c9"
     },
     "sysop.asc": {
       "bytes": 614,
-      "sha256": "72ce0251b9495c531fa1ade62d093d69686d1bb94dfb4e20d18f85e94db6fc3a"
+      "sha256": "2e800cffc7f11ce5e6e9570053965d4a5a19bace250070cf3ce5f86e74155f0a"
     },
     "spitfire-x.ans": {
       "bytes": 15444,

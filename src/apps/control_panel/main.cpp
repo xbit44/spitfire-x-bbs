@@ -3245,8 +3245,13 @@ COLORREF dos_color(const std::uint8_t value) {
         app::control_panel_vga_channel(color[2]));
 }
 
-std::uint32_t dos_dib_color(const std::uint8_t value) {
-    const COLORREF color = dos_color(value);
+COLORREF node_cell_color(std::uint16_t index, std::uint8_t attribute) {
+    if (index == app::kControlPanelLegacyColor) return dos_color(attribute);
+    const auto rgb = app::control_panel_indexed_rgb(static_cast<std::uint8_t>(index));
+    return RGB(rgb[0], rgb[1], rgb[2]);
+}
+
+std::uint32_t node_dib_color(const COLORREF color) {
     // A 32-bit BI_RGB DIB stores B, G, R bytes, while COLORREF stores R, G, B.
     return (static_cast<std::uint32_t>(GetRValue(color)) << 16U) |
         (static_cast<std::uint32_t>(GetGValue(color)) << 8U) |
@@ -3273,13 +3278,13 @@ bool draw_moebius_cp437_terminal(const HDC dc,
     const int width = static_cast<int>(columns) * cell_width;
     const int height = static_cast<int>(rows) * cell_height;
     std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) *
-        static_cast<std::size_t>(height), dos_dib_color(0));
+        static_cast<std::size_t>(height), node_dib_color(RGB(0, 0, 0)));
     for (std::size_t row = 0; row < rows; ++row) {
         for (std::size_t column = 0; column < columns; ++column) {
             const auto& cell = screen.cells[row * app::kControlPanelTerminalColumns + column];
-            const auto foreground = dos_dib_color(cell.attribute);
-            const auto background = dos_dib_color(
-                static_cast<std::uint8_t>((cell.attribute >> 4U)&7U));
+            const auto foreground = node_dib_color(node_cell_color(cell.indexed_foreground, cell.attribute));
+            const auto background = node_dib_color(node_cell_color(cell.indexed_background,
+                static_cast<std::uint8_t>((cell.attribute >> 4U)&7U)));
             const int left = static_cast<int>(column) * cell_width;
             const int top = static_cast<int>(row) * cell_height;
             for (int glyph_y = 0; glyph_y < native_cell_height; ++glyph_y) {
@@ -3471,8 +3476,9 @@ void draw_terminal(HWND window, AppState& state, HDC dc) {
             const char byte = static_cast<char>(cell.character);
             wchar_t character = L' ';
             (void)MultiByteToWideChar(437, 0, &byte, 1, &character, 1);
-            SetTextColor(dc, dos_color(cell.attribute));
-            SetBkColor(dc, dos_color(static_cast<std::uint8_t>((cell.attribute >> 4U)&7U)));
+            SetTextColor(dc, node_cell_color(cell.indexed_foreground, cell.attribute));
+            SetBkColor(dc, node_cell_color(cell.indexed_background,
+                static_cast<std::uint8_t>((cell.attribute >> 4U)&7U)));
             RECT cell_area{origin_x + static_cast<int>(column) * cell_width,
                 origin_y + static_cast<int>(row) * cell_height,
                 origin_x + static_cast<int>(column + 1U) * cell_width,

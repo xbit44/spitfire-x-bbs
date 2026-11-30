@@ -2,6 +2,7 @@
 #include "sfx/application/message_editor.hpp"
 #include "sfx/application/terminal_stream.hpp"
 #include <functional>
+#include <optional>
 
 namespace sfx::application {
 // SFXEditor's whole-document mode. Bytes are authoritative; tabs and line
@@ -22,11 +23,14 @@ private:
     struct Line {std::size_t begin,end,next;};
     std::vector<Line> index()const;
     bool splice(std::size_t,std::size_t,std::string_view);
+    bool type_at_line_end(const Line&, char);
     std::size_t row()const;
     std::size_t visual_column(std::size_t,std::size_t)const;
     std::string bytes_,newline_{"\r\n"};
     std::size_t cursor_{},top_{},left_{};
     unsigned page_rows_{18};
+    unsigned wrap_columns_{};
+    std::optional<std::size_t> append_start_;
     bool inserting_{true};
 };
 struct NewsletterSnapshot {bool available{},exists{};std::string bytes,identity,notice;};

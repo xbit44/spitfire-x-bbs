@@ -179,6 +179,23 @@ ScreenSaverPosition ScreenSaverPlacement::place(const std::int32_t max_x,
     return position_;
 }
 
+std::array<std::uint8_t, 3> control_panel_indexed_rgb(const std::uint8_t index) noexcept {
+    constexpr std::array<std::array<std::uint8_t, 3>, 16> base{{
+        {{0, 0, 0}}, {{128, 0, 0}}, {{0, 128, 0}}, {{128, 128, 0}},
+        {{0, 0, 128}}, {{128, 0, 128}}, {{0, 128, 128}}, {{192, 192, 192}},
+        {{128, 128, 128}}, {{255, 0, 0}}, {{0, 255, 0}}, {{255, 255, 0}},
+        {{0, 0, 255}}, {{255, 0, 255}}, {{0, 255, 255}}, {{255, 255, 255}}
+    }};
+    if (index < base.size()) return base[index];
+    if (index >= 232) {
+        const auto gray = static_cast<std::uint8_t>(8 + 10 * (index - 232));
+        return {gray, gray, gray};
+    }
+    constexpr std::array<std::uint8_t, 6> levels{0, 95, 135, 175, 215, 255};
+    const auto cube = index - 16;
+    return {levels[cube / 36], levels[(cube / 6) % 6], levels[cube % 6]};
+}
+
 ControlPanelTerminalMirror::ControlPanelTerminalMirror() noexcept { clear(); }
 
 void ControlPanelTerminalMirror::clear() noexcept {
@@ -186,7 +203,7 @@ void ControlPanelTerminalMirror::clear() noexcept {
     ++screen_.sequence;
     row_ = 0;
     column_ = 0;
-    attribute_ = 0x07;
+    rendition_ = {};
     parse_state_ = ParseState::text;
     parameter_count_ = 0;
     parameter_present_ = false;
@@ -203,7 +220,7 @@ void ControlPanelTerminalMirror::newline() noexcept {
     std::move(screen_.cells.begin() + static_cast<std::ptrdiff_t>(kControlPanelTerminalColumns),
         screen_.cells.end(), screen_.cells.begin());
     std::fill(screen_.cells.end() - static_cast<std::ptrdiff_t>(kControlPanelTerminalColumns),
-        screen_.cells.end(), ControlPanelTerminalCell{0x20, attribute_});
+        screen_.cells.end(), rendition_);
 }
 
 void ControlPanelTerminalMirror::put(const std::uint8_t character) noexcept {
@@ -211,7 +228,9 @@ void ControlPanelTerminalMirror::put(const std::uint8_t character) noexcept {
         if (auto_wrap_) newline();
         else column_ = kControlPanelTerminalColumns - 1;
     }
-    screen_.cells[row_ * kControlPanelTerminalColumns + column_] = {character, attribute_};
+    auto& cell = screen_.cells[row_ * kControlPanelTerminalColumns + column_];
+    cell = rendition_;
+    cell.character = character;
     ++column_;
     if (!auto_wrap_) column_ = std::min(column_, kControlPanelTerminalColumns - 1);
     ++screen_.sequence;
@@ -231,7 +250,7 @@ void ControlPanelTerminalMirror::apply_control_sequence(const std::uint8_t final
         row_ = std::min<std::size_t>(parameter(0, 1) - 1U, kControlPanelTerminalRows - 1U);
         column_ = std::min<std::size_t>(parameter(1, 1) - 1U, kControlPanelTerminalColumns - 1U);
     } else if (final_byte == 'J' && parameter(0, 0) == 2) {
-        for (auto& cell : screen_.cells) cell = {0x20, attribute_};
+        screen_.cells.fill(rendition_);
         row_ = column_ = 0;
         ++screen_.sequence;
     } else if (final_byte == 'K') {
@@ -240,30 +259,46 @@ void ControlPanelTerminalMirror::apply_control_sequence(const std::uint8_t final
         const std::size_t end = row_ * kControlPanelTerminalColumns + (mode == 1 ? std::min(column_ + 1, kControlPanelTerminalColumns) : kControlPanelTerminalColumns);
         std::fill(screen_.cells.begin() + static_cast<std::ptrdiff_t>(begin),
             screen_.cells.begin() + static_cast<std::ptrdiff_t>(end),
-            ControlPanelTerminalCell{0x20, attribute_});
+            rendition_);
         ++screen_.sequence;
     } else if (final_byte == 'm') {
-        if (parameter_count_ == 0) {
-            attribute_ = 0x07;
-        }
+        if (parameter_count_ == 0) rendition_ = {};
+        auto& attribute = rendition_.attribute;
+        constexpr std::array<std::uint8_t, 8> colors{0, 4, 2, 6, 1, 5, 3, 7};
         for (std::size_t index = 0; index < parameter_count_; ++index) {
             const auto value = parameters_[index];
-            if (value == 0) attribute_ = 0x07;
-            else if (value == 1) attribute_ |= 0x08;
-            else if (value == 22) attribute_ &= 0xf7;
-            else if (value == 5) attribute_ |= 0x80; // Static rendition bit; no forced terminal mode.
-            else if (value == 25) attribute_ &= 0x7f;
-            else if (value == 39) attribute_ = static_cast<std::uint8_t>((attribute_ & 0xf8U) | 7);
-            else if (value == 49) attribute_ &= 0x8f;
-            else if (value >= 30 && value <= 37) {
-                static constexpr std::array<std::uint8_t, 8> colors{
-                    0, 4, 2, 6, 1, 5, 3, 7};
-                attribute_ = static_cast<std::uint8_t>((attribute_ & 0xf8U) |
+            if (value == 38 || value == 48) {
+                if (++index == parameter_count_) break;
+                const auto mode = parameters_[index];
+                if (mode == 5 && index + 1 < parameter_count_) {
+                    const auto color = parameters_[++index];
+                    if (color < kControlPanelLegacyColor) {
+                        auto& channel = value == 38 ? rendition_.indexed_foreground :
+                            rendition_.indexed_background;
+                        channel = color;
+                    }
+                } else if (mode == 2 && index + 3 < parameter_count_) {
+                    // Consume RGB operands as a group on the indexed-color mirror.
+                    index += 3;
+                } else break;
+            } else if (value == 0) rendition_ = {};
+            else if (value == 1) attribute |= 0x08;
+            else if (value == 22) attribute &= 0xf7;
+            else if (value == 5) attribute |= 0x80; // Static rendition bit; no forced terminal mode.
+            else if (value == 25) attribute &= 0x7f;
+            else if (value == 39) {
+                attribute = static_cast<std::uint8_t>((attribute & 0xf8U) | 7);
+                rendition_.indexed_foreground = kControlPanelLegacyColor;
+            } else if (value == 49) {
+                attribute &= 0x8f;
+                rendition_.indexed_background = kControlPanelLegacyColor;
+            } else if (value >= 30 && value <= 37) {
+                rendition_.indexed_foreground = kControlPanelLegacyColor;
+                attribute = static_cast<std::uint8_t>((attribute & 0xf8U) |
                     colors[static_cast<std::size_t>(value - 30)]);
             } else if (value >= 40 && value <= 47) {
-                static constexpr std::array<std::uint8_t, 8> colors{
-                    0, 4, 2, 6, 1, 5, 3, 7};
-                attribute_ = static_cast<std::uint8_t>((attribute_ & 0x8fU) |
+                rendition_.indexed_background = kControlPanelLegacyColor;
+                attribute = static_cast<std::uint8_t>((attribute & 0x8fU) |
                     (colors[static_cast<std::size_t>(value - 40)] << 4U));
             }
         }

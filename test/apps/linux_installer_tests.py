@@ -46,9 +46,11 @@ def main():
           module.LAYOUT_BYTES == b'SFX-LINUX-LAYOUT-1\nlinux-lowercase-v1\n',
           'layout schema, marker path and literal bytes match the approved contract')
     package = case / 'package'; package.mkdir(mode=0o700)
+    stock_speed_settings = b'; Set a full ANSI path and playback rate below.\n[PlaybackBps]\n'
     names = {'bin/sfxweb': (b'program-r1', 'always', '0755'), 'spitfire-x': (b'launcher-r1', 'always', '0755'),
              'prepare-sfx': (b'prepare-r1', 'always', '0755'), 'readme.txt': (b'readme-r1', 'always', '0644'),
              'config/linux-layout.v1': (module.LAYOUT_BYTES, 'fresh', '0600'),
+             'config/ansi-speed.ini': (stock_speed_settings, 'fresh', '0600'),
              'docs/sysop/doors.html': (b'help-r1', 'always', '0644'),
              'docs/sysop/stock.html': (b'stock-help-r1', 'always', '0644'),
              'web/app.js': (b'web-r1', 'always', '0644'), 'display/main.ans': (b'original menu', 'fresh', '0644'),
@@ -117,12 +119,20 @@ def main():
     absent_root = case / 'absent board'; module.install(package, absent_root)
     check(absent_root.stat().st_mode & 0o777 == 0o700, 'absent fresh root installs privately')
     check((absent_root / 'ftn').is_dir() and (absent_root / 'ftn').stat().st_mode & 0o777 == 0o700, 'normal fresh install provisions private FTN role')
+    speed_settings = absent_root / 'config/ansi-speed.ini'
+    check(speed_settings.read_bytes() == stock_speed_settings and speed_settings.stat().st_mode & 0o777 == 0o600,
+          'fresh install seeds the private ANSI speed template')
+    speed_settings.unlink()
     (absent_root / 'ftn').rmdir()
     module.install(package, absent_root, True)
     check((absent_root / 'ftn').is_dir(), 'explicit normal update provisions missing FTN role')
+    check(speed_settings.read_bytes() == stock_speed_settings, 'upgrade seeds a missing ANSI speed template')
+    custom_speed_settings = b'[PlaybackBps]\n/sfx/display/goodbye.ans=76800\n'
+    speed_settings.write_bytes(custom_speed_settings)
     held = absent_root / 'ftn/held-original.pkt'; held.write_bytes(b'keep original'); held.chmod(0o600)
     module.install(package, absent_root, True)
     check(held.read_bytes() == b'keep original', 'normal update preserves existing FTN mail')
+    check(speed_settings.read_bytes() == custom_speed_settings, 'upgrade preserves existing ANSI speed settings')
 
     def current_copy(label):
         target = case / label

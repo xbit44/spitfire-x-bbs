@@ -1,6 +1,7 @@
 #include "sfx/platform/win32/backup_collections.hpp"
 #include "sfx/application/scheduler.hpp"
 #include "sfx/platform/win32/storage_dacl_policy.hpp"
+#include "sfx_stock_ansi_speed.hpp"
 
 #include <bcrypt.h>
 #include <algorithm>
@@ -162,10 +163,15 @@ bool pre_setup_backup_contents(const archive::BackupInspection& inspection,
     const auto parsed = std::from_chars(generation.data(), generation.data()+generation.size(), source);
     if (parsed.ec != std::errc{} || parsed.ptr != generation.data()+generation.size() ||
         !source || source >= current_generation || generation != std::to_string(source)) return false;
-    bool joker = false, other = false;
+    bool joker = false, other = false, ansi_speed = false;
     for (const auto& file : inspection.files) {
         if (file.path == "Config/JOKER.DAT" && !file.size && !joker) { joker = true; continue; }
         if (file.path == "Config/otherbbs.txt" && !file.size && !other) { other = true; continue; }
+        if (file.path == "Config/ansi-speed.ini" && !ansi_speed &&
+            file.size == stock_config::ansi_speed_bytes.size() && file.sha256 == stock_config::ansi_speed_sha256) {
+            ansi_speed = true;
+            continue;
+        }
         // Display content alone is not a configured BBS; the existing live
         // classifier likewise does not treat Display as initialized storage.
         // Archive path/duplicate/manifest validation is still mandatory.

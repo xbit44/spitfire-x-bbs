@@ -31,10 +31,21 @@ constexpr std::uint8_t control_panel_vga_channel(const std::uint8_t value) noexc
     return static_cast<std::uint8_t>((value << 2U) | (value >> 4U));
 }
 
+inline constexpr std::uint16_t kControlPanelLegacyColor = 256;
+
 struct ControlPanelTerminalCell {
     std::uint8_t character{0x20};
     std::uint8_t attribute{0x07};
+    std::uint16_t indexed_foreground{kControlPanelLegacyColor};
+    std::uint16_t indexed_background{kControlPanelLegacyColor};
+
+    bool has_indexed_color() const noexcept {
+        return indexed_foreground != kControlPanelLegacyColor ||
+            indexed_background != kControlPanelLegacyColor;
+    }
 };
+
+std::array<std::uint8_t, 3> control_panel_indexed_rgb(std::uint8_t index) noexcept;
 
 struct ControlPanelTerminalSnapshot {
     std::array<ControlPanelTerminalCell, kControlPanelTerminalCells> cells{};
@@ -102,9 +113,9 @@ private:
     ControlPanelTerminalSnapshot screen_;
     std::size_t row_{0};
     std::size_t column_{0};
-    std::uint8_t attribute_{0x07};
+    ControlPanelTerminalCell rendition_;
     ParseState parse_state_{ParseState::text};
-    std::array<std::uint16_t, 8> parameters_{};
+    std::array<std::uint16_t, 16> parameters_{};
     std::size_t parameter_count_{0};
     bool parameter_present_{false};
     bool private_sequence_{false};

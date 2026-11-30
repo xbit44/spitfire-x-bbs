@@ -4419,6 +4419,13 @@
       "policy": "fresh",
       "kind": "source",
       "input": "distribution/linux/linux-layout.v1"
+    },
+    {
+      "path": "config/ansi-speed.ini",
+      "mode": "0600",
+      "policy": "fresh",
+      "kind": "source",
+      "input": "distribution/Config/ansi-speed.ini"
     }
   ]
 }

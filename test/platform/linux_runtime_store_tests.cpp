@@ -1,5 +1,7 @@
 #include "linux_runtime_store.hpp"
 #include "sfx/platform/linux/bbs_time_zone_provider.hpp"
+#include "sfx/platform/linux/installation_layout.hpp"
+#include "sfx_stock_ansi_speed.hpp"
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -67,10 +69,13 @@ void run(const fs::path& root,const fs::path& tzdata) {
     directory(root);
     Clock clock;Revocations revocations;
     const auto board=root/"board";directory(board);
+    host::layout::initialize_or_verify(board);
+    const auto& ansi_speed = sfx::stock_config::ansi_speed_bytes;
+    write(board/"config/ansi-speed.ini", std::string(ansi_speed.begin(), ansi_speed.end()));
     directory(board/"management");
     write(board/"management/tls-placeholder","management-only fixture\n");
     rt::LinuxRuntimeStore store(board,revocations,clock,[]{return false;});
-    require(store.open().code==Code::setup_required,"fresh management requires setup");
+    require(store.open().code==Code::setup_required,"fresh management with the stock ANSI speed INI requires setup");
     require(store.state()==State::setup_required,"truthful setup state");
     rt::LinuxRuntimeStore competitor(board,revocations,clock,[]{return false;});
     require(competitor.open().code==Code::recovery_required,"second control host refused");

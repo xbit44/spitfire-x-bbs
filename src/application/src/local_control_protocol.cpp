@@ -156,7 +156,7 @@ bool valid_alpha_runtime_status(const AlphaRuntimeStatus& status) noexcept {
         const auto& node = status.nodes[index];
         if (node.screen_active && !node.screen_included &&
             std::any_of(node.screen.cells.begin(), node.screen.cells.end(), [](const auto& cell) {
-                return cell.character != 32 || cell.attribute != 7;
+                return cell.character != 32 || cell.attribute != 7 || cell.has_indexed_color();
             })) return false;
         if (node.number != index + 1 || node.state > core::NodeState::draining ||
             !text(node.caller_handle, 30) || !text(node.connection, 32) ||
@@ -188,7 +188,7 @@ bool valid_alpha_runtime_status(const AlphaRuntimeStatus& status) noexcept {
             node.screen_owner.runtime_epoch.valid() || node.screen_owner.node ||
             node.screen_owner.generation ||
             std::any_of(node.screen.cells.begin(), node.screen.cells.end(), [](const auto& cell) {
-                return cell.character != 32 || cell.attribute != 7;
+                return cell.character != 32 || cell.attribute != 7 || cell.has_indexed_color();
             })) return false;
     }
     if (active != status.lifecycle.active_work.caller_sessions) return false;
@@ -470,7 +470,12 @@ std::vector<std::uint8_t> encode_runtime_status(const AlphaRuntimeStatus& status
         writer.u16(node.terminal_columns);
         writer.u16(node.terminal_rows);
         writer.u8(node.screen_active ? 1U : 0U);
-        writer.u8(node.screen_included ? 1U : 0U);
+        const bool indexed_screen = node.screen_included &&
+            std::any_of(node.screen.cells.begin(), node.screen.cells.end(),
+                [](const auto& cell) { return cell.has_indexed_color(); });
+        // The selected screen uses the original cell encoding unless it has
+        // indexed colors. Value 2 carries both palette indices per cell.
+        writer.u8(indexed_screen ? 2U : node.screen_included ? 1U : 0U);
         writer.u64(node.screen.sequence);
         if (node.screen_active) {
             writer.raw(node.screen_owner.runtime_epoch.bytes.data(), 16);
@@ -479,6 +484,12 @@ std::vector<std::uint8_t> encode_runtime_status(const AlphaRuntimeStatus& status
             if (node.screen_included) for (const auto& cell : node.screen.cells) {
                 writer.u8(cell.character);
                 writer.u8(cell.attribute);
+                if (indexed_screen) {
+                    if (cell.indexed_foreground > kControlPanelLegacyColor ||
+                        cell.indexed_background > kControlPanelLegacyColor) return {};
+                    writer.u16(cell.indexed_foreground);
+                    writer.u16(cell.indexed_background);
+                }
             }
         }
     }
@@ -625,7 +636,7 @@ std::optional<AlphaRuntimeStatus> decode_runtime_status(
             !reader.u16(node.terminal_columns) || !reader.u16(node.terminal_rows) ||
             !node.terminal_columns || node.terminal_columns > 4096U ||
             !node.terminal_rows || node.terminal_rows > 4096U || !reader.u8(screen_active) ||
-            !reader.u8(screen_included) || screen_included > 1U ||
+            !reader.u8(screen_included) || screen_included > 2U ||
             !reader.u64(node.screen.sequence) || screen_active > 1U) return std::nullopt;
         if (screen_active != 0) {
             if (!reader.raw(node.screen_owner.runtime_epoch.bytes.data(), 16) ||
@@ -633,6 +644,11 @@ std::optional<AlphaRuntimeStatus> decode_runtime_status(
                 !reader.u64(node.screen_owner.generation)) return std::nullopt;
             if (screen_included) for (auto& cell : node.screen.cells) {
                 if (!reader.u8(cell.character) || !reader.u8(cell.attribute)) return std::nullopt;
+                if (screen_included == 2U &&
+                    (!reader.u16(cell.indexed_foreground) ||
+                     !reader.u16(cell.indexed_background) ||
+                     cell.indexed_foreground > kControlPanelLegacyColor ||
+                     cell.indexed_background > kControlPanelLegacyColor)) return std::nullopt;
             }
         }
         node.state = static_cast<core::NodeState>(state);

@@ -72,7 +72,7 @@ void display_playback() {
     using namespace std::chrono_literals;
     using Kind = app::TerminalDisplayOperationKind;
     const std::string body(480, 'X');
-    const std::string escape = "\x1b[31m";
+    const std::string escape = "\x1b[38;5;214;48;5;238m";
     app::TerminalDisplayProgram program;
     program.operations = {{Kind::ansi_sequence,escape,19200}, {Kind::cp437_text,body,19200},
                           {Kind::paging_newline,{},19200}};

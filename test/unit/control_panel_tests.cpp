@@ -30,6 +30,31 @@ std::string row_text(const sfx::application::ControlPanelTerminalSnapshot& scree
 
 void terminal_tests() {
     {
+        namespace app = sfx::application;
+        app::ControlPanelTerminalMirror indexed;
+        indexed.consume("\x1b[38;5;");
+        indexed.consume("214;48;5;238mA\x1b[39mB\x1b[31;49mC\x1b[48;5;0mD\x1b[0mE");
+        const auto cells = indexed.snapshot().cells;
+        require(cells[0].character == 'A' && cells[0].indexed_foreground == 214 &&
+            cells[0].indexed_background == 238 && cells[0].attribute == 7,
+            "split indexed SGR keeps foreground and background operands together");
+        require(cells[1].indexed_foreground == app::kControlPanelLegacyColor &&
+            cells[1].indexed_background == 238 && !cells[2].has_indexed_color() &&
+            cells[2].attribute == 4 && cells[3].indexed_background == 0 &&
+            !cells[4].has_indexed_color() && cells[4].attribute == 7,
+            "independent defaults, classic color, index zero and SGR reset");
+        indexed.consume("\x1b[48;5;255m\x1b[2J\x1b[25;1H\r\n");
+        require(indexed.snapshot().cells.back().indexed_background == 255,
+            "indexed backgrounds survive erase and scroll");
+        indexed.consume("\x1b[48;5;256m\x1b[38;2;1;5;31mZ");
+        require(indexed.snapshot().cells[24 * 80].attribute == 7 &&
+            indexed.snapshot().cells[24 * 80].indexed_background == 255,
+            "invalid index and RGB operands cannot become classic SGR");
+        require(app::control_panel_indexed_rgb(214) == std::array<std::uint8_t, 3>{255, 175, 0} &&
+            app::control_panel_indexed_rgb(238) == std::array<std::uint8_t, 3>{68, 68, 68},
+            "indexed Node View matches the color cube and grayscale ramp");
+    }
+    {
         sfx::application::ControlPanelTerminalMirror attributes;
         attributes.consume("\x1b[1;5;31;44mA\x1b[22mB\x1b[25mC\x1b[39;49mD");
         const auto frame=attributes.snapshot();

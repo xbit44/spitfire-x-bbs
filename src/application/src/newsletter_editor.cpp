@@ -17,6 +17,8 @@ std::string visible(std::string_view bytes){
 bool NewsletterDocument::load(std::string bytes){
     if(!valid_document(bytes))return false;
     bytes_=std::move(bytes);cursor_=top_=left_=0;inserting_=true;newline_="\r\n";
+    append_start_.reset();
+    wrap_columns_=0;
     const auto at=bytes_.find_first_of("\r\n");if(at!=bytes_.npos)newline_=bytes_.substr(at,bytes_[at]=='\r'&&at+1<bytes_.size()&&bytes_[at+1]=='\n'?2:1);
     return true;
 }
@@ -31,7 +33,38 @@ std::size_t NewsletterDocument::row()const{const auto rows=index();for(std::size
 std::size_t NewsletterDocument::visual_column(std::size_t begin,std::size_t end)const{std::size_t column{};for(auto at=begin;at<end;++at)column+=bytes_[at]=='\t'?8-column%8:1;return column;}
 bool NewsletterDocument::splice(std::size_t at,std::size_t count,std::string_view text){
     if(at>bytes_.size()||count>bytes_.size()-at||text.size()>maximum_bytes-(bytes_.size()-count)||!valid_document(text))return false;
-    bytes_.replace(at,count,text);cursor_=at+text.size();return true;
+    bytes_.replace(at,count,text);cursor_=at+text.size();append_start_.reset();return true;
+}
+bool NewsletterDocument::type_at_line_end(const Line& line, const char byte) {
+    const auto start=append_start_.value_or(cursor_);
+    const auto column=visual_column(line.begin,cursor_);
+    if (column<wrap_columns_) {
+        if (!splice(cursor_,0,std::string_view(&byte,1))) return false;
+        append_start_=start;
+        return true;
+    }
+    if (byte==' ') return splice(cursor_,0,newline_);
+
+    // Break only at a space typed in this run. Existing layout stays intact
+    // when a caller types at the end of a preformatted or already saved line.
+    const auto typed=std::string_view(bytes_).substr(start,cursor_-start);
+    const auto space=typed.find_last_of(' ');
+    if (space!=typed.npos && typed.size()-space<=wrap_columns_) {
+        const auto at=start+space;
+        const auto next=newline_+std::string(typed.substr(space+1))+byte;
+        if (!splice(at,cursor_-at,next)) return false;
+        append_start_=at+newline_.size();
+        return true;
+    }
+    if (start>line.begin && start<cursor_ && bytes_[start-1]==' ' && typed.size()<wrap_columns_) {
+        const auto next=newline_+std::string(typed)+byte;
+        if (!splice(start,typed.size(),next)) return false;
+        append_start_=start+newline_.size();
+        return true;
+    }
+    if (!splice(cursor_,0,newline_+byte)) return false;
+    append_start_=cursor_-1;
+    return true;
 }
 bool NewsletterDocument::replace_line(std::size_t n,std::string_view text){const auto rows=index();return n&&n<=rows.size()&&text.find_first_of("\r\n")==text.npos&&splice(rows[n-1].begin,rows[n-1].end-rows[n-1].begin,text);}
 bool NewsletterDocument::insert_line(std::size_t n,std::string_view text){const auto rows=index();if(!n||n>rows.size()+1||text.find_first_of("\r\n")!=text.npos)return false;
@@ -41,8 +74,13 @@ bool NewsletterDocument::insert_line(std::size_t n,std::string_view text){const 
 bool NewsletterDocument::delete_line(std::size_t n){const auto rows=index();if(!n||n>rows.size())return false;const auto& line=rows[n-1];return splice(line.begin,line.next-line.begin,{});}
 bool NewsletterDocument::apply(MessageEditorEvent event){
     const auto rows=index();const auto current=row();const auto line=rows[current];
+    if (event.key!=MessageEditorKey::text) append_start_.reset();
     switch(event.key){
-    case MessageEditorKey::text:if(event.byte<32&&event.byte!='\t')return false;return splice(cursor_,!inserting_&&cursor_<line.end?1:0,std::string(1,char(event.byte)));
+    case MessageEditorKey::text:
+        if ((event.byte<32&&event.byte!='\t')||event.byte==127) return false;
+        if (wrap_columns_ && cursor_==line.end && event.byte!='\t')
+            return type_at_line_end(line,static_cast<char>(event.byte));
+        return splice(cursor_,!inserting_&&cursor_<line.end?1:0,std::string(1,char(event.byte)));
     case MessageEditorKey::enter:return splice(cursor_,0,newline_);
     case MessageEditorKey::left:if(cursor_){--cursor_;if(cursor_&&bytes_[cursor_]=='\n'&&bytes_[cursor_-1]=='\r')--cursor_;}break;
     case MessageEditorKey::right:if(cursor_<bytes_.size()){const auto step=bytes_[cursor_]=='\r'&&cursor_+1<bytes_.size()&&bytes_[cursor_+1]=='\n'?2:1;cursor_+=step;}break;
@@ -66,11 +104,12 @@ std::string NewsletterDocument::frame(unsigned columns,unsigned height){
 }
 std::string NewsletterDocument::update_frame(unsigned columns,unsigned height,MessageEditorScreen& previous){
     columns=std::clamp(columns,40U,160U);height=std::clamp(height,10U,60U);page_rows_=height-4;
+    wrap_columns_=columns-1;
     const auto rows=index();const auto current=row();const auto column=visual_column(rows[current].begin,cursor_);
     if(current<top_)top_=current;
     if(current>=top_+page_rows_)top_=current-page_rows_+1;
     if(column<left_)left_=column;
-    if(column>=left_+columns-1)left_=column-columns+2;
+    if(column>=left_+columns)left_=column-columns+1;
     const auto pos=[](std::size_t r,std::size_t c){return "\x1b["+std::to_string(r)+";"+std::to_string(c)+"H";};
     std::vector<std::string> screen(height);
     screen[0]=" SFXEditor - SF Newsletter";
@@ -155,7 +194,7 @@ bool edit_sysop_newsletter(NewsletterEditorPorts p){
         }else if(command!=MessageEditorCommand::none){
             if(p.accepted_key)p.accepted_key(false);
             if(p.ansi()&&p.terminal.clear_screen()!=TerminalOutcome::completed)return false;
-            if(!say("SFXEditor: arrows/Home/End/PgUp/PgDn move; Insert toggles overwrite. Ctrl-Z saves; Ctrl-A cancels. Tabs and line breaks stay as typed."))return false;
+            if(!say("SFXEditor: arrows/Home/End/PgUp/PgDn move. Insert toggles overwrite. New text wraps at the right edge. Ctrl-Z saves. Ctrl-A cancels."))return false;
             const auto answer=p.terminal.read_key({"newsletter.help","[E] Edit [S] Save [A] Cancel: ",{'E','S','A'},'E'});
             if(!answer.has_key())return false;
             if(answer.key=='S'){if(!p.authorized())return false;const auto result=p.save(snapshot,document.bytes());if(!report(result.notice))return false;if(result.saved)return true;}

@@ -291,6 +291,27 @@ void payload_tests() {
         status_decoded->statistics.successful_logons.total == 9,
         "safe runtime status round trips");
 
+    require(!status_decoded->nodes[0].screen.cells[0].has_indexed_color(),
+        "classic two-byte cells decode with default palette indices");
+    status.nodes[0].screen.cells[0].indexed_foreground = 214;
+    status.nodes[0].screen.cells[1].indexed_background = 0;
+    const auto indexed_status = app::decode_runtime_status(app::encode_runtime_status(status));
+    require(indexed_status && indexed_status->nodes[0].screen.cells[0].indexed_foreground == 214 &&
+        indexed_status->nodes[0].screen.cells[0].indexed_background == app::kControlPanelLegacyColor &&
+        indexed_status->nodes[0].screen.cells[1].indexed_background == 0,
+        "status snapshots carry independent foreground and background palette indices");
+    app::AlphaStatusSnapshotCache no_screen;
+    require(no_screen.capture(status, 0), "indexed status can be projected without screen details");
+    const auto projected = app::read_status_snapshot(0, [&](const app::AlphaStatusRequest& request) {
+        return std::optional{no_screen.chunk(request)};
+    });
+    require(projected && !projected->nodes[0].screen.cells[0].has_indexed_color(),
+        "status projection clears indexed colors from unselected nodes");
+    status.nodes[0].screen.cells[0].indexed_foreground = 257;
+    require(app::encode_runtime_status(status).empty(), "out-of-range indexed color is refused");
+    status.nodes[0].screen.cells[0].indexed_foreground = app::kControlPanelLegacyColor;
+    status.nodes[0].screen.cells[1].indexed_background = app::kControlPanelLegacyColor;
+
     app::AlphaRuntimeMetricSnapshot metrics;
     metrics.sqlite = {true, true, 14, 2, true, 9876};
     const auto metrics_bytes = app::encode_runtime_metrics(metrics);
