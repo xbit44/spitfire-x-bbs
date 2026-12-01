@@ -1482,7 +1482,7 @@ std::wstring summary(const Plan& plan) {
         return L"Update/repair the verified installation at:\n" + plan.root.native() +
             (plan.backup.empty() ? L"\n\nOptional data backup skipped. Keep your own usable backup."
                 : L"\n\nCreate and verify a mutable-data backup (not a full-system snapshot) at:\n" + plan.backup.native()) +
-            L"\n\nExisting accounts and SSH identity will be retained. Temporary program recovery remains protected outside Bin. Close SFX before continuing."+door_note;
+            L"\n\nExisting accounts, SSH identity and shortcuts will be retained. Temporary program recovery remains protected outside Bin. Close SFX before continuing."+door_note;
     if (plan.operation == Operation::rebuild)
         return L"This existing tree has no matching usable installation provenance. It will NOT be trusted or repaired in place.\n\n"
             L"Temporary source staging (never executed):\n" + plan.staging.native() +
@@ -1493,9 +1493,14 @@ std::wstring summary(const Plan& plan) {
         L"\n\nSetup creates protected programs and private data folders. Start the Control Panel afterward to configure the BBS and first Sysop."+door_note;
 }
 std::wstring completion_text(const Plan& plan,const Options& options){
-    std::wstring result=options.start_menu||options.desktop
-        ?L"Installation complete. Open the Control Panel from your selected shortcut."
-        :L"Installation complete. Open the installed Control Panel:\n"+(plan.root/L"Bin"/L"SFXControlPanel.exe").native();
+    std::wstring result=L"Installation complete.";
+    const bool maintenance=plan.operation==Operation::maintenance;
+    if(maintenance)result+=L" Existing shortcuts were kept.\n";
+    else result+=L" ";
+    if(!maintenance&&(options.start_menu||options.desktop))
+        result+=L"Open the Control Panel from your selected shortcut.";
+    else
+        result+=L"Open the installed Control Panel:\n"+(plan.root/L"Bin"/L"SFXControlPanel.exe").native();
     if(!plan.backup.empty())result+=L"\nVerified backup: "+plan.backup.native();
     return result;
 }
@@ -1723,7 +1728,8 @@ bool execute(const Plan& plan, const Options& options, HWND window, Progress out
             if (message == "COMMITTED") {
                 progress(L"Verifying the committed installation");
                 verify_runtime_installation(plan.root, who);
-                progress(L"Finishing installation settings");shortcut_changes(plan, options);
+                progress(L"Finishing installation settings");
+                if (plan.operation != Operation::maintenance) shortcut_changes(plan, options);
                 if (plan.operation == Operation::maintenance) {
                     const auto cleanup_tick = [&] {reporting.heartbeat();require(!pump || pump(), "setup_post_commit_cleanup_cancelled_preserved"); };
                     try{

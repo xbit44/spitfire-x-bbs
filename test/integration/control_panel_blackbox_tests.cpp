@@ -171,7 +171,7 @@ int wmain(int argc, wchar_t** argv) {
 
         const auto question = receive_until(caller,
             "Do you want ANSI COLOR GRAPHICS? [Y/n] ");
-        require(question.find("Your Sysop is Test Sysop\r\n") != std::string::npos &&
+        require(question.find("Your Sysop is Test Sysop - You are on Node #1\r\n") != std::string::npos &&
                 question.find("SPITFIRE-X Bulletin Board System - Version 0.0.1 Alpha\r\n") != std::string::npos &&
                 question.find("Copyright (C) 2026 Spitfire-X BBS Project\r\n\r\nDo you want ANSI COLOR GRAPHICS? [Y/n] ") !=
                     std::string::npos && question.find('\x1b') == std::string::npos,

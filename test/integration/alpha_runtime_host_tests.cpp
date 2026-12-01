@@ -220,7 +220,7 @@ void qualify_real_telnet_login(
     auto banner = receive_until(client,
         "Do you want ANSI COLOR GRAPHICS? [Y/n] ");
     const std::string exact_banner = "Do you want ANSI COLOR GRAPHICS? [Y/n] ";
-    require(banner.find("Your Sysop is Alpha Sysop\r\n") == 12 &&
+    require(banner.find("Your Sysop is Alpha Sysop - You are on Node #1\r\n") == 12 &&
             banner.find("\r\n\r\n" + exact_banner) != std::string::npos &&
             banner.find('\x1b') == std::string::npos,
         "accepted Row1 identity follows 12-byte Telnet negotiation including terminal-type request; blank row before ANSI question");
@@ -968,7 +968,7 @@ void qualify_exact_node_local_logon(const std::filesystem::path& root) {
 
     const SOCKET local_client = connect_loopback(local.port);
     const auto local_banner = receive_until(local_client, "Do you want ANSI COLOR GRAPHICS? [Y/n] ");
-    require(local_banner.find("Your Sysop is Alpha Sysop - Node 3\r\n") == 12,
+    require(local_banner.find("Your Sysop is Alpha Sysop - You are on Node #3\r\n") == 12,
         "one-use local endpoint enters the ordinary Telnet login on exact Node 3");
     const SOCKET second = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     require(second != INVALID_SOCKET, "create second local endpoint contender");
@@ -984,7 +984,7 @@ void qualify_exact_node_local_logon(const std::filesystem::path& root) {
 
     const SOCKET public_client = connect_loopback(public_port);
     const auto public_banner = receive_until(public_client, "Do you want ANSI COLOR GRAPHICS? [Y/n] ");
-    require(public_banner.find("Your Sysop is Alpha Sysop\r\n") == 12,
+    require(public_banner.find("Your Sysop is Alpha Sysop - You are on Node #1\r\n") == 12,
         "public admission remains lowest-free while exact Node 3 is occupied");
     closesocket(public_client);
     closesocket(local_client);
@@ -1084,7 +1084,7 @@ void qualify_worker_and_assignment_boundaries() {
             if (ssh) (void)receive_until(caller, "SSH-2.0-");
             else {
                 const auto question = receive_until(caller, "Do you want ANSI COLOR GRAPHICS? [Y/n] ");
-                require(question.find("Your Sysop is Alpha Sysop - Node 2\r\n") == 12 && question.find('\x1b') == std::string::npos,
+                require(question.find("Your Sysop is Alpha Sysop - You are on Node #2\r\n") == 12 && question.find('\x1b') == std::string::npos,
                     "accepted Row1 identity identifies actual node 2 before the plain graphics question");
                 send_text(caller, "N\r");
                 const auto banner = receive_until(caller, "Enter your first name: ");

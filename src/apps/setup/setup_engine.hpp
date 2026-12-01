@@ -21,7 +21,7 @@ struct Plan {
     std::uint64_t reviewed_root_id{0};
     DWORD reviewed_volume{0};
 };
-struct Options { bool start_menu{true}; bool desktop{true}; install::Path clamav_package; bool automatic_clamav{false};
+struct Options { bool start_menu{false}; bool desktop{false}; install::Path clamav_package; bool automatic_clamav{false};
     std::optional<bool> service_mode; // obsolete qualification input; nonempty is refused
     bool install_uninstall_entry{false}; // Only the shipping Setup frontend registers itself.
 };

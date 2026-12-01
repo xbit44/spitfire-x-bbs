@@ -142,7 +142,9 @@ INT_PTR CALLBACK dialog(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
             SetDlgItemTextW(window,IDC_ROOT,L"");
             SetDlgItemTextW(window,IDC_PROGRESS,L"Setup could not safely read installation records. Select the existing installation explicitly. It has not defaulted to a new C:\\SFX installation.");
         }
-        CheckDlgButton(window, IDC_START_MENU, BST_CHECKED); CheckDlgButton(window, IDC_DESKTOP, BST_CHECKED);
+        const setup::Options defaults;
+        CheckDlgButton(window, IDC_START_MENU, defaults.start_menu ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(window, IDC_DESKTOP, defaults.desktop ? BST_CHECKED : BST_UNCHECKED);
         if(!ui->removal_id.empty()) {
             SetWindowTextW(window,L"Remove Spitfire-X BBS");
             CheckDlgButton(window,IDC_UNINSTALL,BST_CHECKED);

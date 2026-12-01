@@ -553,6 +553,7 @@ private:
         if (plain != TerminalOutcome::completed) return code_for_terminal(plain);
         const auto& identity = configuration_.prelogin_identity();
         const std::string built_in = "Your Sysop is " + identity.sysop_name +
+            " - You are on Node #" + std::to_string(session_.node().value()) +
             "\nSPITFIRE-X Bulletin Board System - Version " +
             identity.version_label +
             "\nIn memory of Mike Woltz and Spitfire BBS"

@@ -16,6 +16,7 @@ BEGIN
     PUSHBUTTON "Browse...",IDC_BROWSE,294,85,58,16
     CONTROL "Start Menu shortcut",IDC_START_MENU,"BUTTON",BS_AUTOCHECKBOX | WS_TABSTOP,12,115,156,12
     CONTROL "Desktop shortcut",IDC_DESKTOP,"BUTTON",BS_AUTOCHECKBOX | WS_TABSTOP,192,115,156,12
+    LTEXT "Shortcut choices apply to new installs. Updates keep existing shortcuts.",-1,12,127,340,9
     LTEXT "Choose Desktop or Windows Service later in SFXConfig > System > Runtime Behavior. Updates preserve the current mode.",-1,12,135,340,28
     CONTROL "Remove SFX programs (keep BBS data and backups)",IDC_UNINSTALL,"BUTTON",BS_AUTOCHECKBOX | WS_TABSTOP,12,163,336,14
     CONTROL "Also permanently remove the entire BBS folder",IDC_REMOVE_BOARD,"BUTTON",BS_AUTOCHECKBOX | WS_TABSTOP,24,180,328,14

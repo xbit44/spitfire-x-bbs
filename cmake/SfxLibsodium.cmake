@@ -47,7 +47,7 @@ else()
         SOURCE_DIR "${SFX_LIBSODIUM_ROOT}/source"
         BINARY_DIR "${SFX_LIBSODIUM_BUILD}"
         CONFIGURE_COMMAND
-            ${CMAKE_COMMAND} -E env "CC=${CMAKE_C_COMPILER}"
+            ${CMAKE_COMMAND} -E env "CC=${SFX_CONFIGURE_CC}"
             "${SFX_LIBSODIUM_ROOT}/source/configure"
             --disable-shared
             --enable-static

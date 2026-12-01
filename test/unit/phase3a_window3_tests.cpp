@@ -99,8 +99,9 @@ app::Phase3aConfigurationSnapshot configuration(
     return std::move(*result.snapshot);
 }
 
-core::Session session(const core::TransportKind kind = core::TransportKind::telnet) {
-    return core::Session("session-shell", *core::NodeNumber::create(1),
+core::Session session(const core::TransportKind kind = core::TransportKind::telnet,
+    const std::uint16_t node = 1) {
+    return core::Session("session-shell", *core::NodeNumber::create(node),
         {kind, "192.0.2.7", {}, "ansi"});
 }
 
@@ -1183,6 +1184,7 @@ void test_admission_commit_and_cleanup_failures() {
 
 void test_f01_plain_identity_before_graphics() {
     for (const bool ansi : {false, true}) {
+        const std::uint16_t node = ansi ? 12 : 3;
         for (unsigned variant = 0; variant != 6; ++variant) {
             Fixture fixture;
             const bool custom = variant == 0;
@@ -1221,7 +1223,7 @@ void test_f01_plain_identity_before_graphics() {
                 require(seen.size() == (custom ? 2U : 1U) && seen.front().identity ==
                     (custom ? "prelogin.sfprelog" : "prelogin.builtin") &&
                     seen.back().identity == "prelogin.builtin" && seen.back().non_secret_text ==
-                        "Your Sysop is Test Sysop\n"
+                        "Your Sysop is Test Sysop - You are on Node #" + std::to_string(node) + "\n"
                         "SPITFIRE-X Bulletin Board System - Version 0.1-test\n"
                         "In memory of Mike Woltz and Spitfire BBS\n"
                         "Copyright (C) 2026 Spitfire-X BBS Project\n\n",
@@ -1230,7 +1232,7 @@ void test_f01_plain_identity_before_graphics() {
                     request.prompt == "Do you want ANSI COLOR GRAPHICS? [Y/n] ",
                     "F01 identity and graphics question do not depend on an ANSI choice");
             };
-            auto active = session();
+            auto active = session(core::TransportKind::telnet, node);
             const auto result = run(fixture, configuration(), active);
             require(checked && result.code == app::Phase3aWorkflowCode::caller_goodbye && fixture.terminal.clean(),
                 "F01 valid/missing/invalid/unavailable/malformed selection preserves normal entry");
@@ -1296,7 +1298,7 @@ void test_corrected_name_and_prelogin_semantics() {
             built_in_count == 1 &&
             built_in != fixture.terminal.observations().end() &&
             built_in->non_secret_text ==
-                "Your Sysop is Test Sysop\n"
+                "Your Sysop is Test Sysop - You are on Node #1\n"
                 "SPITFIRE-X Bulletin Board System - Version 0.1-test\n"
                 "In memory of Mike Woltz and Spitfire BBS\n"
                 "Copyright (C) 2026 Spitfire-X BBS Project\n\n",

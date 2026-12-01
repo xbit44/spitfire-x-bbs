@@ -2,7 +2,7 @@
   "files": [
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "E014BFFCA53C13D3AD774926B4207947C2864A9CE60CF848018381A136943483"
+      "sha256": "7DBE64442EFB75AFD919251F4C50E947B113EBC8F4B13D4B0D464EDD6E361019"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -50,7 +50,7 @@
     },
     {
       "path": "docs/sysop/get-ready.html",
-      "sha256": "F862E61D6BB20EDA18FE13C3A07D6CEC7FD9D29B18AEBAE6FC0006BE8390A223"
+      "sha256": "1885B7C36C8295E11D7656BAB8FDCAE3C051F687A6B6A6D4C87C557D57119C97"
     },
     {
       "path": "docs/sysop/images/sfx-about-approved.png",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/sysop/updates-help.html",
-      "sha256": "F0604E619C76F086D233953E0E5BEA6427D7EB5135976A19D6A97C8277BAE9FD"
+      "sha256": "FEFA855FB011D5B9B44164544F761FDE8B1D2DC895DC60AC26738A99F9B389DF"
     },
     {
       "path": "docs/sysop/wiki.html",
