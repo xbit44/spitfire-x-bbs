@@ -62,10 +62,10 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
     const auto& ports=p.menu;if(!ports.snapshot||!ports.write||!ports.read||!ports.artwork||!ports.display||!p.actor||!p.launch)return {};
     if(ports.menu_entered)ports.menu_entered(MenuId::doors);
     std::vector<DoorMenuDefinition> path{{0,"Door Menu"}};std::string feedback;
-    MenuInputDecoder input;std::size_t page{},highlight{};bool highlighted{},confirming_logoff{};
+    MenuInputDecoder input;std::size_t page{},scroll_row{},highlight{};bool highlighted{},confirming_logoff{};
     std::vector<std::string> last_list;
     std::string last_heading,last_footer;
-    bool update_highlight{};
+    bool update_list{};
     for(;;){
         const auto actor=p.actor();auto state=ports.snapshot();if(!actor||!state)return {};
         auto queried=p.storage.door_menu(*actor,path.back().id);
@@ -74,7 +74,7 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
         else if(queried.status.code==StorageErrorCode::not_found){shown.menu=path.back();feedback="This menu has changed. Press Q to return.";}
         else if(queried.status.code==StorageErrorCode::permission_denied){
             if(path.size()==1){if(!ports.write("You do not have security clearance to enter this category.\r\n"))return {};return DoorMenuExit::main_menu;}
-            path.pop_back();feedback="You do not have security clearance to enter this category.";page=highlight=0;highlighted=false;continue;
+            path.pop_back();feedback="You do not have security clearance to enter this category.";page=scroll_row=highlight=0;highlighted=false;continue;
         }else return {};
         const bool ansi=state->graphics==GraphicsMode::ansi;
         const auto commands=ports.door_commands?ports.door_commands(MenuId::doors):std::optional<MenuDoorCommands>(MenuDoorCommands{});
@@ -87,7 +87,6 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
         const auto breadcrumb=root?path.front().name:path.front().name+" > "+category;
         auto request=door_art(*state,root?TrustedDisplayIdentity::menu_doors:TrustedDisplayIdentity::door_submenu,root?0:path.back().id);request.context.door_menu=breadcrumb;
         auto artwork=shown.has_hidden_entries?TrustedDisplaySelectionResult{}:ports.artwork(request);
-        const bool native_lightbar=lightbar&&!artwork.available();
         const std::size_t width=std::clamp(state->columns,32U,160U)-1;
         const bool two_columns=!root&&width>=79;
         const std::size_t column_start=width/2;
@@ -96,9 +95,19 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
         const std::size_t list_height=std::min(17U,std::clamp(state->rows,14U,50U)-frame_rows);
         const auto item_count=shown.entries.size()+commands->commands.size();
         const auto per_page=artwork.available()?std::max<std::size_t>(1,item_count):list_height*(two_columns?2:1);
+        const bool scrolling=ansi&&!root&&!artwork.available()&&state->rows>=14&&item_count>per_page;
+        const bool native_lightbar=lightbar&&!artwork.available()&&!scrolling;
         const auto pages=std::max<std::size_t>(1,(item_count+per_page-1)/per_page);
         page=std::min(page,pages-1);
         const auto begin=page*per_page,end=std::min(item_count,begin+per_page);
+        // Keep each entry in its existing column as the list moves between pages.
+        const auto row_count=(item_count/per_page)*list_height+std::min(item_count%per_page,list_height);
+        const auto last_scroll_row=scrolling?row_count-list_height:0;
+        scroll_row=std::min(scroll_row,last_scroll_row);
+        const auto first_row=scrolling?scroll_row:page*list_height;
+        const auto shift_scroll=[&](bool forward,std::size_t distance){
+            scroll_row=forward?std::min(scroll_row+distance,last_scroll_row):scroll_row-std::min(scroll_row,distance);
+        };
         const auto list_cell=[&](std::size_t index,std::size_t limit){
             const bool numbered=index<shown.entries.size();
             auto key=numbered?std::to_string(shown.entries[index].number):std::string(1,commands->commands[index-shown.entries.size()].key);
@@ -112,7 +121,7 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
             }
             return std::pair{std::move(row),key.size()+3+clipped.size()};
         };
-        const auto draw=[&](bool highlight_only){
+        const auto draw=[&](bool list_only){
             if(confirming_logoff){
                 auto rows=ports.notifications?ports.notifications():std::vector<MenuTextRow>{};
                 rows.push_back({MenuTextRole::feedback,"Logoff the BBS? [Y/n]"});
@@ -127,17 +136,21 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
                 if(!ports.display(program)||!ports.write("\r\n"))return false;
             }else{
                 heading=door_heading(category,ansi,width);
-                for(auto i=begin;i<std::min(end,begin+list_height);++i){
+                for(auto row_index=first_row;row_index<std::min(first_row+list_height,row_count);++row_index){
+                    const auto block=(row_index/list_height)*per_page;
+                    const auto i=block+row_index%list_height;
                     auto [row,used]=list_cell(i,two_columns?column_start-2:width);
-                    if(two_columns&&i+list_height<end) {
+                    if(two_columns&&i+list_height<std::min(block+per_page,item_count)) {
                         row+=std::string(column_start-used,' ')+list_cell(i+list_height,width-column_start).first;
                     }
                     lines.push_back(std::move(row));
                 }
                 if(lines.empty()) lines.push_back("No Doors are available.");
             }
-            std::string footer_text="\r\n";
-            if(!feedback.empty()) footer_text+=system_menu_text(feedback,ansi)+"\r\n";
+            std::string footer_text;
+            // Use the list's blank separator for Door feedback in a full-height frame.
+            if(!scrolling||feedback.empty())footer_text="\r\n";
+            if(!feedback.empty()) footer_text+=system_menu_text(scrolling?qwk_cp437_to_utf8(door_title(feedback,width)):feedback,ansi)+"\r\n";
             if(ports.notifications) footer_text+=render_menu_rows(ports.notifications(),ansi,state->preferences.preferences,state->default_color);
             if(root) footer_text+=key_row("X","Door Bulletins",ansi)+"\r\n";
             const auto quit_label=path.size()>2?"Back to "+path[path.size()-2].name:root?std::string("Main Menu"):"Door Menu";
@@ -151,23 +164,26 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
             footer_text+="\r\n\r\n";
             const auto minutes=door_minutes(state->context.time_on);
             const auto time="You have been on "+minutes+(minutes=="1"?" minute with ":" minutes with ")+door_minutes(state->context.time_left)+" remaining.";
-            const std::string next=page+1<pages?"  Enter for more":"";
-            const std::string previous=page>0?"  P previous":"";
-            const auto command_keys=door_choices(shown,*commands,begin,end);
+            const std::string navigation=scrolling?" Arrows PgUp/PgDn":
+                std::string(page+1<pages?"  Enter for more":"")+(page>0?"  P previous":"");
+            const auto command_keys=door_choices(shown,*commands,scrolling?0:begin,scrolling?item_count:end);
             auto prompt=state->compact_footer?std::string("Command: "):"ENTER COMMAND - ["+command_keys+"]? ";
-            if(prompt.size()+next.size()+previous.size()>width) prompt="Command [Door # X Q G /G]? ";
-            if(prompt.size()+next.size()+previous.size()>width) prompt="Command? ";
-            prompt+=next+previous;
-            if(!next.empty()||!previous.empty())prompt+=' ';
+            if(prompt.size()+navigation.size()>width) prompt="Command [Door # X Q G /G]? ";
+            if(prompt.size()+navigation.size()>width) prompt="Command? ";
+            prompt+=navigation;
+            if(!navigation.empty())prompt+=' ';
             if(prompt.size()>width)prompt.resize(width);
             std::vector<MenuTextRow> footer;
             if(!state->compact_footer)footer.push_back({MenuTextRole::status,time.substr(0,width),true});
             footer.push_back({MenuTextRole::prompt,std::move(prompt),true});
             const auto input_color=ansi?menu_text_sgr(state->input_color):std::string{};
+            // A time change can wait for the next full draw during ANSI scrolling.
+            auto footer_signature=scrolling?footer_text+footer.back().text:std::string{};
             footer_text+=render_menu_rows(footer,ansi,state->preferences.preferences,state->default_color)+input_color;
             if(artwork.available())return ports.write(footer_text);
+            if(!scrolling)footer_signature=footer_text;
             const auto frame_height=lines.size()+3+static_cast<std::size_t>(std::count(footer_text.begin(),footer_text.end(),'\n'));
-            if(ansi&&highlight_only&&frame_height<=state->rows&&heading==last_heading&&footer_text==last_footer&&lines.size()==last_list.size()){
+            if(ansi&&list_only&&frame_height<=state->rows&&heading==last_heading&&footer_signature==last_footer&&lines.size()==last_list.size()){
                 std::string changes;
                 for(std::size_t i=0;i<lines.size();++i)if(lines[i]!=last_list[i]){
                     changes+="\x1b["+std::to_string(i+3)+";1H"+lines[i]+"\x1b[0m\x1b[K";
@@ -177,14 +193,16 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
             }
             auto output=(ansi?"\x1b[0m\x1b[2J\x1b[H":"\r\n")+heading+"\r\n\r\n";
             for(const auto& line:lines)output+=line+"\r\n";
-            last_list=std::move(lines);last_heading=std::move(heading);last_footer=footer_text;
+            last_list=std::move(lines);last_heading=std::move(heading);
+            last_footer=frame_height<=state->rows?std::move(footer_signature):std::string{};
             return ports.write(output+footer_text);
         };
         input.reset(confirming_logoff||state->preferences.preferences.hotkey,!confirming_logoff,
             !confirming_logoff,native_lightbar&&!confirming_logoff);
+        if(scrolling&&!confirming_logoff)input.enable_page_keys();
         std::vector<unsigned> numbers;for(const auto& e:shown.entries)numbers.push_back(e.number);
         input.numeric_choices(std::move(numbers));
-        if(!draw(std::exchange(update_highlight,false)))return {};
+        if(!draw(std::exchange(update_list,false)))return {};
         const auto choice=ports.read(input,[&]{return draw(false);});if(!choice)return {};
         if(confirming_logoff){
             const auto latest=ports.snapshot();if(!latest||!p.actor())return {};
@@ -205,11 +223,21 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
             continue;
         }
         if(choice->kind==MenuInputKind::quick_goodbye)return DoorMenuExit::quick_goodbye;
-        if(choice->kind==MenuInputKind::back){if(root)return DoorMenuExit::main_menu;path.pop_back();page=highlight=0;highlighted=false;continue;}
+        if(choice->kind==MenuInputKind::back){if(root)return DoorMenuExit::main_menu;path.pop_back();page=scroll_row=highlight=0;highlighted=false;continue;}
         if(choice->kind==MenuInputKind::redraw){
-            if(page+1<pages){++page;highlighted=false;}
+            if(scrolling)shift_scroll(true,list_height);
+            else if(page+1<pages){++page;highlighted=false;}
             feedback.clear();
             continue;
+        }
+        if(scrolling){
+            const auto key=choice->kind;
+            const bool single_row=key==MenuInputKind::up||key==MenuInputKind::down;
+            if(single_row||key==MenuInputKind::page_up||key==MenuInputKind::page_down){
+                shift_scroll(key==MenuInputKind::down||key==MenuInputKind::page_down,single_row?1:list_height);
+                update_list=true;
+                continue;
+            }
         }
         if(native_lightbar&&(choice->kind==MenuInputKind::up||choice->kind==MenuInputKind::down)){
             if(begin<shown.entries.size()){
@@ -217,7 +245,7 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
                 else if(choice->kind==MenuInputKind::up)highlight=highlight?highlight-1:shown.entries.size()-1;
                 else highlight=(highlight+1)%shown.entries.size();
                 const auto next_page=highlight/per_page;
-                update_highlight=next_page==page;
+                update_list=next_page==page;
                 page=next_page;
             }
             continue;
@@ -236,10 +264,10 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
                 feedback=*result;input.discard_pending();if(ports.menu_entered)ports.menu_entered(MenuId::doors);continue;
             }
             switch(choice->value){
-            case 'Q':if(root)return DoorMenuExit::main_menu;path.pop_back();page=highlight=0;highlighted=false;feedback.clear();continue;
+            case 'Q':if(root)return DoorMenuExit::main_menu;path.pop_back();page=scroll_row=highlight=0;highlighted=false;feedback.clear();continue;
             case 'G':confirming_logoff=true;input.completed_action();continue;
-            case 'N':if(page+1<pages)++page;highlighted=false;continue;
-            case 'P':if(page)--page;highlighted=false;continue;
+            case 'N':if(scrolling)shift_scroll(true,list_height);else if(page+1<pages)++page;highlighted=false;continue;
+            case 'P':if(scrolling)shift_scroll(false,list_height);else if(page)--page;highlighted=false;continue;
             case 'R':feedback.clear();continue;
             default:feedback="Choose a listed number or command.";continue;
         }}
@@ -255,7 +283,7 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
         if(found->kind==DoorEntryKind::submenu){
             if(path.size()>=3){feedback="That entry is unavailable.";continue;}
             const auto child=p.storage.door_menu(*current_actor,found->target);if(!child||!child.value){feedback=child.status.code==StorageErrorCode::permission_denied?"You do not have security clearance to enter this category.":"That menu is unavailable.";continue;}
-            path.push_back(child.value->menu);page=highlight=0;highlighted=false;feedback.clear();continue;
+            path.push_back(child.value->menu);page=scroll_row=highlight=0;highlighted=false;feedback.clear();continue;
         }
         const auto launch=p.storage.door_launch(*current_actor,{path.back().id,static_cast<std::uint8_t>(number),shown.revision});
         if(!launch||!launch.value){feedback=launch.status.code==StorageErrorCode::permission_denied?"You do not have security clearance to run this Door.":"Door settings changed or access is no longer available. Choose again.";continue;}

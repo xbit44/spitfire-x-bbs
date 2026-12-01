@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <stdexcept>
+#include <utility>
 
 namespace sfx::application {
 namespace {
@@ -294,11 +295,12 @@ std::string render_menu_rows(const std::vector<MenuTextRow>& rows, bool ansi,
 MenuInputDecoder::MenuInputDecoder(bool hotkey, bool numbered, bool quick_goodbye, bool arrow_activate) noexcept
     : hotkey_(hotkey), numbered_(numbered), quick_goodbye_(quick_goodbye),arrow_activate_(arrow_activate) {}
 void MenuInputDecoder::discard_pending() noexcept {
-    text_.clear(); invalid_=false; escape_=0; discard_enter_=false; discard_lf_=true;
+    text_.clear(); invalid_=false; escape_=Escape::none; discard_enter_=false; discard_lf_=true;
 }
 void MenuInputDecoder::completed_action() noexcept { discard_enter_=false; }
 void MenuInputDecoder::reset(bool hotkey, bool numbered, bool quick_goodbye, bool arrow_activate) noexcept {
-    hotkey_=hotkey; numbered_=numbered; quick_goodbye_=quick_goodbye;arrow_activate_=arrow_activate; text_.clear(); invalid_=false; escape_=0;
+    hotkey_=hotkey; numbered_=numbered; quick_goodbye_=quick_goodbye;arrow_activate_=arrow_activate;page_keys_=false;
+    text_.clear(); invalid_=false; escape_=Escape::none;
     numeric_choices_.clear();
     // Preserve coalesced CR/LF suppression across redraws and navigation.
 }
@@ -306,7 +308,7 @@ void MenuInputDecoder::numeric_choices(std::vector<unsigned> choices) {
     numeric_choices_=std::move(choices);
 }
 MenuInput MenuInputDecoder::idle() {
-    if (escape_ == 1) { escape_=0; text_.clear(); invalid_=false; return {MenuInputKind::back}; }
+    if (escape_ == Escape::start) { escape_=Escape::none; text_.clear(); invalid_=false; return {MenuInputKind::back}; }
     return {};
 }
 std::string menu_input_echo(unsigned char byte,std::string_view before,
@@ -328,15 +330,24 @@ std::string menu_input_echo(unsigned char byte,std::string_view before,
     return echo;
 }
 MenuInput MenuInputDecoder::feed(unsigned char byte) {
-    if (escape_) {
-        if (escape_ == 1) {
-            if (byte == '[' || byte == 'O') { escape_=2; return {}; }
-            escape_=0; text_.clear(); invalid_=false;
+    if (escape_ != Escape::none) {
+        if (escape_ == Escape::start) {
+            if (byte == '[') { escape_=Escape::csi; return {}; }
+            if (byte == 'O') { escape_=Escape::ss3; return {}; }
+            escape_=Escape::none; text_.clear(); invalid_=false;
             return {MenuInputKind::back}; // also discard the non-CSI Escape tail
         }
         if (byte >= 0x40U && byte <= 0x7eU) {
-            const bool clean = escape_ == 2;
-            escape_=0;
+            const auto sequence=std::exchange(escape_,Escape::none);
+            const bool clean=sequence==Escape::csi||sequence==Escape::ss3;
+            if(page_keys_){
+                MenuInputKind navigation=MenuInputKind::pending;
+                if((sequence==Escape::page_up&&byte=='~')||(sequence==Escape::csi&&byte=='V'))navigation=MenuInputKind::page_up;
+                if((sequence==Escape::page_down&&byte=='~')||(sequence==Escape::csi&&byte=='U'))navigation=MenuInputKind::page_down;
+                if(clean&&byte=='A')navigation=MenuInputKind::up;
+                if(clean&&byte=='B')navigation=MenuInputKind::down;
+                if(navigation!=MenuInputKind::pending) return text_.empty()&&!invalid_?MenuInput{navigation}:MenuInput{};
+            }
             if (clean && numbered_ && byte=='A') return {MenuInputKind::up};
             if (clean && numbered_ && byte=='B') return {MenuInputKind::down};
             if (clean && numbered_ && arrow_activate_ && byte=='C') return {MenuInputKind::activate};
@@ -344,7 +355,9 @@ MenuInput MenuInputDecoder::feed(unsigned char byte) {
             return {MenuInputKind::invalid};
         }
         // Bounded CSI/SS3 body, discarded until its final byte.
-        escape_=3;
+        if(page_keys_&&escape_==Escape::csi&&byte=='5')escape_=Escape::page_up;
+        else if(page_keys_&&escape_==Escape::csi&&byte=='6')escape_=Escape::page_down;
+        else escape_=Escape::ignored;
         return {};
     }
     if (byte=='\n' && discard_lf_) { discard_lf_=false; return {}; }
@@ -370,7 +383,7 @@ MenuInput MenuInputDecoder::feed(unsigned char byte) {
         text_.clear(); invalid_=false; return result;
     }
     discard_enter_=false;
-    if (byte==27) { escape_=1; return {}; }
+    if (byte==27) { escape_=Escape::start; return {}; }
     if (byte==8 || byte==127) {
         if (!text_.empty()) text_.pop_back();
         if (text_.empty()) invalid_=false;

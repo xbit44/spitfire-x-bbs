@@ -110,7 +110,7 @@ std::string system_menu_text(std::string_view text, bool ansi);
 std::string render_menu_rows(const std::vector<MenuTextRow>& rows, bool ansi,
     const MenuPreferences& preferences, std::uint8_t board_color = 7);
 
-enum class MenuInputKind : std::uint8_t { pending, command, number, back, redraw, up, down, invalid, quick_goodbye, activate };
+enum class MenuInputKind : std::uint8_t { pending, command, number, back, redraw, up, down, invalid, quick_goodbye, activate, page_up, page_down };
 struct MenuInput { MenuInputKind kind{MenuInputKind::pending}; unsigned value{0}; };
 // Menu-reader echo only; never use for secret/editor input. A numeric hotkey
 // echoes its final raw digit because an earlier prefix was already displayed.
@@ -125,6 +125,7 @@ public:
     MenuInput feed(unsigned char byte);
     MenuInput idle(); // resolve a bare Escape at a transport poll boundary
     void reset(bool hotkey, bool numbered, bool quick_goodbye = false, bool arrow_activate = false) noexcept;
+    void enable_page_keys() noexcept { page_keys_=true; }
     void discard_pending() noexcept;
     // A completed modal action consumed its own acknowledgment. Keep CR/LF
     // coalescing, but do not suppress the next menu's independent Enter.
@@ -133,11 +134,13 @@ public:
     bool take_pending_delimiter_lf() noexcept {const bool value=discard_lf_;discard_lf_=false;return value;}
     void numeric_choices(std::vector<unsigned> choices);
     std::string_view pending_text() const noexcept { return text_; }
-    bool selection_in_progress() const noexcept { return !text_.empty() || invalid_ || escape_!=0; }
+    bool selection_in_progress() const noexcept { return !text_.empty() || invalid_ || escape_!=Escape::none; }
 private:
+    enum class Escape { none, start, csi, ss3, ignored, page_up, page_down };
     bool hotkey_{false}, numbered_{false}, quick_goodbye_{false}, discard_lf_{false}, discard_enter_{false};
     bool arrow_activate_{}; // Door opt-in for Right-arrow selection.
-    unsigned escape_{0};
+    bool page_keys_{};
+    Escape escape_{Escape::none};
     bool invalid_{false};
     std::string text_;
     std::vector<unsigned> numeric_choices_;

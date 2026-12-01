@@ -1,4 +1,5 @@
 #include "sfx/application/door_session.hpp"
+#include "sfx/application/control_panel.hpp"
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
@@ -89,6 +90,56 @@ int main(){try{
         };
         check(s.run()==app::DoorMenuExit::main_menu&&prompt==6&&s.launch_numbers==std::vector<unsigned>{35},"page-two Door launches and Q returns to its parent");
     }
+    for(const auto count:{35U,70U}){
+        Session s;s.ansi=true;s.rows=24;s.storage.c.menus.push_back({1,"Main"});
+        s.storage.c.entries={{0,1,app::DoorEntryKind::submenu,1,"Main",""}};
+        for(unsigned number=1;number<=count;++number)
+            s.storage.c.entries.push_back({1,static_cast<std::uint8_t>(number),app::DoorEntryKind::door,1,"Game "+std::to_string(number),""});
+        const auto snapshot=s.menu.snapshot;
+        s.menu.snapshot=[&](){auto state=snapshot();state->lightbars_enabled=false;state->context.time_on=std::to_string(s.cursor*60);return state;};
+        const auto raw=[](app::MenuInputDecoder& decoder,std::string_view keys){
+            app::MenuInput input;
+            for(unsigned char key:keys) input=decoder.feed(key);
+            return input;
+        };
+        const std::vector<std::string_view> keys={"\x1b[A","\x1b[B","\x1b[6~","\x1b[6~","\x1b[6~","\x1b[5~","\x1b[5~"};
+        const auto expected=count==35?std::vector{1,1,2,2,2,2,1,1}:std::vector{1,1,2,36,37,37,3,1};
+        app::ControlPanelTerminalMirror mirror;
+        const auto row_text=[&](std::size_t row){
+            const auto screen=mirror.snapshot();std::string text;
+            for(std::size_t i=0;i<80;++i)text+=static_cast<char>(screen.cells[row*80+i].character);
+            return text;
+        };
+        std::string heading,controls,prompt;
+        s.menu.read=[&](app::MenuInputDecoder& decoder,const auto&)->std::optional<app::MenuInput>{
+            const auto step=s.cursor++;
+            auto frame=std::exchange(s.output,{});
+            if(step==0)return n(1);
+            mirror.consume(frame);
+            if(step==1){heading=row_text(0);controls=row_text(20);prompt=row_text(23);}
+            if(step<=expected.size()){
+                const auto expected_top=expected[step-1];
+                check(row_text(2).find("Game "+std::to_string(expected_top)+" ")!=std::string::npos,"scroll clamps at both ends and advances a full view on page keys");
+                check(row_text(0)==heading&&row_text(20)==controls&&row_text(23)==prompt,"scroll preserves heading, logout controls and input prompt");
+                if(step>1){
+                    check(frame.find("\x1b[2J")==frame.npos,"scroll does not clear the screen");
+                    check(frame.empty()==(expected[step-2]==expected_top),"an arrow at the bound sends no output");
+                }
+                if(count==35&&expected_top==2){
+                    check(row_text(2).find("[19] Game 19")!=std::string::npos&&row_text(18).starts_with("[35] Game 35"),"one row reveals Door 35 while earlier rows keep their columns");
+                }
+            }
+            if(step<=keys.size())return raw(decoder,keys[step-1]);
+            if(step==8||step==9)return raw(decoder,"\x1b[6~");
+            if(step==10)return raw(decoder,count==35?"35\r":"70\r");
+            if(step==11){
+                check(row_text(18).find("Game "+std::to_string(count))!=std::string::npos,"return from a Door retains the scrolled list position");
+                return k('Q');
+            }
+            return k('Q');
+        };
+        check(s.run()==app::DoorMenuExit::main_menu&&s.launch_numbers==std::vector<unsigned>{count},"ANSI scrolling works with light bars off and retains direct numeric launch");
+    }
     {Session s;s.storage.c.menus[0].execution.level=50;const auto result=s.run();check(result&&*result==app::DoorMenuExit::main_menu&&!s.launches&&s.output.find("security clearance")!=std::string::npos,"root clearance denial returns to BBS Main Menu without Goodbye");}
     for(const bool ansi:{false,true}){
         {Session s;s.ansi=ansi;s.storage.c.doors[0].execution.level=50;s.storage.c.entries={{0,1,app::DoorEntryKind::door,1,"Visible Game",""}};s.input={n(1),k('Q')};const auto r=s.run();check(r&&*r==app::DoorMenuExit::main_menu&&!s.launches&&s.output.find("Visible Game")!=std::string::npos&&s.output.find("security clearance to run this Door")!=std::string::npos,"visible execution-denied Door receives SFX notification and keeps session");}
@@ -123,11 +174,11 @@ int main(){try{
         check(ansi||s.output.find('\x1b')==s.output.npos,"Door confirmation and cancel remain ANSI-free in plain mode");
     }
     for(const auto cancel:{k('N'),app::MenuInput{app::MenuInputKind::back,0}}){
-        Session s;s.ansi=true;s.rows=19;s.columns=60;s.storage.c.menus.push_back({1,"Games"});s.storage.c.entries={{0,7,app::DoorEntryKind::submenu,1,"Games",""}};
+        Session s;s.ansi=true;s.storage.c.menus.push_back({1,"Games"});s.storage.c.entries={{0,7,app::DoorEntryKind::submenu,1,"Games",""}};
         for(unsigned number=1;number<=14;++number)s.storage.c.entries.push_back({1,static_cast<std::uint8_t>(number),app::DoorEntryKind::door,1,"Game "+std::to_string(number),""});
-        s.input={n(7),k('N'),{app::MenuInputKind::down,0},{app::MenuInputKind::down,0},k('G'),cancel,{app::MenuInputKind::activate,0},k('Q'),k('Q')};
+        s.input={n(7),{app::MenuInputKind::down,0},{app::MenuInputKind::down,0},k('G'),cancel,{app::MenuInputKind::activate,0},k('Q'),k('Q')};
         const auto result=s.run();
-        check(result&&*result==app::DoorMenuExit::main_menu&&s.launch_numbers==std::vector<unsigned>{14},"cancelled Goodbye retains page2 and exact lightbar target14");
+        check(result&&*result==app::DoorMenuExit::main_menu&&s.launch_numbers==std::vector<unsigned>{2},"cancelled Goodbye retains exact lightbar target on a short list");
         check(std::count(s.paths.begin(),s.paths.end(),"Door Menu")==2,"cancel does not re-enter or redraw Door root between category visits");
     }
     for(bool preference_change:{false,true}){Session s;std::uint64_t revision=1;const auto snapshot=s.menu.snapshot;s.menu.snapshot=[&](){auto value=snapshot();if(preference_change)value->preferences.revision=revision;else value->configuration_revision=revision;return value;};
