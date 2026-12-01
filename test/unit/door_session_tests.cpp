@@ -126,7 +126,7 @@ int main(){try{
                     check(frame.empty()==(expected[step-2]==expected_top),"an arrow at the bound sends no output");
                 }
                 if(count==35&&expected_top==2){
-                    check(row_text(2).find("[19] Game 19")!=std::string::npos&&row_text(18).starts_with("[35] Game 35"),"one row reveals Door 35 while earlier rows keep their columns");
+                    check(row_text(2).find("[19] Game 19")!=std::string::npos&&row_text(18).find("[35] Game 35")==0,"one row reveals Door 35 while earlier rows keep their columns");
                 }
             }
             if(step<=keys.size())return raw(decoder,keys[step-1]);
