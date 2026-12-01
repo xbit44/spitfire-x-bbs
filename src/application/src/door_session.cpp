@@ -1,12 +1,16 @@
 #include "sfx/application/door_session.hpp"
+#include "sfx/application/file_presentation.hpp"
+#include "sfx/application/qwk.hpp"
 #include <algorithm>
 #include <charconv>
+#include <utility>
 
 namespace sfx::application {
 namespace {
 std::string key_row(std::string_view key,std::string_view label,bool ansi){
     const auto gray=ansi?menu_text_sgr(7):std::string{};const auto white=ansi?menu_text_sgr(15):std::string{};
-    return gray+"["+white+std::string(key)+gray+"] "+std::string(label);
+    const auto prefix=key.front()==' '||key.front()=='/'?1U:0U;
+    return gray+"["+std::string(key.substr(0,prefix))+white+std::string(key.substr(prefix))+gray+"] "+std::string(label);
 }
 TrustedDisplaySelectionRequest door_art(const MenuSessionSnapshot& s,TrustedDisplayIdentity identity,std::uint16_t id){
     TrustedDisplaySelectionRequest r;r.identity=identity;r.graphics=s.graphics;r.authenticated_security_level=s.access.security_level;r.context=s.context;r.door_asset_number=id;return r;
@@ -19,19 +23,39 @@ std::string door_minutes(const std::optional<std::string>& seconds) {
     return parsed.ec==std::errc{} && parsed.ptr==seconds->data()+seconds->size()
         ?std::to_string(value/60):"unavailable";
 }
-std::string door_choices(const DoorCallerMenu& shown,bool nested,bool paged) {
-    std::vector<unsigned> numbers;for(const auto& e:shown.entries)numbers.push_back(e.number);
+std::string door_choices(const DoorCallerMenu& shown, const MenuDoorCommands& commands,
+                         std::size_t begin, std::size_t end) {
+    std::vector<unsigned> numbers;
+    for (auto i=begin; i<std::min(end,shown.entries.size()); ++i) numbers.push_back(shown.entries[i].number);
     std::sort(numbers.begin(),numbers.end());std::string result;
     for(std::size_t i=0;i<numbers.size();++i){
-        auto end=i;while(end+1<numbers.size() && numbers[end+1]==numbers[end]+1)++end;
+        auto last=i;while(last+1<numbers.size() && numbers[last+1]==numbers[last]+1)++last;
         if(!result.empty())result+=' ';
         result+=std::to_string(numbers[i]);
-        if(end>=i+2){result+='-';result+=std::to_string(numbers[end]);i=end;}
+        if(last>=i+2){result+='-';result+=std::to_string(numbers[last]);i=last;}
     }
-    const auto append=[&](const char* keys){if(!result.empty())result+=' ';result+=keys;};
-    if(nested)append("B D");
-    if(paged)append("P N");
-    append("X Q G /G");return result;
+    for (auto i=std::max(begin,shown.entries.size()); i<end; ++i) {
+        if (!result.empty()) result+=' ';
+        result+=commands.commands[i-shown.entries.size()].key;
+    }
+    if (!result.empty()) result+=' ';
+    return result+"X Q G /G";
+}
+
+std::string door_title(std::string_view title,std::size_t width) {
+    auto text=file_terminal_text(title,width);
+    std::replace(text.begin(),text.end(),'\n',' ');
+    return text;
+}
+
+std::string door_heading(std::string_view category,bool ansi,std::size_t width) {
+    if (!category.empty()) {
+        constexpr std::string_view prefix=">>>> Door Menu:  ", suffix=" <<<<";
+        auto label=qwk_cp437_to_utf8(door_title(category,width-prefix.size()-suffix.size()));
+        return system_menu_text(std::string(prefix)+label+std::string(suffix),ansi);
+    }
+    if (!ansi || width<29) return system_menu_text(qwk_cp437_to_utf8(door_title(">>>> Spitfire-X Door Menu <<<<",width)),ansi);
+    return system_menu_text(">>>> Spitfire-",true)+menu_text_sgr(9)+"X"+system_menu_text(" Door Menu <<<<",true);
 }
 }
 std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
@@ -39,12 +63,15 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
     if(ports.menu_entered)ports.menu_entered(MenuId::doors);
     std::vector<DoorMenuDefinition> path{{0,"Door Menu"}};std::string feedback;
     MenuInputDecoder input;std::size_t page{},highlight{};bool highlighted{},confirming_logoff{};
+    std::vector<std::string> last_list;
+    std::string last_heading,last_footer;
+    bool update_highlight{};
     for(;;){
         const auto actor=p.actor();auto state=ports.snapshot();if(!actor||!state)return {};
         auto queried=p.storage.door_menu(*actor,path.back().id);
         DoorCallerMenu shown;
         if(queried&&queried.value){shown=*queried.value;path.back()=shown.menu;}
-        else if(queried.status.code==StorageErrorCode::not_found){shown.menu=path.back();feedback="This menu has changed. Choose Back or Main Door Menu.";}
+        else if(queried.status.code==StorageErrorCode::not_found){shown.menu=path.back();feedback="This menu has changed. Press Q to return.";}
         else if(queried.status.code==StorageErrorCode::permission_denied){
             if(path.size()==1){if(!ports.write("You do not have security clearance to enter this category.\r\n"))return {};return DoorMenuExit::main_menu;}
             path.pop_back();feedback="You do not have security clearance to enter this category.";page=highlight=0;highlighted=false;continue;
@@ -53,62 +80,112 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
         const auto commands=ports.door_commands?ports.door_commands(MenuId::doors):std::optional<MenuDoorCommands>(MenuDoorCommands{});
         if(!commands)return {};
         const bool lightbar=ansi&&state->lightbars_enabled&&state->preferences.preferences.lightbar;
-        const auto per_page=std::max<unsigned>(1,std::clamp<unsigned>(state->rows,14U,50U)-13U);
-        const auto item_count=shown.entries.size()+commands->commands.size();
-        const auto pages=std::max<std::size_t>(1,(item_count+per_page-1)/per_page);page=std::min(page,pages-1);
         if(highlight>=shown.entries.size()){highlight=0;highlighted=false;}
-        std::string breadcrumb;for(const auto& menu:path){if(!breadcrumb.empty())breadcrumb+=" > ";breadcrumb+=menu.name;}
-        auto request=door_art(*state,path.size()==1?TrustedDisplayIdentity::menu_doors:TrustedDisplayIdentity::door_submenu,path.size()==1?0:path.back().id);request.context.door_menu=breadcrumb;
+        const bool root=path.size()==1;
+        std::string category;
+        for(std::size_t i=1;i<path.size();++i){if(i>1)category+=" > ";category+=path[i].name;}
+        const auto breadcrumb=root?path.front().name:path.front().name+" > "+category;
+        auto request=door_art(*state,root?TrustedDisplayIdentity::menu_doors:TrustedDisplayIdentity::door_submenu,root?0:path.back().id);request.context.door_menu=breadcrumb;
         auto artwork=shown.has_hidden_entries?TrustedDisplaySelectionResult{}:ports.artwork(request);
-        // Unmappable custom art uses direct stable numbers. Generated menus own
-        // their lightbar positions; Enter remains Back in both presentations.
         const bool native_lightbar=lightbar&&!artwork.available();
-        const auto draw=[&]{
+        const std::size_t width=std::clamp(state->columns,32U,160U)-1;
+        const bool two_columns=!root&&width>=79;
+        const std::size_t column_start=width/2;
+        // Heading, separators, controls and prompt leave 17 list rows at 80x24.
+        const auto frame_rows=(root?8U:7U)-(state->compact_footer?1U:0U);
+        const std::size_t list_height=std::min(17U,std::clamp(state->rows,14U,50U)-frame_rows);
+        const auto item_count=shown.entries.size()+commands->commands.size();
+        const auto per_page=artwork.available()?std::max<std::size_t>(1,item_count):list_height*(two_columns?2:1);
+        const auto pages=std::max<std::size_t>(1,(item_count+per_page-1)/per_page);
+        page=std::min(page,pages-1);
+        const auto begin=page*per_page,end=std::min(item_count,begin+per_page);
+        const auto list_cell=[&](std::size_t index,std::size_t limit){
+            const bool numbered=index<shown.entries.size();
+            auto key=numbered?std::to_string(shown.entries[index].number):std::string(1,commands->commands[index-shown.entries.size()].key);
+            if (!root&&numbered&&key.size()==1) key.insert(0,1,' ');
+            const auto title=numbered?shown.entries[index].title:commands->commands[index-shown.entries.size()].name;
+            auto clipped=door_title(title,limit-key.size()-3);
+            const auto label=qwk_cp437_to_utf8(clipped);
+            auto row=key_row(key,label,ansi);
+            if (native_lightbar&&highlighted&&numbered&&index==highlight) {
+                row=menu_text_sgr(state->selected_foreground,state->selected_background)+"["+key+"] "+label+"\x1b[0m";
+            }
+            return std::pair{std::move(row),key.size()+3+clipped.size()};
+        };
+        const auto draw=[&](bool highlight_only){
             if(confirming_logoff){
                 auto rows=ports.notifications?ports.notifications():std::vector<MenuTextRow>{};
                 rows.push_back({MenuTextRole::feedback,"Logoff the BBS? [Y/n]"});
                 return ports.write("\r\n"+render_menu_rows(rows,ansi,state->preferences.preferences,state->default_color));
             }
-            if(!ports.write(ansi?"\x1b[0m\x1b[2J\x1b[H":"\r\n"))return false;
+            std::vector<std::string> lines;
+            std::string heading;
             if(artwork.available()){
+                if(!ports.write(ansi?"\x1b[0m\x1b[2J\x1b[H":"\r\n"))return false;
                 auto program=artwork.program->terminal_program;
                 for(auto& op:program.operations)if(op.kind==TerminalDisplayOperationKind::paging_newline)op.kind=TerminalDisplayOperationKind::logical_newline;
                 if(!ports.display(program)||!ports.write("\r\n"))return false;
             }else{
-                if(!ports.write((ansi?menu_text_sgr(7):std::string{})+breadcrumb+"\r\n\r\n"))return false;
-                const auto start=page*per_page,end=std::min(shown.entries.size(),start+per_page);
-                for(auto i=start;i<end;++i){const auto& e=shown.entries[i];std::string row;
-                    if(native_lightbar&&highlighted&&i==highlight)row=menu_text_sgr(state->selected_foreground,state->selected_background)+"["+std::to_string(e.number)+"] "+e.title+(ansi?"\x1b[0m":"");
-                    else row=key_row(std::to_string(e.number),e.title,ansi);
-                    if(!ports.write(row+"\r\n"))return false;
+                heading=door_heading(category,ansi,width);
+                for(auto i=begin;i<std::min(end,begin+list_height);++i){
+                    auto [row,used]=list_cell(i,two_columns?column_start-2:width);
+                    if(two_columns&&i+list_height<end) {
+                        row+=std::string(column_start-used,' ')+list_cell(i+list_height,width-column_start).first;
+                    }
+                    lines.push_back(std::move(row));
                 }
-                if(shown.entries.empty()&&!ports.write("No Doors are available.\r\n"))return false;
-                const auto command_begin=start>shown.entries.size()?start-shown.entries.size():0;
-                const auto command_end=std::min(commands->commands.size(),page*per_page+per_page>shown.entries.size()?page*per_page+per_page-shown.entries.size():0);
-                for(auto i=command_begin;i<command_end;++i){const auto& command=commands->commands[i];if(!ports.write(key_row(std::string(1,command.key),command.name,ansi)+"\r\n"))return false;}
+                if(lines.empty()) lines.push_back("No Doors are available.");
             }
-            if(!ports.write("\r\n"))return false;
-            if(!feedback.empty()&&!ports.write((ansi?menu_text_sgr(7):std::string{})+feedback+"\r\n"))return false;
-            if(ports.notifications&&!ports.write(render_menu_rows(ports.notifications(),ansi,state->preferences.preferences,state->default_color)))return false;
-            if(pages>1&&!ports.write(key_row("P","Previous page",ansi)+"  "+key_row("N","Next page",ansi)+"  "+std::to_string(page+1)+"/"+std::to_string(pages)+"\r\n"))return false;
-            if(path.size()>1&&!ports.write(key_row("B","Back to "+path[path.size()-2].name,ansi)+"  "+key_row("D","Door Menu",ansi)+"\r\n"))return false;
-            const auto quit_label=path.size()>2?"Back to "+path[1].name:path.size()>1?"Door Menu":std::string("BBS Main Menu");
-            if(!ports.write(key_row("X","Door Bulletin Menu",ansi)+"\r\n"))return false;
-            if(!ports.write(key_row("Q",quit_label,ansi)+"  "+key_row("G","Goodbye and Logoff",ansi)+"  "+key_row("/G","Quick Goodbye",ansi)+"\r\n"))return false;
-            auto command_keys=door_choices(shown,path.size()>1,pages>1);
-            for(const auto& command:commands->commands)command_keys+=" "+std::string(1,command.key);
-            const auto time="You have been on "+door_minutes(state->context.time_on)+" minutes with "+door_minutes(state->context.time_left)+" remaining.";
+            std::string footer_text="\r\n";
+            if(!feedback.empty()) footer_text+=system_menu_text(feedback,ansi)+"\r\n";
+            if(ports.notifications) footer_text+=render_menu_rows(ports.notifications(),ansi,state->preferences.preferences,state->default_color);
+            if(root) footer_text+=key_row("X","Door Bulletins",ansi)+"\r\n";
+            const auto quit_label=path.size()>2?"Back to "+path[path.size()-2].name:root?std::string("Main Menu"):"Door Menu";
+            if(width>=62) {
+                const std::string_view goodbye=root?"Goodbye":"Goodbye and Logoff";
+                const auto label=qwk_cp437_to_utf8(door_title(quit_label,width-goodbye.size()-29));
+                footer_text+=key_row("Q",label,ansi)+"  "+key_row("G",goodbye,ansi)+"  "+key_row("/G","Quick Goodbye",ansi);
+            }else{
+                footer_text+=key_row("Q","Back",ansi)+" "+key_row("G","Goodbye",ansi)+" "+key_row("/G","Quick",ansi);
+            }
+            footer_text+="\r\n\r\n";
+            const auto minutes=door_minutes(state->context.time_on);
+            const auto time="You have been on "+minutes+(minutes=="1"?" minute with ":" minutes with ")+door_minutes(state->context.time_left)+" remaining.";
+            const std::string next=page+1<pages?"  Enter for more":"";
+            const std::string previous=page>0?"  P previous":"";
+            const auto command_keys=door_choices(shown,*commands,begin,end);
+            auto prompt=state->compact_footer?std::string("Command: "):"ENTER COMMAND - ["+command_keys+"]? ";
+            if(prompt.size()+next.size()+previous.size()>width) prompt="Command [Door # X Q G /G]? ";
+            if(prompt.size()+next.size()+previous.size()>width) prompt="Command? ";
+            prompt+=next+previous;
+            if(!next.empty()||!previous.empty())prompt+=' ';
+            if(prompt.size()>width)prompt.resize(width);
             std::vector<MenuTextRow> footer;
-            if(!state->compact_footer)footer.push_back({MenuTextRole::status,time,true});
-            footer.push_back({MenuTextRole::prompt,state->compact_footer?"Command: ":"ENTER COMMAND - ["+command_keys+"]? ",true});
-            return ports.write(render_menu_rows(footer,ansi,state->preferences.preferences,state->default_color))&&ports.write(ansi?menu_text_sgr(state->input_color):std::string{});
+            if(!state->compact_footer)footer.push_back({MenuTextRole::status,time.substr(0,width),true});
+            footer.push_back({MenuTextRole::prompt,std::move(prompt),true});
+            const auto input_color=ansi?menu_text_sgr(state->input_color):std::string{};
+            footer_text+=render_menu_rows(footer,ansi,state->preferences.preferences,state->default_color)+input_color;
+            if(artwork.available())return ports.write(footer_text);
+            const auto frame_height=lines.size()+3+static_cast<std::size_t>(std::count(footer_text.begin(),footer_text.end(),'\n'));
+            if(ansi&&highlight_only&&frame_height<=state->rows&&heading==last_heading&&footer_text==last_footer&&lines.size()==last_list.size()){
+                std::string changes;
+                for(std::size_t i=0;i<lines.size();++i)if(lines[i]!=last_list[i]){
+                    changes+="\x1b["+std::to_string(i+3)+";1H"+lines[i]+"\x1b[0m\x1b[K";
+                }
+                last_list=std::move(lines);
+                return changes.empty()||ports.write("\x1b[s"+changes+"\x1b[u"+input_color);
+            }
+            auto output=(ansi?"\x1b[0m\x1b[2J\x1b[H":"\r\n")+heading+"\r\n\r\n";
+            for(const auto& line:lines)output+=line+"\r\n";
+            last_list=std::move(lines);last_heading=std::move(heading);last_footer=footer_text;
+            return ports.write(output+footer_text);
         };
         input.reset(confirming_logoff||state->preferences.preferences.hotkey,!confirming_logoff,
             !confirming_logoff,native_lightbar&&!confirming_logoff);
         std::vector<unsigned> numbers;for(const auto& e:shown.entries)numbers.push_back(e.number);
         input.numeric_choices(std::move(numbers));
-        if(!draw())return {};
-        const auto choice=ports.read(input,draw);if(!choice)return {};
+        if(!draw(std::exchange(update_highlight,false)))return {};
+        const auto choice=ports.read(input,[&]{return draw(false);});if(!choice)return {};
         if(confirming_logoff){
             const auto latest=ports.snapshot();if(!latest||!p.actor())return {};
             if(latest->access.security_level!=state->access.security_level||
@@ -128,9 +205,22 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
             continue;
         }
         if(choice->kind==MenuInputKind::quick_goodbye)return DoorMenuExit::quick_goodbye;
-        if(choice->kind==MenuInputKind::back || choice->kind==MenuInputKind::redraw){if(path.size()==1)return DoorMenuExit::main_menu;path.pop_back();page=highlight=0;highlighted=false;continue;}
+        if(choice->kind==MenuInputKind::back){if(root)return DoorMenuExit::main_menu;path.pop_back();page=highlight=0;highlighted=false;continue;}
+        if(choice->kind==MenuInputKind::redraw){
+            if(page+1<pages){++page;highlighted=false;}
+            feedback.clear();
+            continue;
+        }
         if(native_lightbar&&(choice->kind==MenuInputKind::up||choice->kind==MenuInputKind::down)){
-            if(!shown.entries.empty()){if(!highlighted){highlight=page*per_page;highlighted=true;}else if(choice->kind==MenuInputKind::up)highlight=highlight?highlight-1:shown.entries.size()-1;else highlight=(highlight+1)%shown.entries.size();page=highlight/per_page;}continue;
+            if(begin<shown.entries.size()){
+                if(!highlighted){highlight=begin;highlighted=true;}
+                else if(choice->kind==MenuInputKind::up)highlight=highlight?highlight-1:shown.entries.size()-1;
+                else highlight=(highlight+1)%shown.entries.size();
+                const auto next_page=highlight/per_page;
+                update_highlight=next_page==page;
+                page=next_page;
+            }
+            continue;
         }
         if(choice->kind==MenuInputKind::command){
             // Reserved at every level, including custom art and an empty root.
@@ -146,10 +236,8 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
                 feedback=*result;input.discard_pending();if(ports.menu_entered)ports.menu_entered(MenuId::doors);continue;
             }
             switch(choice->value){
-            case 'Q':if(path.size()==1)return DoorMenuExit::main_menu;path.resize(path.size()>2?2:1);page=highlight=0;highlighted=false;feedback.clear();continue;
+            case 'Q':if(root)return DoorMenuExit::main_menu;path.pop_back();page=highlight=0;highlighted=false;feedback.clear();continue;
             case 'G':confirming_logoff=true;input.completed_action();continue;
-            case 'B':if(path.size()==1)return DoorMenuExit::main_menu;path.pop_back();page=highlight=0;highlighted=false;continue;
-            case 'D':path.resize(1);page=highlight=0;highlighted=false;continue;
             case 'N':if(page+1<pages)++page;highlighted=false;continue;
             case 'P':if(page)--page;highlighted=false;continue;
             case 'R':feedback.clear();continue;

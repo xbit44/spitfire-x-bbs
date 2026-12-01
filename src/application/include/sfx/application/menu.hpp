@@ -136,7 +136,7 @@ public:
     bool selection_in_progress() const noexcept { return !text_.empty() || invalid_ || escape_!=0; }
 private:
     bool hotkey_{false}, numbered_{false}, quick_goodbye_{false}, discard_lf_{false}, discard_enter_{false};
-    bool arrow_activate_{}; // Door opt-in; bare Enter retains its locked Back action.
+    bool arrow_activate_{}; // Door opt-in for Right-arrow selection.
     unsigned escape_{0};
     bool invalid_{false};
     std::string text_;

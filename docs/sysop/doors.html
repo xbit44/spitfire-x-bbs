@@ -115,6 +115,7 @@
 </section>
 <section id="menus"><h2>Categories and menu entries</h2>
 <p>SFX supports up to 999 Door definitions, 999 additional categories and 99 numbered entries per menu. Under <strong>Doors &gt; Main Doors</strong>, organize the numbered choices callers see when they press D from the Main Menu. Door Menu is the root. Categories have a shared name (1–64 bytes) and separate Access and Execution requirements, each with minimum/maximum/exact mode, a level from 1–999 and Sysop Only. New categories start at minimum level 10 for both, with Sysop Only Off; the fresh root starts at minimum 1. Existing requirements stay intact.</p>
+<p>SFX generates the Door Menu when no applicable custom display is available. On an 80-by-24 terminal, a category can show up to 34 numbered choices in two columns. Press <strong>Enter</strong> for more when prompted. Door numbers stay the same across pages. <strong>Q</strong> returns to the parent category or, from the top of the Door Menu, to the BBS Main Menu. <strong>X</strong> opens Door Bulletins from any category. Custom menu display files supply their own artwork.</p>
 <table class="settings-table"><thead><tr><th>Placement setting</th><th>Meaning and initial value</th></tr></thead><tbody>
 <tr><td>Number on this menu</td><td>An unused number from 1–99. New placements suggest an available number.</td></tr>
 <tr><td>Name on this menu</td><td>1–64 bytes. Initially the selected Door or category name; edit it for this placement without renaming the shared definition.</td></tr>

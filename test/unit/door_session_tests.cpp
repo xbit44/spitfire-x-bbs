@@ -3,6 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <regex>
+#include <utility>
 namespace app=sfx::application;
 namespace {
 unsigned checks{};void check(bool c,const char* why){++checks;if(!c)throw std::runtime_error(why);}
@@ -33,11 +34,11 @@ struct Storage final:app::IDoorStorage {
 };
 struct Session {
     Storage storage;app::MenuSessionPorts menu;std::vector<app::MenuInput> input;std::string output;std::vector<std::string> paths;
-    std::size_t cursor{};unsigned launches{},locations{},pauses{},paging{},menu_art{};bool ansi{},pre{},mutate{},art{};
+    std::size_t cursor{};unsigned launches{},locations{},pauses{},paging{},menu_art{},rows{25},columns{80};bool ansi{},pre{},mutate{},art{};
     std::vector<unsigned> launch_numbers;
     app::DoorEnd end{app::DoorEnd::returned};app::DoorBulletinRefresh refresh{};
     Session(){app::DoorDefinition d;d.id=1;d.name="Example Door";d.enabled=true;d.rlogin.host="example.invalid";storage.c.doors={d};
-        menu.snapshot=[&]()->std::optional<app::MenuSessionSnapshot>{app::MenuSessionSnapshot s;s.access={10,false,1};s.configuration_revision=1;s.graphics=ansi?app::GraphicsMode::ansi:app::GraphicsMode::ascii;s.rows=25;return s;};
+        menu.snapshot=[&]()->std::optional<app::MenuSessionSnapshot>{app::MenuSessionSnapshot s;s.access={10,false,1};s.configuration_revision=1;s.graphics=ansi?app::GraphicsMode::ansi:app::GraphicsMode::ascii;s.rows=rows;s.columns=columns;return s;};
         menu.write=[&](std::string_view s){output+=s;return true;};menu.menu_entered=[&](app::MenuId id){check(id==app::MenuId::doors||id==app::MenuId::door_bulletins,"typed Door/Bulletin location");++locations;};
         menu.artwork=[&](const app::TrustedDisplaySelectionRequest& r){
             if(r.identity==app::TrustedDisplayIdentity::door_prelaunch){if(!pre)return app::TrustedDisplaySelectionResult{};app::RenderedTrustedDisplayProgram p;p.identity=r.identity;p.graphics=r.graphics;p.door_asset_number=r.door_asset_number;p.selected_logical_asset="DP001.ASC";p.aggregate_source_bytes=32;p.terminal_program.operations={{app::TerminalDisplayOperationKind::paging_newline,{}},{app::TerminalDisplayOperationKind::pause,{}}};p.terminal_program.output_byte_count=4;check(app::valid_rendered_trusted_display_program(p),"synthetic authored pre-door display obeys shipping selector contract");return app::TrustedDisplaySelectionResult{app::TrustedDisplaySelectionCode::available,std::move(p)};}
@@ -51,12 +52,43 @@ struct Session {
 app::MenuInput n(unsigned v){return {app::MenuInputKind::number,v};}app::MenuInput k(char v){return {app::MenuInputKind::command,static_cast<unsigned>(v)};}
 }
 int main(){try{
-    {Session s;for(unsigned i=1;i<=11;++i)s.storage.c.entries.push_back({0,static_cast<std::uint8_t>(i),app::DoorEntryKind::door,1,"Numbered "+std::to_string(i),""});
+    {Session s;s.rows=20;for(unsigned i=1;i<=11;++i)s.storage.c.entries.push_back({0,static_cast<std::uint8_t>(i),app::DoorEntryKind::door,1,"Numbered "+std::to_string(i),""});
         s.menu.door_commands=[](app::MenuId){return std::optional<app::MenuDoorCommands>({1,1,{{'K',"Late command one"},{'L',"Late command two"},{'M',"Late command three"}}});};
         unsigned reads{};s.menu.read=[&](auto&,const auto&)->std::optional<app::MenuInput>{++reads;
             if(reads==1){check(s.output.find("Late command one")!=std::string::npos&&s.output.find("Late command two")==std::string::npos,"generated command rows share bounded first Door page");s.output.clear();return k('N');}
             check(s.output.find("Late command two")!=std::string::npos&&s.output.find("Late command three")!=std::string::npos,"remaining command rows reachable on next Door page");return k('Q');};
         check(s.run().has_value()&&reads==2,"Door commands preserve numeric menu paging");}
+    {
+        Session s;s.rows=24;s.storage.c.menus.push_back({1,"Main"});
+        s.storage.c.entries={{0,1,app::DoorEntryKind::submenu,1,"Main",""}};
+        for(unsigned number=1;number<=35;++number){
+            auto label=number==1?std::string(64,'L'):"Game "+std::to_string(number);
+            s.storage.c.entries.push_back({1,static_cast<std::uint8_t>(number),app::DoorEntryKind::door,1,std::move(label),""});
+        }
+        unsigned prompt{};
+        s.menu.read=[&](app::MenuInputDecoder& decoder,const auto&)->std::optional<app::MenuInput>{
+            auto frame=std::exchange(s.output,{});
+            switch(++prompt){
+            case 1:
+                check(frame.find(">>>> Spitfire-X Door Menu <<<<")!=frame.npos&&frame.find("[X] Door Bulletins\r\n[Q] Main Menu")!=frame.npos,"stock root heading and grouped controls");
+                return n(1);
+            case 2:
+                check(frame.find("[ 1] "+std::string(32,'L')+"  [18] Game 18")!=frame.npos,"left title stays inside its column and right entry starts at column 40");
+                check(frame.find("[17] Game 17")!=frame.npos&&frame.find("[34] Game 34")!=frame.npos&&frame.find("[35]")==frame.npos,"first 80x24 page has 34 entries");
+                check(std::count(frame.begin(),frame.end(),'\n')==24&&frame.find("[1-34 X Q G /G]?")!=frame.npos&&frame.find("Enter for more")!=frame.npos,"generated frame fits 24 rows and offers more");
+                return decoder.feed('\r');
+            case 3:
+                check(frame.find("[35] Game 35")!=frame.npos&&frame.find("[35 X Q G /G]?")!=frame.npos&&frame.find("Enter for more")==frame.npos,"Enter advances to the final page with its stable number");
+                return decoder.feed('\r');
+            case 4:
+                check(frame.find("[35] Game 35")!=frame.npos&&frame.find('\x1b')==frame.npos,"Enter stays on the last page in plain text");
+                return n(35);
+            case 5:return k('Q');
+            default:return k('Q');
+            }
+        };
+        check(s.run()==app::DoorMenuExit::main_menu&&prompt==6&&s.launch_numbers==std::vector<unsigned>{35},"page-two Door launches and Q returns to its parent");
+    }
     {Session s;s.storage.c.menus[0].execution.level=50;const auto result=s.run();check(result&&*result==app::DoorMenuExit::main_menu&&!s.launches&&s.output.find("security clearance")!=std::string::npos,"root clearance denial returns to BBS Main Menu without Goodbye");}
     for(const bool ansi:{false,true}){
         {Session s;s.ansi=ansi;s.storage.c.doors[0].execution.level=50;s.storage.c.entries={{0,1,app::DoorEntryKind::door,1,"Visible Game",""}};s.input={n(1),k('Q')};const auto r=s.run();check(r&&*r==app::DoorMenuExit::main_menu&&!s.launches&&s.output.find("Visible Game")!=std::string::npos&&s.output.find("security clearance to run this Door")!=std::string::npos,"visible execution-denied Door receives SFX notification and keeps session");}
@@ -64,11 +96,16 @@ int main(){try{
         {Session s;s.ansi=ansi;s.art=true;s.storage.c.menus.push_back({1,"Hidden Category"});s.storage.c.menus.back().access.level=50;s.storage.c.entries={{0,1,app::DoorEntryKind::submenu,1,"Hidden Category",""}};s.input={n(1),k('Q')};const auto r=s.run();check(r&&*r==app::DoorMenuExit::main_menu&&!s.launches&&!s.menu_art&&s.output.find("Hidden Category")==std::string::npos,"hidden category stays absent including custom artwork and numeric selection");}
     }
     for(const auto ending:{app::DoorEnd::returned,app::DoorEnd::escaped,app::DoorEnd::operator_terminated,app::DoorEnd::launch_failed}){Session s;s.end=ending;s.storage.c.menus.push_back({1,"Games"});s.storage.c.entries={{0,7,app::DoorEntryKind::submenu,1,"Games",""},{1,42,app::DoorEntryKind::door,1,"Play",""}};s.input={n(7),n(42),k('Q'),k('Q')};auto result=s.run();check(result&&*result==app::DoorMenuExit::main_menu&&s.launches==1&&s.locations==1,"recoverable exit retains caller");check(s.paths.size()==4&&s.paths[1]=="Door Menu > Games"&&s.paths[2]==s.paths[1],"exact launching menu after return");}
-    {Session s;s.storage.c.menus={{0,"Door Menu"},{1,"A"},{2,"B"},{3,"Shared"}};s.storage.c.entries={{0,1,app::DoorEntryKind::submenu,1,"A",""},{0,2,app::DoorEntryKind::submenu,2,"B",""},{1,5,app::DoorEntryKind::submenu,3,"Shared",""},{2,5,app::DoorEntryKind::submenu,3,"Shared",""},{3,99,app::DoorEntryKind::door,1,"Play",""}};s.input={n(1),n(5),n(99),{app::MenuInputKind::back,0},{app::MenuInputKind::back,0},n(2),n(5),n(99),{app::MenuInputKind::back,0},{app::MenuInputKind::back,0},{app::MenuInputKind::back,0}};const auto r=s.run();check(r&&*r==app::DoorMenuExit::main_menu&&s.launches==2,"shared child from both parents");check(s.output.find("Door Menu > A > Shared")!=std::string::npos&&s.output.find("Door Menu > B > Shared")!=std::string::npos,"Back uses actual parent");}
+    {Session s;s.storage.c.menus={{0,"Door Menu"},{1,"A"},{2,"B"},{3,"Shared"}};s.storage.c.entries={{0,1,app::DoorEntryKind::submenu,1,"A",""},{0,2,app::DoorEntryKind::submenu,2,"B",""},{1,5,app::DoorEntryKind::submenu,3,"Shared",""},{2,5,app::DoorEntryKind::submenu,3,"Shared",""},{3,99,app::DoorEntryKind::door,1,"Play",""}};s.input={n(1),n(5),n(99),{app::MenuInputKind::back,0},{app::MenuInputKind::back,0},n(2),n(5),n(99),{app::MenuInputKind::back,0},{app::MenuInputKind::back,0},{app::MenuInputKind::back,0}};const auto r=s.run();check(r&&*r==app::DoorMenuExit::main_menu&&s.launches==2,"shared child from both parents");check(s.output.find("Door Menu:  A > Shared")!=std::string::npos&&s.output.find("Door Menu:  B > Shared")!=std::string::npos,"Back uses actual parent");}
     {Session s;s.storage.c.entries={{0,1,app::DoorEntryKind::door,1,"Play",""}};s.mutate=true;s.input={n(1),k('Q')};auto r=s.run();check(r&&*r==app::DoorMenuExit::main_menu&&!s.launches&&s.output.find("settings changed")!=std::string::npos,"stale selection cannot launch");}
     {Session s;s.art=true;s.storage.c.doors[0].sysop_only=true;s.storage.c.entries={{0,1,app::DoorEntryKind::door,1,"Hidden Door",""}};s.input={n(1),k('Q')};auto r=s.run();check(r&&*r==app::DoorMenuExit::main_menu&&!s.launches&&!s.menu_art&&s.output.find("Hidden")==std::string::npos,"ineligible custom-art labels hidden");}
     {Session s;s.pre=true;s.storage.c.entries={{0,1,app::DoorEntryKind::door,1,"Play",""}};s.input={n(1),k('Q')};auto r=s.run();check(r&&*r==app::DoorMenuExit::main_menu&&s.pauses==1&&!s.paging,"only authored pre-door pause");}
-    {Session s;s.ansi=true;s.storage.c.entries={{0,1,app::DoorEntryKind::door,1,"Play",""}};s.input={{app::MenuInputKind::down,0},{app::MenuInputKind::activate,0},{app::MenuInputKind::redraw,0}};auto r=s.run();check(r&&*r==app::DoorMenuExit::main_menu&&s.launches==1&&s.output.find("Right opens; Enter goes back")==std::string::npos,"lightbar Right opens, Enter backs without visible help clutter");}
+    {Session s;s.ansi=true;s.storage.c.entries={{0,1,app::DoorEntryKind::door,1,"Play",""}};s.input={{app::MenuInputKind::down,0},{app::MenuInputKind::activate,0},k('Q')};
+        const auto read=s.menu.read;s.menu.read=[&](auto& decoder,const auto& redraw){
+            if(s.cursor==1)check(s.output.find("\x1b[2J")==s.output.npos&&s.output.find("\x1b[3;1H")!=s.output.npos,"lightbar updates only its changed row");
+            s.output.clear();return read(decoder,redraw);
+        };
+        check(s.run()==app::DoorMenuExit::main_menu&&s.launches==1,"lightbar Right opens and Q returns");}
     {app::MenuInputDecoder old(false,true);old.feed(27);old.feed('[');check(old.feed('C').kind==app::MenuInputKind::pending,"retained menus ignore Right");app::MenuInputDecoder door(false,true,false,true);door.feed(27);door.feed('[');check(door.feed('C').kind==app::MenuInputKind::activate,"Door-only Right activation");}
     {Session s;s.input={k('G'),k('Y')};auto r=s.run();check(r&&*r==app::DoorMenuExit::confirmed_goodbye,"Door confirmation explicitly reports accepted normal Goodbye");}
     for(bool ansi:{false,true})for(bool hot:{false,true})for(bool nested:{false,true})
@@ -86,7 +123,7 @@ int main(){try{
         check(ansi||s.output.find('\x1b')==s.output.npos,"Door confirmation and cancel remain ANSI-free in plain mode");
     }
     for(const auto cancel:{k('N'),app::MenuInput{app::MenuInputKind::back,0}}){
-        Session s;s.ansi=true;s.storage.c.menus.push_back({1,"Games"});s.storage.c.entries={{0,7,app::DoorEntryKind::submenu,1,"Games",""}};
+        Session s;s.ansi=true;s.rows=19;s.columns=60;s.storage.c.menus.push_back({1,"Games"});s.storage.c.entries={{0,7,app::DoorEntryKind::submenu,1,"Games",""}};
         for(unsigned number=1;number<=14;++number)s.storage.c.entries.push_back({1,static_cast<std::uint8_t>(number),app::DoorEntryKind::door,1,"Game "+std::to_string(number),""});
         s.input={n(7),k('N'),{app::MenuInputKind::down,0},{app::MenuInputKind::down,0},k('G'),cancel,{app::MenuInputKind::activate,0},k('Q'),k('Q')};
         const auto result=s.run();
@@ -110,10 +147,10 @@ int main(){try{
     for(const bool ansi:{false,true})for(const unsigned branch:{1U,2U}){
         Session s;s.ansi=ansi;s.storage.c.menus={{0,"Door Menu"},{1,"Games A"},{2,"Games B"},{3,"Maps"}};
         s.storage.c.entries={{0,8,app::DoorEntryKind::submenu,1,"Games A",""},{0,27,app::DoorEntryKind::submenu,2,"Games B",""},{1,4,app::DoorEntryKind::submenu,3,"Maps",""},{2,4,app::DoorEntryKind::submenu,3,"Maps",""},{3,19,app::DoorEntryKind::door,1,"Play",""}};
-        s.input={n(branch==1?8:27),n(4),n(19),k('Q'),n(4),k('B'),k('D'),k('Q')};
+        s.input={n(branch==1?8:27),n(4),n(19),k('Q'),n(4),k('B'),k('D'),k('Q'),k('Q'),k('Q')};
         const auto result=s.run();const auto main=std::string("Door Menu > Games ")+(branch==1?"A":"B");
         check(result&&*result==app::DoorMenuExit::main_menu&&s.launches==1,"Q category return does not disconnect caller or launch a game command");
-        check(s.paths==std::vector<std::string>({"Door Menu",main,main+" > Maps",main+" > Maps",main,main+" > Maps",main,"Door Menu"}),"Q uses entered branch main list; B parent and D root preserved");
+        check(s.paths==std::vector<std::string>({"Door Menu",main,main+" > Maps",main+" > Maps",main,main+" > Maps",main+" > Maps",main+" > Maps",main,"Door Menu"}),"Q uses entered branch and B or D stays in the category");
         check(s.output.find(std::string("Back to Games ")+(branch==1?"A":"B"))!=std::string::npos,"Q generated label names actual branch destination");
         check(ansi||s.output.find('\x1b')==std::string::npos,"category Q plain output has no ANSI");
     }
