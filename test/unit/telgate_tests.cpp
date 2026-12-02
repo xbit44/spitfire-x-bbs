@@ -58,7 +58,7 @@ int main()try{
         check(b.run().end==RloginEnd::remote_closed&&b.texts==1&&b.body=="draft continued","remote binary negotiation keeps local composition intact");
         check(b.sent.find("draft")==std::string::npos&&b.sent.find("remote payload")!=std::string::npos,"local composition stays on SFX");}
     {Bridge b;b.caller={{10,bytes({24})+"P"}};b.remote={{20,"last remote text"}};b.closed=100;check(b.run().end==RloginEnd::remote_closed&&b.now<300&&b.shown.find("last remote text")!=std::string::npos,"EOF during menu drains held text without waiting for user");}
-    for(const auto negotiation : {bytes({255,251,0}),bytes({255,253,0}),bytes({255,251,0,255,253,0})}){
+    for(const auto& negotiation : {bytes({255,251,0}),bytes({255,253,0}),bytes({255,251,0,255,253,0})}){
         Bridge b;b.remote={{0,negotiation+"remote banner"},{110,"held remote output"}};
         b.caller={{50,bytes({24})},{300,"Q"},{400,bytes({24})+"D"}};
         check(b.run().end==RloginEnd::gateway_escape&&b.shown.find("Telnet Gate menu")!=std::string::npos,
