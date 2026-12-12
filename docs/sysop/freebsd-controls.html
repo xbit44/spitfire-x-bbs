@@ -36,10 +36,18 @@
  <article data-search="article"><h1>FreeBSD install and controls</h1>
  <p class="lead">Install Spitfire-X on FreeBSD, open the Sysop Control Panel, and connect a caller.</p>
  <h2 id="install">Install a fresh board</h2>
- <p>The package is built for FreeBSD 15.1 amd64. Use Python 3 and a private directory owned by your normal account on local UFS or a local ZFS dataset. Extract the FreeBSD TAR outside the board directory.</p>
- <p>From the extracted package folder, run the installer.</p>
- <pre><code>python3 install.py --prefix "$HOME/sfx-freebsd"</code></pre>
- <p>The installer starts local management and prints a one-time link. To get a new link, run <code>"$HOME/sfx-freebsd/spitfire-x" --print-url</code>.</p>
+ <p>The prebuilt package targets FreeBSD 15.1 amd64 and needs Python 3. Extract it outside the board directory and read <code>README.txt</code> beside <code>install.py</code>.</p>
+ <p>Choose one folder for your whole board. Use a new or empty directory on local UFS or ZFS. The full path must have an existing parent and use real directory names without symlinks. The account that runs SFX must own the board directory.</p>
+ <p>From the extracted package folder, run the example that fits your setup. Run the installer as the SFX account, without sudo.</p>
+ <h3 id="install-home">Install in your home directory</h3>
+ <p>This is the simplest setup. The command resolves your home directory in case it is reached through a symlink.</p>
+ <pre><code>python3 install.py --prefix "$(realpath "$HOME")/sfx-freebsd"</code></pre>
+ <h3 id="install-opt">Install under /opt</h3>
+ <p>Use <code>/opt/spitfire-x</code> for a dedicated board. If your account cannot create that folder, have the administrator create it empty and give the SFX account ownership of <code>/opt/spitfire-x</code>. Then run:</p>
+ <pre><code>python3 install.py --prefix /opt/spitfire-x</code></pre>
+ <p>You can use another absolute path with <code>--prefix</code>. For example, use <code>/bbs/spitfire-x</code> if <code>/bbs</code> is an existing local ZFS dataset mount and your account can use it.</p>
+ <p>The installer starts local management and prints a one-time link. For a new link, run the installed <code>spitfire-x</code> launcher with <code>--print-url</code>. For an install under <code>/opt</code>, run:</p>
+ <pre><code>/opt/spitfire-x/spitfire-x --print-url</code></pre>
  <p>Open the link, complete <strong>Set Up Your BBS</strong>, and then choose <strong>Start BBS</strong>. For LAN callers, use the VM's LAN address or <code>0.0.0.0</code> as the caller listen address and choose unused ports. Caller SSH is optional.</p>
  <h2 id="ssh-panel">Open the Control Panel through SSH</h2>
  <p>The Control Panel listens on FreeBSD's loopback address. To open it on another computer, forward the same port shown in the launcher URL. Replace <code>PORT</code>, <code>ACCOUNT</code> and <code>HOST</code> with your values.</p>
@@ -48,13 +56,14 @@
  <h2 id="source">Build and stage from source</h2>
  <p>Open <code>distribution/freebsd/BUILDING.txt</code> in the source tree for the normal CMake build and release inputs. A packager can stage the files under one chosen prefix.</p>
  <pre><code>DESTDIR="$PWD/stage" cmake --install build --prefix /opt/spitfire-x</code></pre>
- <p>This stages the tree beneath <code>stage/opt/spitfire-x</code>. Use the <a href="#install">first-run setup</a> for a fresh board and the <a href="#upgrade">upgrade flow</a> for an existing board.</p>
+ <p>This stages the tree beneath <code>stage/opt/spitfire-x</code>. For a prebuilt package, follow the <a href="#install">fresh install</a> or <a href="#upgrade">upgrade</a> instructions on this page.</p>
  <h2 id="upgrade">Upgrade an existing FreeBSD board</h2>
- <p>Stop callers and close management before the update. Run these commands from the extracted newer FreeBSD package. Use your installed path if it differs.</p>
- <pre><code>"$HOME/sfx-freebsd/spitfire-x" --stop-management
-python3 install.py --prefix "$HOME/sfx-freebsd" --check
-python3 install.py --prefix "$HOME/sfx-freebsd" --upgrade</code></pre>
- <p>Read the verified pre-upgrade snapshot path printed by the installer. If you need to undo the upgrade, close management and use <code>install.py --prefix "$HOME/sfx-freebsd" --restore-snapshot SNAPSHOT_FILENAME</code>, using the printed snapshot filename from <code>backup/installer</code>.</p>
+ <p>Stop the BBS in the Control Panel and let active work finish. From the extracted newer FreeBSD package, set <code>board</code> to your existing installation. Stop management from the shell, then review the check result before upgrading.</p>
+ <pre><code>board="$(realpath "$HOME")/sfx-freebsd"
+"$board/spitfire-x" --stop-management
+python3 install.py --prefix "$board" --check
+python3 install.py --prefix "$board" --upgrade</code></pre>
+ <p>The installer prints the path to a verified pre-upgrade snapshot in <code>backup/installer</code>. To undo the upgrade, stop the BBS and management. Run <code>python3 install.py --prefix "$board" --restore-snapshot SNAPSHOT_FILENAME</code> from the extracted package, replacing <code>SNAPSHOT_FILENAME</code> with the printed filename.</p>
  <h2 id="doors">Starter doors</h2>
  <p>Fresh boards get SFX Guess a Number under <strong>Main</strong> and NewsWire-X RSS under <strong>Utilities &amp; Tools</strong>. <strong>BBS Transporter</strong> lists X-Gate Game Server and Spitfire-X HQ at <code>x-bit.org:10023</code>. Upgrading preserves your existing door menu. Add any missing entries in the Door controls.</p>
  <p>SFX Guess and NewsWire-X use native executables, Socket I/O and <code>DOORDROP.INI</code> in the node directory. Set the working folders to <code>doors/sfxguess32</code> and <code>doors/newswire-x-rss</code>, respectively.</p>

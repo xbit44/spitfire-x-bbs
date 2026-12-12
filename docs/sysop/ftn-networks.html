@@ -17,6 +17,7 @@
  </form>
  <nav aria-label="Topics"><p class="nav-heading">CONTENTS</p><a href="wiki.html">Wiki home</a><a href="get-ready.html">Get ready</a>
 <a href="linux-controls.html">Linux browser controls</a>
+<a href="freebsd-controls.html">FreeBSD install and controls</a>
 <a href="daily-operation.html">Daily operation</a>
 <a href="callers-chat.html">Callers &amp; chat</a>
 <a href="messages-mail.html">Messages &amp; mail</a>
@@ -36,7 +37,7 @@
 <h1>Connect to FTN networks</h1>
 <p class="lead">Set up your network, choose the echoes your callers can use, and exchange mail with your hub.</p>
 <p>Open SFXConfig &gt; FTN Networking &gt; Networks. On Linux, open Configuration &gt; FTN Networking in the browser controls. You need the address assigned to your board and the connection details supplied by your network or hub. A preset does not assign an address or arrange membership.</p>
-<p>These controls describe the 1.0.0b2 test build. See the <a href="external-binkd.html">External BinkD guide</a> for the included optional Windows companion and Linux helper. Existing saved choices stay in place when you update. The defaults below apply to a new entry, and the guided setup differences are called out separately.</p>
+<p>Use the built-in SFX mailer or read the <a href="external-binkd.html">External BinkD guide</a> for the optional Windows and Linux helper. Existing saved choices stay in place when you update. The defaults below apply to a new entry, and the guided setup differences are called out separately.</p>
 <h2>In this guide</h2>
 <ul><li><a href="#save">Save, drafts and activation</a></li><li><a href="#mailer">Mailer and listeners</a></li><li><a href="#external-guide">External BinkD</a></li><li><a href="#network">Network settings</a></li><li><a href="#setup">Set Up a Network</a></li><li><a href="#connections">Connections and passwords</a></li><li><a href="#echoes">Message echoes</a></li><li><a href="#import">Import an EchoList</a></li><li><a href="#clone">Clone Options</a></li><li><a href="#files">File echoes</a></li><li><a href="#permissions">Connection echo permissions</a></li><li><a href="#routing">Routing and polling</a></li><li><a href="#originals">Keep processed originals</a></li><li><a href="#history-recovery">Message ID history recovery</a></li><li><a href="#held">Held Mail</a></li></ul>
 
@@ -50,7 +51,7 @@
 
 <section id="mailer"><h2>Mailer and listeners</h2>
 <div class="table-scroll"><table class="settings-table"><thead><tr><th>Setting</th><th>Value and purpose</th><th>Fresh default</th></tr></thead><tbody>
-<tr><td>Mailer</td><td>Built-in SFX / Native SFX processes network mail. Disabled retains mail without processing it. External BinkD support is included in this build. In <a href="external-binkd.html#choose-the-mailer">External mode</a>, SFX processes mail while separate stock BinkD handles connections and retries.</td><td>Built-in SFX.</td></tr>
+<tr><td>Mailer</td><td>Built-in SFX / Native SFX processes network mail. Disabled retains mail without processing it. Windows and Linux packages include the helper for External BinkD. In <a href="external-binkd.html#choose-the-mailer">External mode</a>, SFX processes mail while separate stock BinkD handles connections and retries.</td><td>Built-in SFX.</td></tr>
 <tr><td>External binkd program</td><td>This names the stock BinkD executable in External mode, up to 1,024 UTF-8 bytes; saving it does not launch BinkD, generate a profile or install a service. Leave unused for the built-in mailer.</td><td>Blank.</td></tr>
 <tr><td>Shared listen address / Listen address</td><td>The local interface used by the classic and TLS listeners. Up to 253 ASCII characters; host/IP syntax accepts letters, digits, dot, hyphen, colon and IPv6 brackets. Use an address on the BBS computer. For example, <code>127.0.0.1</code> restricts it to that computer.</td><td><code>0.0.0.0</code>, all IPv4 interfaces.</td></tr>
 <tr><td>Accept inbound classic BinkP connections</td><td>Enable the classic listener. Its port must be 1–65535.</td><td>On; port 24554.</td></tr>
