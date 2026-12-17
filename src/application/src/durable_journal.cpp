@@ -53,6 +53,7 @@ JournalPublishResult DurableJournalPublisher::publish_one_caller() noexcept {
                 block->size() > maximum - state->bytes) return JournalPublishResult::unavailable;
         }
         CallerJournalPublication intent{record.caller_number, state->identity, state->bytes, *block};
+        prepared_session_ = record.recovered ? Identifier128{} : record.session.session_id;
         if (!storage_.prepare_caller_publication(intent)) return JournalPublishResult::unavailable;
         return complete_intent(intent) ? JournalPublishResult::published : JournalPublishResult::unavailable;
     } catch (...) { return JournalPublishResult::unavailable; }

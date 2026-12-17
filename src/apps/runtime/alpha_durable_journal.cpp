@@ -5,7 +5,13 @@
 #include <chrono>
 #include <atomic>
 #include <condition_variable>
+#include <set>
 #include <deque>
+#include <fstream>
+#include "event_process.hpp"
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 #include <thread>
 
 namespace sfx::apps::runtime {
@@ -63,10 +69,162 @@ public:
         }
         return true;
     }
+    enum class Hook { logon, logoff };
+    static const char* script_name(Hook hook) noexcept {
+#ifdef _WIN32
+        return hook == Hook::logon ? "Config\\SFLOGON.BAT" : "Config\\SFLOGOFF.BAT";
+#else
+        return hook == Hook::logon ? "config/sflogon.sh" : "config/sflogoff.sh";
+#endif
+    }
+    enum class Script { inactive, ready, unsafe };
+    static bool comment(std::string_view line) {
+        const auto first = line.find_first_not_of(" \t\r");
+        if (first == line.npos) return true;
+        line.remove_prefix(first);
+#ifdef _WIN32
+        if (line.front() == '@') line.remove_prefix(1);
+        if (line.substr(0,2) == "::") return true;
+        return line.size() >= 3 && (line[0]=='r'||line[0]=='R') &&
+            (line[1]=='e'||line[1]=='E') && (line[2]=='m'||line[2]=='M') &&
+            (line.size()==3 || line[3]==' ' || line[3]=='\t' || line[3]=='\r');
+#else
+        return line.front() == '#';
+#endif
+    }
+    Script script_status(Hook hook) const {
+        const auto path = names_root / script_name(hook);
+#ifdef _WIN32
+        const auto parent = GetFileAttributesW(path.parent_path().c_str());
+        if (parent == INVALID_FILE_ATTRIBUTES || (parent & FILE_ATTRIBUTE_REPARSE_POINT))
+            return Script::unsafe;
+        const auto attr = GetFileAttributesW(path.c_str());
+        if (attr == INVALID_FILE_ATTRIBUTES)
+            return GetLastError() == ERROR_FILE_NOT_FOUND ? Script::inactive : Script::unsafe;
+        if (attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE))
+            return Script::unsafe;
+#else
+        struct stat info{};
+        if (lstat(path.parent_path().c_str(), &info) || !S_ISDIR(info.st_mode) ||
+            (info.st_uid != geteuid() && info.st_uid != 0) || (info.st_mode & (S_IWGRP | S_IWOTH)))
+            return Script::unsafe;
+        if (lstat(path.c_str(), &info)) return errno == ENOENT ? Script::inactive : Script::unsafe;
+        if (!S_ISREG(info.st_mode) || (info.st_uid != geteuid() && info.st_uid != 0) ||
+            (info.st_mode & (S_IWGRP | S_IWOTH))) return Script::unsafe;
+#endif
+        // Only the background worker reads scripts. Never interpret commands here.
+        std::ifstream input(path, std::ios::binary);
+        if (!input) return Script::unsafe;
+        std::string line;
+        while (std::getline(input, line))
+            if (!comment(line)) return Script::ready;
+        return input.eof() && !input.bad() ? Script::inactive : Script::unsafe;
+    }
+    void enqueue(Hook hook) noexcept {
+        try {
+            std::lock_guard<std::mutex> lock(hook_mutex);
+            if (hook_stopping) return;
+            if (!hook_worker.joinable()) hook_worker = std::thread([this]{ run_hooks(); });
+            // Only the event kind is retained. No caller data crosses into the script.
+            hooks.push_back(hook);
+            hook_changed.notify_one();
+        } catch (...) { degraded(); }
+    }
+    // Under the journal lock, including when backup completes a pending append.
+    app::JournalPublishResult publish_locked() {
+        const auto result = publisher->publish_one_caller();
+        if (result == app::JournalPublishResult::published &&
+            live_sessions.erase(publisher->published_session().bytes) && !stopping)
+            enqueue(Hook::logoff);
+        return result;
+    }
     app::JournalPublishResult publish_one_caller() {
         std::lock_guard<std::mutex> lock(mutex);
-        return publisher->publish_one_caller();
+        return publish_locked();
     }
+    void report_hook(Hook hook, std::string text, std::string error = {}) {
+        app::OperationalContext context;
+        context.resource_name = std::string(script_name(hook)) + ": " + text;
+        if (!error.empty()) error.insert(0, hook == Hook::logon ? "logon_" : "logoff_");
+        context.diagnostic_code = error;
+        const bool problem = !error.empty();
+        if (!problem) context.diagnostic_code = hook == Hook::logon ? "logon_complete" : "logoff_complete";
+        if (problem) {
+            app::AttentionRecord notice;
+            notice.kind = app::AttentionKind::configured_event;
+            notice.utc_seconds = static_cast<app::IClock&>(clock).unix_seconds();
+            notice.resource = context.resource_name;
+            notice.diagnostic = std::move(error);
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!publisher->queue_alert(notice) && (!drain(true) || !publisher->queue_alert(notice)))
+                degraded();
+        }
+        operational->emit({problem ? app::OperationalKind::external_event_problem
+                                   : app::OperationalKind::external_event_finished,
+                           app::OperationalOutcome::none, std::move(context)});
+    }
+    void run_hook(Hook hook) {
+        const auto status = script_status(hook);
+        if (status == Script::inactive) return;
+        if (status == Script::unsafe) {
+            report_hook(hook, "unreadable or unsafe script", "script_unavailable");
+            return;
+        }
+        app::ExternalEvent event;
+        event.name = script_name(hook);
+        event.directory = names_root.u8string();
+#ifdef _WIN32
+        event.program = (names_root / script_name(hook)).u8string();
+#else
+        event.program = "/bin/sh";
+        event.arguments = script_name(hook);
+#endif
+        std::string text, error;
+        {
+            EventProcess process;
+            if (!process.start(event, false)) {
+                report_hook(hook, "could not start", "start_failed");
+                return;
+            }
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+            for (;;) {
+                if (const auto code = process.poll()) {
+                    text = "exit code " + std::to_string(*code);
+                    if (*code) error = "exit_failed";
+                    break;
+                }
+                std::unique_lock<std::mutex> lock(hook_mutex);
+                if (hook_stopping) return;
+                const auto now = std::chrono::steady_clock::now();
+                if (now >= deadline) {
+                    text = "timed out after 60 seconds";
+                    error = "timeout";
+                    break;
+                }
+                hook_changed.wait_until(lock, std::min(deadline,now+std::chrono::milliseconds(50)),
+                                        [this]{ return hook_stopping; });
+                if (hook_stopping) return;
+            }
+        } // Cancel the process group or close the job before the next invocation.
+        report_hook(hook, std::move(text), std::move(error));
+    }
+    void run_hooks() noexcept {
+        try {
+            for (;;) {
+                Hook hook;
+                {
+                    std::unique_lock<std::mutex> lock(hook_mutex);
+                    hook_changed.wait(lock,[this]{ return hook_stopping || !hooks.empty(); });
+                    if (hook_stopping) return;
+                    hook = hooks.front();
+                    hooks.pop_front();
+                }
+                try { run_hook(hook); }
+                catch (...) { report_hook(hook, "could not run", "run_failed"); }
+            }
+        } catch (...) { degraded(); }
+    }
+
     bool recover() {
         // Bounded pages, before any new admission. Old successful history never
         // gains invented journal rows. Only R1's retained unfinished rows recover.
@@ -161,6 +319,14 @@ public:
     std::unique_ptr<app::DurableJournalPublisher> publisher;
     std::mutex mutex;
     std::condition_variable changed;
+    // Only this runtime's live finalizations qualify. Neither interrupted
+    // sessions nor pending writes inherited from a prior run enter this set.
+    std::set<std::array<std::uint8_t,16>> live_sessions;
+    std::condition_variable hook_changed;
+    std::thread hook_worker;
+    std::mutex hook_mutex;
+    bool hook_stopping{};
+    std::deque<Hook> hooks;
     std::thread worker;
     bool started{false}, stopping{false}, notified{false};
 #if defined(__linux__) || defined(__FreeBSD__)
@@ -183,7 +349,10 @@ bool AlphaDurableJournal::start() {
 }
 void AlphaDurableJournal::stop() noexcept {
     { std::lock_guard<std::mutex> lock(impl_->mutex); impl_->stopping = true; }
+    { std::lock_guard<std::mutex> lock(impl_->hook_mutex); impl_->hook_stopping = true; }
+    impl_->hook_changed.notify_all();
     impl_->changed.notify_all();
+    if (impl_->hook_worker.joinable()) impl_->hook_worker.join();
     if (impl_->worker.joinable()) impl_->worker.join();
 #if defined(__linux__) || defined(__FreeBSD__)
     { std::lock_guard<std::mutex> lock(impl_->mutex);impl_->joined=true; }
@@ -213,7 +382,7 @@ bool AlphaDurableJournal::capture_backup_files(const std::function<bool()>& capt
         if(!pending||!pending.value) {
             diagnostic="backup_caller_publication_state_unavailable";return false;
         }
-        if(*pending.value&&impl_->publisher->publish_one_caller()!=app::JournalPublishResult::published) {
+        if(*pending.value&&impl_->publish_locked()!=app::JournalPublishResult::published) {
             diagnostic="backup_caller_publication_incomplete_work_preserved";return false;
         }
         const auto boundary=impl_->storage.caller_publication();
@@ -259,6 +428,13 @@ void AlphaDurableJournal::activity(app::Identifier128 session, const app::Caller
     std::string_view hostname_hint) noexcept {
     try { if (!impl_->storage.append_caller_activity(session, event, hostname_hint)) impl_->degraded(); }
     catch (...) { impl_->degraded(); }
+}
+void AlphaDurableJournal::logon() noexcept { impl_->enqueue(Impl::Hook::logon); }
+void AlphaDurableJournal::ending_call(app::Identifier128 session) noexcept {
+    try {
+        std::lock_guard<std::mutex> lock(impl_->mutex);
+        if (!impl_->stopping && session.valid()) impl_->live_sessions.insert(session.bytes);
+    } catch (...) { impl_->degraded(); }
 }
 void AlphaDurableJournal::wake() noexcept {
     { std::lock_guard<std::mutex> lock(impl_->mutex); impl_->notified = true; }

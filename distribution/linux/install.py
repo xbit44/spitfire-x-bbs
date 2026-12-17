@@ -21,7 +21,7 @@ import uuid
 
 LAYOUT_SCHEMA = 'linux-lowercase-v1'
 LAYOUT_MARKER = 'config/linux-layout.v1'
-STOCK_DISPLAY_CONFIGS = {'config/ansi-speed.ini', 'config/jxl.ini', 'config/door-catalog.json'}
+STOCK_DISPLAY_CONFIGS = {'config/sflogoff.sh', 'config/sflogon.sh', 'config/ansi-speed.ini', 'config/jxl.ini', 'config/door-catalog.json'}
 OPTIONAL_DISPLAY_FILES = {'display/graphics-help.txt', 'display/sfx-stock-graphics-artwork.zip'}
 EDITOR_DISPLAY_FILES = {'display/spelling-us.txt', 'display/taglines.txt'}
 LAYOUT_BYTES = b'SFX-LINUX-LAYOUT-1\nlinux-lowercase-v1\n'

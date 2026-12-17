@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "version": "1.0.0b31",
+  "version": "1.0.0b32",
   "platform": "linux-amd64",
   "layout_schema": "linux-lowercase-v1",
   "files": [
@@ -80,6 +80,20 @@
       "policy": "always",
       "kind": "build",
       "input": "sfxqwktransfer"
+    },
+    {
+      "path": "config/sflogon.sh",
+      "mode": "0600",
+      "policy": "fresh",
+      "kind": "source",
+      "input": "distribution/Config/sflogon.sh"
+    },
+    {
+      "path": "config/sflogoff.sh",
+      "mode": "0600",
+      "policy": "fresh",
+      "kind": "source",
+      "input": "distribution/Config/sflogoff.sh"
     },
     {
       "path": "config/ansi-speed.ini",

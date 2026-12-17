@@ -261,6 +261,7 @@ void ensure_door_node_directories(const Path& root,const std::wstring& owner,uns
 }
 app::DoorProgramResult run_alpha_local_door(const Path& root,const std::wstring& owner,const app::DoorDefinition& door,const LocalDoorCaller& caller,const app::DoorChannel& channel,std::vector<std::uint8_t> prefix,bool discard_lf){
     app::DoorProgramResult result;Child child;DropFiles files;Path node,startup,drop;bool launched{};app::DoorDriverSettings settings;
+    const char* dos_stage="door_dos_setup";
     try{
         require(app::valid_door_definition(door)&&door.kind==app::DoorExecutionKind::local&&app::door_has_command(door)&&caller.node>=1&&caller.node<=128&&prefix.size()<=4096&&channel.read&&channel.write&&channel.stop,"door_launch_context");
         if(auto stop=channel.stop()){result.end=*stop;return result;}
@@ -271,9 +272,13 @@ app::DoorProgramResult run_alpha_local_door(const Path& root,const std::wstring&
             if(ready.outcome!=app::InteractiveStreamOutcome::completed&&ready.outcome!=app::InteractiveStreamOutcome::timed_out){result.end=app::DoorEnd::caller_disconnected;return result;}
             prefix.insert(prefix.end(),ready.bytes.begin(),ready.bytes.end());
         }
+        dos_stage="door_dos_node_directory";
         node=safe_directory(root/L"Node"/std::to_wstring(caller.node));
+        dos_stage="door_dos_startup_directory";
         startup=door.program.startup_directory.empty()?root:Path(wide(door.program.startup_directory));if(startup.is_relative())startup=root/startup;startup=safe_directory(startup);
+        dos_stage="door_dos_driver_settings";
         std::string ini_error;const auto parsed=app::parse_door_driver_settings(optional_ini(root/L"Bin"/L"sfxexec.ini"),optional_ini(startup/L"sfxexec.ini"),&ini_error);require(parsed.has_value(),ini_error.c_str());settings=*parsed;
+        dos_stage="door_dos_drop_directory";
         drop=node;if(door.program.drop_location==app::DoorDropLocation::startup)drop=startup;
         if(door.program.drop_location==app::DoorDropLocation::temporary){
             auto sd=inst::mutable_descriptor(owner);
@@ -283,7 +288,9 @@ app::DoorProgramResult run_alpha_local_door(const Path& root,const std::wstring&
             inst::create_directory(drop,sd.get());drop=safe_directory(drop);
         }
         files.capture_directory(drop,door.program.drop_location==app::DoorDropLocation::temporary);
-        if(door.program.type==app::DoorProgramType::dos){result=run_dos_sequence(root,owner,door,caller,startup,node,drop,files,settings,channel,std::move(prefix),discard_lf);}
+        if(door.program.type==app::DoorProgramType::dos){
+            dos_stage="door_dos_drop_create";
+            result=run_dos_sequence(root,owner,door,caller,startup,node,drop,files,settings,channel,std::move(prefix),discard_lf);}
         else {
         const auto expanded=app::expand_door_command(door.program.command_line,{utf8(node),utf8(drop),utf8(startup),app::effective_door_code(door),caller.node});require(expanded.has_value(),"door_command_substitution");
         auto executable=command(*expanded,startup,door.program.command_shell);Pipe input,output,error;Socket parent,socket_child;const bool socket_io=door.program.io==app::DoorIo::socket;
@@ -338,7 +345,10 @@ app::DoorProgramResult run_alpha_local_door(const Path& root,const std::wstring&
         if(result.end==app::DoorEnd::returned&&result.exit_code!=0)result.end=app::DoorEnd::nonzero_exit;
         result.diagnostic=app::door_result_code(result.end);
         }
-    }catch(const std::exception& e){result.diagnostic=e.what();const auto failure=launched?app::DoorEnd::transport_failed:app::DoorEnd::launch_failed;result.end=channel.stop?channel.stop().value_or(failure):failure;if(result.diagnostic=="door_drop_file_in_use_or_existing")result.end=app::DoorEnd::busy;result.cleanup_complete=child.stop();}
+    }catch(const std::exception& e){result.diagnostic=e.what();const auto failure=launched?app::DoorEnd::transport_failed:app::DoorEnd::launch_failed;result.end=channel.stop?channel.stop().value_or(failure):failure;if(result.diagnostic=="door_drop_file_in_use_or_existing")result.end=app::DoorEnd::busy;
+        if(door.program.type==app::DoorProgramType::dos&&result.diagnostic.rfind("door_dos_",0)!=0)
+            result.diagnostic=result.end==app::DoorEnd::busy?"door_dos_drop_in_use":dos_stage;
+        result.cleanup_complete=child.stop();}
     if(launched&&disposable_door_result(result)&&!door.program.cleanup_command.empty()){
         Child cleanup;
         try{

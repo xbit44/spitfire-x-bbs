@@ -30,6 +30,9 @@ public:
     DurableJournalPublisher(ICallerJournalStorage& storage, IDurableJournalFiles& files, JournalLocalTime time)
         : storage_(storage), files_(files), time_(std::move(time)) {}
     JournalPublishResult publish_one_caller() noexcept;
+    // Valid after a published result, including a retry of this process's intent.
+    // A publication inherited at startup has no live session.
+    Identifier128 published_session() const noexcept { return prepared_session_; }
     bool queue_alert(AttentionRecord) noexcept;
     JournalPublishResult drain_alert(std::int64_t now,bool flush) noexcept;
     bool publish_attention(const AttentionRecord&) noexcept;
@@ -46,5 +49,6 @@ private:
     IDurableJournalFiles& files_;
     JournalLocalTime time_;
     LoggingConfiguration limits_;
+    Identifier128 prepared_session_{};
 };
 } // namespace sfx::application

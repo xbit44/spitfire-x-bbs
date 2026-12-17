@@ -8,6 +8,10 @@ inline constexpr std::array<std::uint8_t, @SFX_STOCK_ANSI_SPEED_SIZE@> ansi_spee
 inline constexpr char ansi_speed_sha256[] = "@SFX_STOCK_ANSI_SPEED_HASH@";
 inline constexpr std::array<std::uint8_t, @SFX_STOCK_JXL_SIZE@> jxl_bytes{{@SFX_STOCK_JXL_BYTES@}};
 inline constexpr char jxl_sha256[] = "@SFX_STOCK_JXL_HASH@";
+inline constexpr std::array<std::uint8_t, @SFX_STOCK_SFLOGON_SIZE@> sflogon_bytes{{@SFX_STOCK_SFLOGON_BYTES@}};
+inline constexpr char sflogon_bat_sha256[] = "@SFX_STOCK_SFLOGON_BAT_HASH@";
+inline constexpr std::array<std::uint8_t, @SFX_STOCK_SFLOGOFF_SIZE@> sflogoff_bytes{{@SFX_STOCK_SFLOGOFF_BYTES@}};
+inline constexpr char sflogoff_bat_sha256[] = "@SFX_STOCK_SFLOGOFF_BAT_HASH@";
 inline constexpr char sexyz_sha256[] = "@SFX_STOCK_SEXYZ_HASH@";
 inline constexpr std::uint32_t door_catalog_size = @SFX_STOCK_DOOR_CATALOG_SIZE@;
 inline constexpr char door_catalog_sha256[] = "@SFX_STOCK_DOOR_CATALOG_HASH@";

@@ -1178,6 +1178,7 @@ public:
                 // pauses. A raw elapsed fallback would reintroduce paused time
                 // and disagree with its per-day totals during finalization.
                 const auto elapsed = calling_time ? 0 : menu_started ? (owner.clock.monotonic_millis() - menu_started) / 1000 : 0;
+                durable->ending_call(ready->durable_session_id);
                 if (!ready->durable_cleanup || !ready->durable_cleanup->finalize(
                     static_cast<std::int64_t>(std::min<std::uint64_t>(elapsed,
                         static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))),
@@ -2334,6 +2335,7 @@ public:
                 log_context.durable_session_id = ready->durable_session_id;
                 log_context.correlation_id = ready->correlation_id;
                 log(application::OperationalKind::authenticated);
+                durable->logon();
                 stage(application::CallerStage::main_menu);
 
                 menus_active=true;

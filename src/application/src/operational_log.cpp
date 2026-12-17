@@ -392,7 +392,9 @@ bool valid_operational_entry(const AlphaOperationalLogEntry& e) noexcept {
                 c.account_id != 0 || event.outcome != OperationalOutcome::registration_closed)) ||
             (c.durable_session_id.valid() && !c.account_id && !c.verified_account_id) ||
             ((c.committed_account_id || c.verified_account_id) && !c.generation) ||
-            ((c.resource_id == 0) != c.resource_name.empty() && !(event.kind==OperationalKind::external_event_problem && !c.resource_name.empty() && !c.resource_id))) return false;
+            ((c.resource_id == 0) != c.resource_name.empty() && !((event.kind==OperationalKind::external_event_problem ||
+                (event.kind==OperationalKind::external_event_finished && (c.diagnostic_code=="logoff_complete" || c.diagnostic_code=="logon_complete"))) &&
+                !c.resource_name.empty() && !c.resource_id))) return false;
         if (!c.caller.empty()) { const auto name = normalize_account_name(c.caller); if (!name || *name != c.caller) return false; }
         if (!c.attempted_name.empty()) { const auto name = normalize_account_name(c.attempted_name); if (!name || *name != c.attempted_name) return false; }
         const bool control = event.kind == OperationalKind::node_enabled || event.kind == OperationalKind::node_disabled;

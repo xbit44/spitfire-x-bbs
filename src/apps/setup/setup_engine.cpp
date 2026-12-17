@@ -175,6 +175,10 @@ constexpr StockDisplayConfig stock_display_configs[] = {
         "setup_jxl_payload_hash_mismatch", "setup_jxl_protection_failed"},
     {254, L"sexyz.ini", sfx::stock_config::sexyz_sha256,
         "setup_sexyz_payload_hash_mismatch", "setup_sexyz_protection_failed"},
+    {255, L"SFLOGON.BAT", sfx::stock_config::sflogon_bat_sha256,
+        "setup_sflogon_payload_hash_mismatch", "setup_sflogon_protection_failed"},
+    {256, L"SFLOGOFF.BAT", sfx::stock_config::sflogoff_bat_sha256,
+        "setup_sflogoff_payload_hash_mismatch", "setup_sflogoff_protection_failed"},
     {249, L"door-catalog.json", sfx::stock_config::door_catalog_sha256,
         "setup_door_catalog_payload_hash_mismatch", "setup_door_catalog_protection_failed"},
 };
