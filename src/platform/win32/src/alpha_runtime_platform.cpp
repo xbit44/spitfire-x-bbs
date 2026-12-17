@@ -632,6 +632,10 @@ application::StorageResult<bool> alpha_installation_has_persistent_state(
                         return false;
                     }
                 };
+                if (_wcsicmp(data.cFileName, L"SFLOGON.BAT") == 0 && data.nFileSizeLow <= 8192 &&
+                    stock_hash_matches(8192, stock_config::sflogon_bat_sha256)) continue;
+                if (_wcsicmp(data.cFileName, L"SFLOGOFF.BAT") == 0 && data.nFileSizeLow <= 8192 &&
+                    stock_hash_matches(8192, stock_config::sflogoff_bat_sha256)) continue;
                 if ((_wcsicmp(data.cFileName, L"door-catalog.json") == 0 &&
                         data.nFileSizeLow == stock_config::door_catalog_size &&
                         stock_hash_matches(stock_config::door_catalog_size, stock_config::door_catalog_sha256)) ||

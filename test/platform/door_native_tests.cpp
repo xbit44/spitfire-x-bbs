@@ -22,6 +22,38 @@ int main(int argc,char** argv){try{
     WSADATA data{};check(WSAStartup(MAKEWORD(2,2),&data)==0,"fixture Winsock");
     app::DoorDefinition door;door.id=1;door.name="Native Fixture";door.code="NATIVE";door.enabled=true;door.kind=app::DoorExecutionKind::local;door.security_level=door.execution.level=10;door.program.type=app::DoorProgramType::native;door.program.io=app::DoorIo::standard;door.program.startup_directory=(root/"Door With Spaces").u8string();
     runtime::LocalDoorCaller caller{42,2,10,"Fixture Caller","Fixture BBS",600,true};
+    {
+        auto dos=door;
+        dos.program.type=app::DoorProgramType::dos;
+        dos.program.io=app::DoorIo::fossil_or_uart;
+        dos.program.drop_file=app::DoorDropFile::door_sys52;
+        dos.program.command_line="START.BAT %#";
+        const auto game=root/"LORD";
+        dos.program.startup_directory=game.u8string();
+        app::DoorChannel quiet;
+        quiet.read=[](std::size_t){return app::InteractiveStreamReadResult{app::InteractiveStreamOutcome::timed_out,{}};};
+        quiet.write=[](std::string_view bytes){return app::InteractiveStreamWriteResult{app::InteractiveStreamOutcome::completed,bytes.size()};};
+        quiet.stop=[](){return std::optional<app::DoorEnd>{};};
+        const auto refusal=[&](std::string_view expected){
+            const auto r=runtime::run_alpha_local_door(root,owner,dos,caller,quiet);
+            if(r.diagnostic!=expected)std::cerr<<"Expected "<<expected<<", got "<<r.diagnostic<<"\n";
+            check(r.end==app::DoorEnd::launch_failed&&r.diagnostic==expected,"DOS preflight diagnostic");
+            check(!std::filesystem::exists(root/"Node"/"2"/"DOOR.SYS"),"no premature DOS drop");
+        };
+        refusal("door_dos_startup_directory");
+        std::filesystem::create_directory(game);
+        {std::ofstream batch(game/"START.BAT");batch<<"REM fixture\r\n";}
+        dos.program.command_shell=false;
+        refusal("door_dos_batch_requires_shell");
+        dos.program.command_line="\"Start.Bat\" %#";
+        refusal("door_dos_batch_requires_shell");
+        dos.program.command_line="MISSING.EXE %#";
+        refusal("door_dos_program_open_failed");
+        std::filesystem::create_hard_link(program,game/"GAME.EXE");
+        dos.program.command_line="GAME.EXE %#";
+        refusal("door_dos_program_open_failed");
+        std::filesystem::remove(game/"GAME.EXE");
+    }
     for(const bool socket:{false,true}){
         door.program.command_line=socket?"native-fixture.exe --socket-contract \"%D/DOOR32.SYS\"":"native-fixture.exe --stdio";door.program.io=socket?app::DoorIo::socket:app::DoorIo::standard;door.program.drop_file=socket?app::DoorDropFile::door32_sys:app::DoorDropFile::none;
         door.program.cleanup_command="native-fixture.exe --cleanup \"%N/CLEANED.TXT\"";

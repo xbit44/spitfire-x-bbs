@@ -435,6 +435,7 @@ public:
             if(!caller->diagnostic.empty())journal->problem(app::AttentionKind::work_preserved,"caller",caller->diagnostic);
             if(caller->ready){const auto outcome=caller->timed_out?app::SessionOutcomeCode::timed_out:result.normal_logoff?app::SessionOutcomeCode::normal:
                     assignment->stopping.load()?app::SessionOutcomeCode::shutdown:app::SessionOutcomeCode::disconnected;
+                durable->ending_call(caller->ready->durable_session_id);
                 const bool finalized=caller->ready->durable_cleanup->finalize(0,outcome);
                 const bool released=caller->ready->admission_lease->release();if(!finalized||!released)assignment->cleanup_health->failed=true;
                 if(!assignment->cleanup_health->failed)caller->ready.reset();
@@ -463,6 +464,7 @@ public:
         auto assignment=caller.assignment;assignment->authenticated(ready.display_name,ready.account_id);
         caller.log_context.account_id=ready.account_id;caller.log_context.caller=ready.display_name;caller.log_context.durable_session_id=ready.durable_session_id;
         caller.log(app::OperationalKind::authenticated); // The journal emits the typed login sound once.
+        durable->logon();
         MenuModalStream guarded(igs.stream(),[&]{return caller.tick();},[&]{caller.keyboard();});
         app::StreamCallerTerminalOptions terminal_options{
             app::SecretInputEchoMode::masked,config.menus.text_color,config.menus.input_color,&caller.caller_color};

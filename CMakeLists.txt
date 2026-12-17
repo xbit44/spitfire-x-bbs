@@ -30,6 +30,28 @@ file(SIZE "${SFX_STOCK_JXL_FILE}" SFX_STOCK_JXL_SIZE)
 file(SHA256 "${SFX_STOCK_JXL_FILE}" SFX_STOCK_JXL_HASH_LOWERCASE)
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," SFX_STOCK_JXL_BYTES "${SFX_STOCK_JXL_HEX}")
 string(TOUPPER "${SFX_STOCK_JXL_HASH_LOWERCASE}" SFX_STOCK_JXL_HASH)
+set(SFX_STOCK_SFLOGON_FILE "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Config/sflogon.sh")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SFX_STOCK_SFLOGON_FILE}")
+file(READ "${SFX_STOCK_SFLOGON_FILE}" SFX_STOCK_SFLOGON_HEX HEX)
+file(SIZE "${SFX_STOCK_SFLOGON_FILE}" SFX_STOCK_SFLOGON_SIZE)
+file(SHA256 "${SFX_STOCK_SFLOGON_FILE}" SFX_STOCK_SFLOGON_HASH_LOWERCASE)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," SFX_STOCK_SFLOGON_BYTES "${SFX_STOCK_SFLOGON_HEX}")
+string(TOUPPER "${SFX_STOCK_SFLOGON_HASH_LOWERCASE}" SFX_STOCK_SFLOGON_HASH)
+set(SFX_STOCK_SFLOGON_BAT_INI "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Config/SFLOGON.BAT")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SFX_STOCK_SFLOGON_BAT_INI}")
+file(SHA256 "${SFX_STOCK_SFLOGON_BAT_INI}" SFX_STOCK_SFLOGON_BAT_HASH)
+string(TOUPPER "${SFX_STOCK_SFLOGON_BAT_HASH}" SFX_STOCK_SFLOGON_BAT_HASH)
+set(SFX_STOCK_SFLOGOFF_FILE "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Config/sflogoff.sh")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SFX_STOCK_SFLOGOFF_FILE}")
+file(READ "${SFX_STOCK_SFLOGOFF_FILE}" SFX_STOCK_SFLOGOFF_HEX HEX)
+file(SIZE "${SFX_STOCK_SFLOGOFF_FILE}" SFX_STOCK_SFLOGOFF_SIZE)
+file(SHA256 "${SFX_STOCK_SFLOGOFF_FILE}" SFX_STOCK_SFLOGOFF_HASH_LOWERCASE)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," SFX_STOCK_SFLOGOFF_BYTES "${SFX_STOCK_SFLOGOFF_HEX}")
+string(TOUPPER "${SFX_STOCK_SFLOGOFF_HASH_LOWERCASE}" SFX_STOCK_SFLOGOFF_HASH)
+set(SFX_STOCK_SFLOGOFF_BAT_INI "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Config/SFLOGOFF.BAT")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SFX_STOCK_SFLOGOFF_BAT_INI}")
+file(SHA256 "${SFX_STOCK_SFLOGOFF_BAT_INI}" SFX_STOCK_SFLOGOFF_BAT_HASH)
+string(TOUPPER "${SFX_STOCK_SFLOGOFF_BAT_HASH}" SFX_STOCK_SFLOGOFF_BAT_HASH)
 set(SFX_STOCK_SEXYZ_INI "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Config/sexyz.ini")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SFX_STOCK_SEXYZ_INI}")
 file(SHA256 "${SFX_STOCK_SEXYZ_INI}" SFX_STOCK_SEXYZ_HASH)
@@ -1387,7 +1409,7 @@ if(WIN32)
             "-DOUTPUT_DIRECTORY=${SFX_SETUP_PAYLOAD}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateSetupPayload.cmake"
         DEPENDS SFXControlPanel SFXRuntime SFXZip SFXUnzip SFXConfig SFXFileManager SFXMaintenance SFXDOSHost "${SFX_DOS_LAUNCHER}" "${SFX_DOS_DRIVER}" distribution/sfxexec.ini SFXMessageHelper SFXPacketHelper SFXFileHelper cmake/GenerateSetupPayload.cmake distribution/Display/bg-prelog.ans
-            distribution/Config/ansi-speed.ini distribution/Config/jxl.ini distribution/Config/sexyz.ini distribution/Config/door-catalog.json distribution/stock-menu-manifest.json ${SFX_STOCK_MENU_ASSETS}
+            distribution/Config/ansi-speed.ini distribution/Config/jxl.ini distribution/Config/sexyz.ini distribution/Config/SFLOGON.BAT distribution/Config/SFLOGOFF.BAT distribution/Config/door-catalog.json distribution/stock-menu-manifest.json ${SFX_STOCK_MENU_ASSETS}
             cmake/GenerateStarterDoors.cmake cmake/GenerateSysopDocs.cmake ${SFX_SYSOP_DOCS}
             distribution/ThirdParty/manifest.json distribution/windows/THIRD_PARTY.txt ${SFX_CORE_NOTICE_INPUTS}
             distribution/windows/sysop-docs-manifest.json

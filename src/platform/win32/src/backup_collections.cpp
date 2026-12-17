@@ -163,7 +163,7 @@ bool pre_setup_backup_contents(const archive::BackupInspection& inspection,
     const auto parsed = std::from_chars(generation.data(), generation.data()+generation.size(), source);
     if (parsed.ec != std::errc{} || parsed.ptr != generation.data()+generation.size() ||
         !source || source >= current_generation || generation != std::to_string(source)) return false;
-    bool joker = false, other = false, ansi_speed = false, jxl = false, sexyz = false;
+    bool joker = false, other = false, ansi_speed = false, jxl = false, sflogon = false, sflogoff = false, sexyz = false;
     for (const auto& file : inspection.files) {
         if (file.path == "Config/JOKER.DAT" && !file.size && !joker) { joker = true; continue; }
         if (file.path == "Config/otherbbs.txt" && !file.size && !other) { other = true; continue; }
@@ -175,6 +175,16 @@ bool pre_setup_backup_contents(const archive::BackupInspection& inspection,
         if (file.path == "Config/jxl.ini" && !jxl &&
             file.size == stock_config::jxl_bytes.size() && file.sha256 == stock_config::jxl_sha256) {
             jxl = true;
+            continue;
+        }
+        if (file.path == "Config/SFLOGON.BAT" && !sflogon && file.size <= 8192 &&
+            file.sha256 == stock_config::sflogon_bat_sha256) {
+            sflogon = true;
+            continue;
+        }
+        if (file.path == "Config/SFLOGOFF.BAT" && !sflogoff && file.size <= 8192 &&
+            file.sha256 == stock_config::sflogoff_bat_sha256) {
+            sflogoff = true;
             continue;
         }
         if (file.path == "Config/sexyz.ini" && !sexyz && file.size <= 8192 &&

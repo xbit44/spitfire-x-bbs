@@ -59,6 +59,9 @@ public:
     bool other_board(const application::OtherBoardLogRecord&) const noexcept;
     void activity(application::Identifier128 session, const application::CallerActivity&,
         std::string_view hostname_hint) noexcept;
+    // Register before finalization can make a live call visible to the publisher.
+    void logon() noexcept;
+    void ending_call(application::Identifier128) noexcept;
     void wake() noexcept;
 private:
     class Impl;

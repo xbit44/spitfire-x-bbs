@@ -31,14 +31,47 @@ struct DosHostDevices {
         require(input&&output&&error,"door_dos_local_devices_unavailable");
     }
 };
+// Windows can hard-link its NTVDM interpreter into WinSxS. This exception
+// applies only to the fixed system interpreter, never a configured image.
+// Hold the read-only handle for the full invocation, including batch cleanup.
+std::string pin_dos_shell(Handle& pin){
+    std::wstring system_dir(32768,L'\0');
+    const auto count=GetSystemDirectoryW(system_dir.data(),static_cast<UINT>(system_dir.size()));
+    require(count&&count<system_dir.size(),"door_dos_shell_directory");
+    system_dir.resize(count);
+    const auto interpreter=Path(system_dir)/L"COMMAND.COM";
+    pin.reset(CreateFileW(interpreter.c_str(),GENERIC_READ|READ_CONTROL,FILE_SHARE_READ,
+                          nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+    if(pin.get()==INVALID_HANDLE_VALUE){
+        const auto code=GetLastError();
+        throw std::runtime_error("door_dos_shell_open_win32_"+std::to_string(code));
+    }
+    BY_HANDLE_FILE_INFORMATION info{};
+    require(GetFileType(pin.get())==FILE_TYPE_DISK&&GetFileInformationByHandle(pin.get(),&info),
+            "door_dos_shell_inspection_failed");
+    require(!(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY))&&
+            info.nNumberOfLinks>0,"door_dos_shell_invalid");
+    std::wstring final_name(32768,L'\0');
+    const auto length=GetFinalPathNameByHandleW(pin.get(),final_name.data(),
+        static_cast<DWORD>(final_name.size()),FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
+    const auto expected=L"\\\\?\\"+interpreter.native();
+    require(length&&length<final_name.size()&&!_wcsicmp(final_name.c_str(),expected.c_str()),
+            "door_dos_shell_path_mismatch");
+    try{return dos_short(interpreter);}
+    catch(const std::runtime_error&){throw std::runtime_error("door_dos_shell_short_path");}
+}
 struct DosCommand {std::string line;Handle pin;};
 DosCommand dos_command(std::string expanded,const Path& startup,bool shell){
     DosCommand result;
     require(expanded.size()<=4096&&expanded.find_first_of("\r\n\0",0,3)==expanded.npos,"door_dos_command_invalid");
-    if(shell){std::array<wchar_t,32768> system{};const auto count=GetSystemDirectoryW(system.data(),static_cast<UINT>(system.size()));require(count&&count<system.size(),"door_system_directory");const auto interpreter=Path(system.data())/L"COMMAND.COM";result.pin=inst::open_object(interpreter,false,GENERIC_READ|READ_CONTROL,FILE_SHARE_READ);expanded=dos_short(interpreter)+" /C "+expanded;}
+    if(shell)expanded=pin_dos_shell(result.pin)+" /C "+expanded;
     else {
-        auto value=wide(expanded);std::size_t at=0;while(at<value.size()&&value[at]==L' ')++at;require(at<value.size(),"door_command_empty");const bool quoted=value[at]==L'"';const auto begin=at+(quoted?1:0);auto end=value.find(quoted?L'"':L' ',begin);if(end==value.npos){require(!quoted,"door_dos_command_quotes");end=value.size();}
-        Path image=value.substr(begin,end-begin);if(image.is_relative())image=startup/image;if(image.extension().empty())image+=L".exe";result.pin=inst::open_object(image,false,GENERIC_READ|READ_CONTROL,FILE_SHARE_READ);DWORD type{};require(GetBinaryTypeW(image.c_str(),&type)&&type==SCS_DOS_BINARY,"door_dos_program_required");
+        auto value=wide(expanded);std::size_t at=0;while(at<value.size()&&value[at]==L' ')++at;require(at<value.size(),"door_dos_command_empty");const bool quoted=value[at]==L'"';const auto begin=at+(quoted?1:0);auto end=value.find(quoted?L'"':L' ',begin);if(end==value.npos){require(!quoted,"door_dos_command_quotes");end=value.size();}
+        Path image=value.substr(begin,end-begin);if(image.is_relative())image=startup/image;if(image.extension().empty())image+=L".exe";
+        require(_wcsicmp(image.extension().c_str(),L".bat")!=0,"door_dos_batch_requires_shell");
+        try{result.pin=inst::open_object(image,false,GENERIC_READ|READ_CONTROL,FILE_SHARE_READ);}
+        catch(const std::runtime_error&){throw std::runtime_error("door_dos_program_open_failed");}
+        DWORD type{};require(GetBinaryTypeW(image.c_str(),&type)&&type==SCS_DOS_BINARY,"door_dos_program_required");
         expanded=dos_short(image)+utf8(Path(value.substr(end+(quoted?1:0))));
     }
     require(expanded.size()<=120&&std::all_of(expanded.begin(),expanded.end(),[](unsigned char c){return c>=32&&c<127;}),"door_dos_command_exceeds_120_ascii_bytes");result.line=std::move(expanded);return result;
@@ -128,15 +161,18 @@ app::DoorProgramResult run_dos_command(const Path& root,const std::wstring& owne
             if(result.end==app::DoorEnd::caller_disconnected){input.close();const auto until=GetTickCount64()+5300;while(WaitForSingleObject(child.process.get(),10)==WAIT_TIMEOUT&&GetTickCount64()<until){(void)output.read();(void)error.read();state.poll(status);if(const auto stop=channel.stop())if(*stop==app::DoorEnd::shutdown||*stop==app::DoorEnd::operator_terminated)break;}}
         }
         result.cleanup_complete=child.stop();if(result.diagnostic.empty())result.diagnostic=app::door_result_code(result.end);
-    }catch(const std::exception& error){result.end=channel.stop().value_or(state.started?app::DoorEnd::transport_failed:app::DoorEnd::launch_failed);result.diagnostic=host_launch_error?"door_dos_create_host_win32_"+std::to_string(host_launch_error):error.what();result.cleanup_complete=child.stop();}
+    }catch(const std::exception& error){result.end=channel.stop().value_or(state.started?app::DoorEnd::transport_failed:app::DoorEnd::launch_failed);result.diagnostic=host_launch_error?"door_dos_create_host_win32_"+std::to_string(host_launch_error):error.what();
+        if(result.diagnostic.rfind("door_dos_",0)!=0)
+            result.diagnostic=state.started?"door_dos_host_transport":"door_dos_host_prepare";
+        result.cleanup_complete=child.stop();}
     try{if(disposable_door_result(result)){if(!private_files.finish()){result.cleanup_complete=false;result.work_preserved=true;}}else if(private_files.has_owned()){result.work_preserved=true;result.retained_location="Node private folder/"+private_files.directory.filename().u8string();}}catch(...){result.cleanup_complete=false;result.work_preserved=true;}return result;
 }
 app::DoorProgramResult run_dos_sequence(const Path& root,const std::wstring& owner,const app::DoorDefinition& door,const LocalDoorCaller& caller,const Path& startup,const Path& node,const Path& drop,DropFiles& files,const app::DoorDriverSettings& settings,const app::DoorChannel& channel,std::vector<std::uint8_t> prefix,bool discard_lf){
     const app::DoorCommandPaths paths{dos_short(node),dos_short(drop),dos_short(startup),app::effective_door_code(door),caller.node};
     const bool use_ini=door.program.drop_file==app::DoorDropFile::doordrop_ini;
     if (use_ini) require(dos_short_directory(paths.node)&&dos_short_directory(paths.drop)&&dos_short_directory(paths.startup),"door_dos_ini_path_not_short");
-    const auto expanded=app::expand_door_command(door.program.command_line,paths);require(expanded.has_value(),"door_command_substitution");const auto line=dos_command(*expanded,startup,door.program.command_shell);
-    auto context=drop_context(caller,door,node,drop,startup,0);context.node_path=paths.node;context.drop_path=paths.drop;context.startup_path=paths.startup;const auto drops=app::make_door_drop_files(door.program.drop_file,context);require(drops.valid(),drops.diagnostic.c_str());
+    const auto expanded=app::expand_door_command(door.program.command_line,paths);require(expanded.has_value(),"door_dos_command_substitution");const auto line=dos_command(*expanded,startup,door.program.command_shell);
+    auto context=drop_context(caller,door,node,drop,startup,0);context.node_path=paths.node;context.drop_path=paths.drop;context.startup_path=paths.startup;const auto drops=app::make_door_drop_files(door.program.drop_file,context);require(drops.valid(),"door_dos_drop_format");
     if(!drops.files.empty())files.create(drop/L"SFXDOOR.LCK","SFX owned drop files\r\n",owner);for(const auto& image:drops.files)files.create(drop/wide(image.name),{reinterpret_cast<const char*>(image.bytes.data()),image.bytes.size()},owner);
     const auto drop_path=drops.environment.empty()?std::string{}:dos_short(drop/(use_ini?L"DOORDROP.INI":L"BBSDEV.DRP"));
     bool started=false;auto result=run_dos_command(root,owner,door,caller,startup,node,drop,settings,channel,line.line,drop_path,std::move(prefix),discard_lf,false,&started);
