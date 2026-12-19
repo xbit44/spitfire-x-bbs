@@ -8,7 +8,46 @@ Requirements
 Use FreeBSD 15.1 amd64, Python 3, and a private directory owned by your
 normal account on local UFS or a local ZFS dataset. SFX uses base OpenSSL.
 
-Fresh install
+Run directly from the archive
+-----------------------------
+For a new board, extract into an empty directory on local storage as
+the normal board account. Keep the whole payload folder, including its
+hidden files. From the extracted version folder:
+
+    cd payload
+    ./spitfire-x --print-url
+
+Open the private link, finish setup and choose Start BBS. This directory
+is now your live board. Keep it when cleaning up downloads. The launcher
+opens local management and writes logs and state under this board.
+It does not install system services. No chmod or installer is needed
+with a normal tar extraction. Keep the board and private folders at
+0700. Help under docs may use 0755 for folders and 0644 for files.
+Keep docs owned by the board account and deny writes by others.
+
+To upgrade, stop the BBS and management. Extract the newer package
+elsewhere. Run its install.py with --prefix pointing to your original
+board directory (including payload if used), first with --check and
+then with --upgrade. Never extract an update over a working board.
+
+The spitfire-x and sfx-top launchers use /bin/sh. The terminal console,
+settings and preparation tools still need Python 3.9+ with curses.
+Use Ctrl+G in place of Esc to go back over a remote terminal.
+
+Optional LAN controls
+---------------------
+Finish setup locally. Under Security > Web Access, choose the numeric
+IP of one interface and a free HTTPS port. Enter Approved IPs and
+networks one per line, up to 32. Start with one trusted computer.
+192.168.10.0/24 permits the entire subnet. Use a network address with
+zero host bits. Host names, wildcards and /0 are refused. Check the
+certificate fingerprint locally. LAN sign-in requires the SU Password.
+Local controls stay available. Telnet and SSH callers still use numeric
+IPv4 only. A host name such as localhost will fail in those fields.
+
+For optional rc.d startup, see MANUAL-INSTALL.txt.
+
+Fresh install using the installer
 Extract this TAR outside the board directory. From the extracted folder run:
 
     python3 install.py --prefix "$HOME/sfx-freebsd"
@@ -61,3 +100,51 @@ speed. For held caller uploads, open File Manager and choose Held Uploads.
 See docs/sysop/freebsd-controls.html for the FreeBSD guide. The matching
 source archive includes the native transfer helpers and starter door
 sources. Third-party notices are under docs/thirdparty.
+
+Management command reference
+----------------------------
+Use the board account. From the installed directory run:
+
+    ./spitfire-x                    Open setup or reconnect to management
+    ./spitfire-x --print-url        Request a private sign-in link
+    ./spitfire-x --status           Read PID, port and BBS state
+    ./sfx-config                    Open terminal settings after setup
+    ./sfx-top                       Open the dashboard
+    ./spitfire-x --stop-management  Close idle management after Stop BBS
+
+Setup leaves the BBS stopped. Use Start BBS to accept callers. To exit,
+choose Stop BBS, then Shutdown SFX in the local browser. Closing a tab
+leaves the process running. Busy boards and services can refuse shutdown.
+Use ./prepare-sfx explicitly after moving a stopped board.
+
+The management process appears as sfxweb in ps. Status returns 0 if
+reachable and 1 if unavailable. An unreachable interface does not prove
+that every process stopped. Keep one-time links private.
+
+A POSIX shell wrapper for a prepared board can use:
+
+    #!/bin/sh
+    set -eu
+    cd /absolute/path/to/board
+    board=$(pwd -P)
+    exec "$board/bin/sfxweb" --launch --root "$board" --tzdata "$board/bin/tzdata" --print-url
+
+Use bin/sfxweb --status --root "$board" for native status.
+Use bin/sfxweb --stop-management --root "$board" for shutdown.
+Successful commands return zero. Check stderr on failure.
+To run management in the foreground on a stopped board, use:
+
+    bin/sfxweb --root "$board" --tzdata "$board/bin/tzdata" --port 0
+
+WEB_READY shows the port. Request a link from a second terminal.
+bin/sfxruntime --root "$board" --tzdata "$board/bin/tzdata" --development-console
+is for development. Never run it beside management. bin/sfx-top is the
+dashboard backend. bin/tools/sfxfiletransfer and sfxqwktransfer use
+internal protocols. Let SFX start them.
+
+Check logs/system.log for startup and listener activity. Check private
+logs/web-start.log and Linux logs/browser-launch.log for diagnostics.
+Redact URLs before sharing. Use a private local path without symlinks.
+SFX checks writes, flushing, atomic replacement and locking. A local lock
+test cannot prove that network storage supports SQLite WAL shared memory.
+Keep data/sfx.db local. Never open one live database from multiple hosts.

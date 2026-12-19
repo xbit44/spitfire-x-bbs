@@ -19,22 +19,34 @@ int main() {
             auto& caller = status.nodes[0];
             caller.caller_connected = true; caller.assignment_sequence = 1;
             labels.observe(status, 1000); // Before a screen or authenticated account exists.
-            for (std::uint64_t time = 1000; time <= 2300; time += 25) {
+            // White, light gray, dark gray, twice, then white and back to the theme.
+            constexpr unsigned shades[] = {1, 2, 3, 1, 2, 3, 1, 0, 0};
+            for (std::uint64_t time = 1000; time <= 3000; time += 25) {
                 ++caller.screen.sequence; ++caller.receive_activity; ++caller.send_activity;
                 caller.screen_active = time >= 1400;
                 caller.activity = std::to_string(time);
                 labels.observe(status, time);
-                const bool expected = time < 2000 && ((time - 1000) / 250) % 2 == 0;
-                require(labels.bold(1, time) == expected,
-                    "exactly two 250ms blinks despite continuous traffic/auth/status updates");
+                const unsigned expected = shades[(time - 1000) / 250];
+                require(labels.shade(1, time) == expected && labels.bold(1, time) == (expected == 1),
+                    "traffic and status updates do not extend the two node color cycles");
             }
-            caller.caller_connected = false; labels.observe(status, 2400);
-            require(!labels.bold(1, 2400), "disconnect clears label pulse");
+            caller.caller_connected = false; labels.observe(status, 3100);
             caller.caller_connected = true; ++caller.assignment_sequence;
-            labels.observe(status, 2500);
-            require(labels.bold(1, 2500) && !labels.bold(1, 2750) &&
-                labels.bold(1, 3000) && !labels.bold(1, 3250) && !labels.bold(1, 3500),
-                "reconnect starts exactly two new blinks");
+            labels.observe(status, 3200);
+            require(labels.shade(1, 3200) == 1, "new call starts bright");
+            caller.caller_connected = false; labels.observe(status, 3300);
+            require(labels.shade(1, 3300) == 0 && !labels.bold(1, 3300),
+                "disconnect immediately clears an active pulse");
+            caller.caller_connected = true; ++caller.assignment_sequence;
+            labels.observe(status, 3400);
+            for (unsigned phase = 0; phase < 8; ++phase) {
+                const auto start = 3400U + phase * 250U;
+                for (const auto time : {start, start + 249U}) {
+                    require(labels.shade(1, time) == shades[phase] &&
+                        labels.bold(1, time) == (shades[phase] == 1),
+                        "reconnect restarts each complete color phase and restores the theme");
+                }
+            }
         }
         app::AlphaRuntimeStatus status;
         status.runtime_epoch.bytes[0] = 1;

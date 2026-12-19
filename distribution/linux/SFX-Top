@@ -189,7 +189,7 @@ class Console:
             key = self.screen.get_wch()
         except curses.error:
             return None
-        return key
+        return "\x1b" if key=="\x07" else key
 
     def ask(self, label, prompt, limit=0):
         value = ""
@@ -200,11 +200,11 @@ class Console:
             self.line(2, label)
             if limit:
                 self.line(4, prompt + value[-max(1, width - len(prompt) - 1):])
-                self.line(height - 2, "[Enter] Review    [Esc] Cancel")
+                self.line(height - 2, "[Enter] Review    [^G/Esc] Cancel")
             else:
                 for row, text in enumerate(textwrap.wrap(printable(prompt), max(1, width - 1))[:max(1, height - 6)], 4):
                     self.line(row, text)
-                self.line(height - 2, "[Y] Confirm    [N/Enter/Esc] Cancel")
+                self.line(height - 2, "[Y] Confirm    [N/Enter/^G/Esc] Cancel")
             self.screen.refresh()
             key = self.input_key()
             if key == "\x1b":
@@ -348,7 +348,7 @@ class Console:
                     self.line(9, "Shutdown in " + duration((int(status.get("drain_remaining_ms", 0)) + 999) // 1000))
             elif status:
                 self.line(5, "[S] Start BBS")
-            footer = "[Esc] Back"
+            footer = "[^G/Esc] Back"
         elif self.view == "events":
             self.line(3, "Recent Events", curses.A_BOLD)
             events = self.observations.get("events", [])
@@ -357,7 +357,7 @@ class Console:
             for row, event in enumerate(events[-max(1, height - 8):], 5):
                 clock = datetime.fromtimestamp(int(event["utc"])).strftime("%H:%M:%S")
                 self.line(row, f"{clock} {event['component']}  {event['message']}")
-            footer = "[Esc] Back"
+            footer = "[^G/Esc] Back"
         elif self.view == "chat":
             composing = self.chat.get("active", False)
             phase = "Waiting for caller" if self.chat.get("pending") else "Connected" if composing else "Chat ended"
@@ -369,7 +369,7 @@ class Console:
                 self.line(row, text)
             if composing:
                 self.line(separator_row + 1, "You: " + self.draft[-max(1, width - 6):])
-            footer = "[Enter] Send   [Esc] End chat" if composing else "[Esc] Back"
+            footer = "[Enter] Send   [^G/Esc] End chat" if composing else "[^G/Esc] Back"
         self.line(separator_row, "-" * (width - 1), self.muted)
         self.line(height - 3, self.message)
         if self.view == "nodes" and width >= 77:
@@ -556,6 +556,7 @@ class Console:
                     self.open_settings()
 
     def run(self):
+        curses.set_escdelay(450)
         self.screen.timeout(180)
         self.screen.clearok(True)
         next_status = next_extras = next_chat = 0

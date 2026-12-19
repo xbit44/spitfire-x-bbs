@@ -1,4 +1,5 @@
 #include "linux_runtime_host.hpp"
+#include "system_log.hpp"
 #include "binkp_activity.hpp"
 #include "../product_version.h"
 #include "sfx/application/door_bulletin_preview_context.hpp"
@@ -35,6 +36,9 @@ LinuxRuntimeHost::~LinuxRuntimeHost(){(void)shutdown();}
 app::AlphaControlResponse LinuxRuntimeHost::open(){
     std::lock_guard<std::mutex> maintenance(compaction_lifecycle_);if(compaction_status().active||offline_status().active)return {Code::invalid_request,"maintenance_active"};compaction_shutdown_=false;
     std::lock_guard<std::recursive_mutex> lock(operations_);const auto result=store_.open();
+    if (result.code==Code::ok) system_log::write(root_,{},"Database opened. Configuration loaded.");
+    else if (result.code==Code::setup_required) system_log::write(root_,{},"First-run setup required.");
+    else system_log::write(root_,{},"Runtime open failed: "+result.diagnostic_code,"ERROR");
     if(result.code==Code::ok||result.code==Code::setup_required){epoch_=store_.identifiers().generate();generations_={};}
     else if(result.code==Code::recovery_required){epoch_={};generations_={};}
     if(result.code==Code::ok&&!ensure_journals())return {Code::recovery_required,journal_fault_};
@@ -105,6 +109,8 @@ app::AlphaControlResponse LinuxRuntimeHost::start_bbs(){
         (void)external_events_->start(true);
     }
     if(result.code==Code::ok){bbs_started_boot_ms_=linux_boot_milliseconds();++run_sequence_;drain_deadline_.reset();lifecycle_diagnostic_="started";active_configuration_=*store_.configuration();pending_configuration_.reset();configuration_activation_=app::AlphaConfigurationActivation::applied;configuration_detail_="Applied";start_ftn();engine->attach_sysop_ftn(ftn_engine_);if(jobs_)jobs_->pause(false);}
+    if (result.code==Code::ok) system_log::online(root_,{},*active_configuration_);
+    else system_log::write(root_,{},"BBS startup failed: "+result.diagnostic_code,"ERROR");
     if(result.code!=Code::ok&&engine->stop()){retain_generations(engine->status());std::atomic_store(&engine_,std::shared_ptr<LinuxCallerEngine>{});}
     return result;
 }
@@ -133,6 +139,7 @@ LinuxStopResult LinuxRuntimeHost::stop_owned_bbs(){
     stop_ftn();
     retain_generations(engine->status());
     std::atomic_store(&engine_,std::shared_ptr<LinuxCallerEngine>{});pending_ticket_=0;pending_callers_.clear();
+    system_log::write(root_,{},"BBS stopped. Caller listeners closed.");
     bbs_started_boot_ms_.reset();drain_deadline_.reset();lifecycle_diagnostic_="stopped";
     active_configuration_.reset();pending_configuration_.reset();configuration_activation_=app::AlphaConfigurationActivation::saved_next_start;configuration_detail_="BBS stopped";
     ensure_jobs();
@@ -161,7 +168,10 @@ app::AlphaControlResponse LinuxRuntimeHost::shutdown(){
     store_.other_board_log({});
     if(durable_)durable_->stop();
     durable_.reset();
-    if(journal_)journal_->emit({app::OperationalKind::runtime_stopped,{}, {}});
+    if(journal_) {
+        system_log::write(root_,{},"Runtime stopped.");
+        journal_->emit({app::OperationalKind::runtime_stopped,{}, {}});
+    }
     if(journal_&&!journal_->flush()){journal_fault_="management_journal_flush_failed";return {Code::recovery_required,journal_fault_};}
     journal_.reset();door_snapshot_cache_.clear();door_bulletin_snapshot_cache_.clear();journal_fault_.clear();
     return store_.close_for_maintenance();
@@ -200,6 +210,8 @@ app::AlphaControlResponse LinuxRuntimeHost::bootstrap(app::AlphaBootstrapRequest
     if(!journal_fault_.empty())return {Code::recovery_required,journal_fault_};
     if(bbs_owned())return {Code::invalid_request,"bootstrap_bbs_running"};
     const auto result=store_.bootstrap(request);
+    if (result.code==Code::ok) system_log::write(root_,{},"Setup completed. BBS stopped.");
+    else system_log::write(root_,{},"Setup failed: "+result.diagnostic_code,"ERROR");
     if(result.code==Code::ok&&!ensure_journals())return {Code::recovery_required,journal_fault_};
     return result;
 }

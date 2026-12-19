@@ -1,3 +1,6 @@
+#include <cstdlib>
+#include <fstream>
+#include "system_log.hpp"
 #include "linux_runtime_host.hpp"
 #include "ansi_playback_file.hpp"
 #include "sfx/application/botgate_rules.hpp"
@@ -60,7 +63,7 @@ static_assert(std::atomic<bool>::is_always_lock_free,"signal shutdown requires l
 std::atomic<bool> interrupted{false};
 void interrupt(int){interrupted.store(true,std::memory_order_relaxed);}
 #if defined(__FreeBSD__)
-constexpr bool private_loopback_only = true;
+constexpr bool freebsd_host = true;
 
 std::filesystem::path current_executable() {
     const int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1};
@@ -72,13 +75,13 @@ std::filesystem::path current_executable() {
     return std::filesystem::path(path.data());
 }
 #else
-constexpr bool private_loopback_only = false;
+constexpr bool freebsd_host = false;
 
 std::filesystem::path current_executable() {
     return std::filesystem::read_symlink("/proc/self/exe");
 }
 #endif
-constexpr const char* local_only_detail = "This private test build serves the Control Panel on this computer's loopback address.";
+constexpr const char* local_only_detail = "On FreeBSD use the optional rc.d script in the package instead of a Linux service plan.";
 class Clock final:public app::IClock{
 public:
     std::int64_t unix_seconds()const noexcept override{return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();}
@@ -136,6 +139,7 @@ Json status_json(rt::LinuxRuntimeHost& runtime){
 bool desktop_request(const httplib::Request& request){return request.path=="/api/desktop-node/reserve"||request.path=="/api/desktop-node/cancel";}
 int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,unsigned requested_port,bool service){
     if(geteuid()==0||requested_port>65535||sodium_init()<0||!host::LinuxBbsTimeZoneRuleProvider::initialize(tzdata))throw std::runtime_error("web_start_context_invalid");
+    prepare_storage(root);
     Clock clock;rt::LinuxRuntimeHost runtime(root,clock,[&]{return rt::verified_linux_starter_doors(root);});const auto opened=runtime.open();
     if(opened.code!=Code::ok&&opened.code!=Code::setup_required&&!(opened.code==Code::recovery_required&&runtime.management_owned()))throw std::runtime_error(opened.diagnostic_code);
     app::AnsiPlaybackSettings playback_settings([&] { return rt::read_ansi_playback_file(root); });
@@ -252,7 +256,18 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
     for(const auto* name:{"app.css","app.js"}){const auto file=std::string(name);server.Get("/"+file,[&,file](const auto&,auto& response){const auto bytes=host::read_owned_resource(assets.get(),file,524288);response.set_content(std::string(bytes.begin(),bytes.end()),file=="app.js"?"text/javascript; charset=utf-8":"text/css; charset=utf-8");});}
     api_post("/api/local-launch",[&](const auto& request,auto& response){
         if(remote){json_response(response,{{"error","local_launcher_only"}},403);return;}
-        auto value=parse(request,256);require_keys(value,{"owner"});auto owner=value.at("owner").template get<std::string>();
+        auto value=parse(request,256);
+        if(value.contains("status")){
+            require_keys(value,{"owner","status"});
+            const auto& candidate=value.at("owner").template get_ref<const std::string&>();
+            const auto& secret=sessions.owner_secret();
+            const bool valid=value.at("status")==true && candidate.size()==secret.size() &&
+                sodium_memcmp(candidate.data(),secret.data(),secret.size())==0;
+            if(!valid){json_response(response,{{"error","native_launcher_required"}},401);return;}
+            json_response(response,{{"pid",getpid()},{"online",runtime.status().lifecycle.state==app::RuntimeState::online}});
+            return;
+        }
+        require_keys(value,{"owner"});auto owner=value.at("owner").template get<std::string>();
         const auto token=sessions.renew(owner);sodium_memzero(owner.data(),owner.size());
         auto& original=value.at("owner").template get_ref<std::string&>();sodium_memzero(original.data(),original.size());
         if(!token){json_response(response,{{"error","native_launcher_required"}},401);return;}
@@ -268,7 +283,7 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
         if(!remote){json_response(response,{{"detail","Use the local launcher on this computer."}},403);return;}
         auto value=parse(request,1024);require_keys(value,{"password"});auto& password=value.at("password").template get_ref<std::string&>();
         const auto checked=runtime.authenticate_web(password,request.remote_addr);
-        if(!checked.verified){json_response(response,{{"detail",checked.retry_seconds?"Login is temporarily delayed. Wait before trying again.":"The System Password was not accepted, or the BBS needs local attention."},{"retry_seconds",checked.retry_seconds}},checked.retry_seconds?429:401);return;}
+        if(!checked.verified){json_response(response,{{"detail",checked.retry_seconds?"Login is temporarily delayed. Wait before trying again.":"The SU Password was not accepted, or the BBS needs local attention."},{"retry_seconds",checked.retry_seconds}},checked.retry_seconds?429:401);return;}
         const auto session=remote_sessions.establish(request.remote_addr,checked.epoch);
         if(!session){json_response(response,{{"detail","Too many browser sessions are open. End an older session or use local Web Access recovery."}},429);return;}
         response.set_header("Set-Cookie",cookie_name+'='+session->first+"; HttpOnly; Secure; SameSite=Strict; Path=/");json_response(response,{{"csrf",session->second},{"draft_scope",draft_scope}});
@@ -295,6 +310,7 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
         if(!authorized(request,csrf)){json_response(response,{{"detail","Open the local launcher again before closing management."}},401);return;}
         if(remote){json_response(response,{{"detail","Close management from the local Spitfire-X launcher."}},403);return;}
         const auto value=parse(request,128);require_keys(value,{});
+        if(service && freebsd_host){json_response(response,{{"detail","Stop the BBS first, then use service spitfirex stop on the host."}},409);return;}
         if(service){const auto plan=rt::web::hosting_service_plan(current_executable(),root,tzdata,getuid(),getgid(),false);
             json_response(response,{{"detail","This host runs as a Linux service. Stop the BBS and wait for work to finish, then have an administrator run: sudo systemctl stop "+plan.at("unit_name").template get<std::string>()+". Nothing was stopped."}},409);return;}
         if(dos_setup.active()||runtime.management_work_active()){json_response(response,{{"detail","Stop the BBS and wait for DOS setup, file work, maintenance and antivirus updates to finish, then try again. Nothing was stopped."}},409);return;}
@@ -303,6 +319,20 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
 #include "linux_web_help_http.inc"
 #include "linux_web_monitor_http.inc"
 #include "linux_web_sounds_http.inc"
+    api_get("/api/config/system-time-zone",[&](const auto&,auto& response){
+        const auto zones=host::LinuxBbsTimeZoneRuleProvider::available_zones();
+        std::error_code ec;
+        const auto link=std::filesystem::read_symlink("/etc/localtime",ec).string();
+        const auto start=link.rfind("/zoneinfo/");
+        std::string detected=start==std::string::npos?"":link.substr(start+10);
+        for(const auto* path:{"/var/db/zoneinfo","/etc/timezone"}){
+            if(std::find(zones.begin(),zones.end(),detected)!=zones.end())break;
+            std::ifstream input(path);if(input)input>>detected;
+        }
+        if(detected=="UTC")detected="Etc/UTC";
+        if(std::find(zones.begin(),zones.end(),detected)==zones.end())detected.clear();
+        json_response(response,{{"zone",detected}});
+    });
     api_get("/api/config/time-zones",[&](const auto&,auto& response){json_response(response,host::LinuxBbsTimeZoneRuleProvider::available_zones());});
     api_get("/api/config/routes",[&](const auto&,auto& response){
         auto routes=rt::web::configuration_routes();
@@ -396,10 +426,10 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
             try{json_response(response,rt::web::desktop_client_page(rt::web::read_desktop_client(root),!remote,root,current_executable()));}
             catch(const std::exception&){json_response(response,{{"detail","The desktop client profile could not be read. Check Config/desktop-client-linux.v1 and its permissions."}},409);}return;}
         if(request.matches[1].str()=="system.runtime_behavior"){
-            if (private_loopback_only) {
+            if (freebsd_host) {
                 json_response(response,{{"route","system.runtime_behavior"},{"title","Runtime Behavior"},{"category","System"},
                     {"revision","0"},{"can_save",false},{"fields",Json::array()},{"active_fields",Json::array()},
-                    {"activation","Start and stop the test board from the Control Panel."}});
+                    {"activation","Start and stop the BBS from the Control Panel."}});
                 return;
             }
             try{json_response(response,rt::web::hosting_page(rt::web::read_hosting(root),service,startup_detail));}
@@ -489,8 +519,8 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
             catch(const std::exception& error){const auto reason=std::string_view(error.what());const bool refused=reason=="desktop_profile_busy"||reason=="desktop_profile_changed";
                 json_response(response,{{"detail",refused?"The profile changed elsewhere or its launcher is using it. Nothing was saved. Your draft remains; read the saved profile before trying again.":"The client save was not confirmed. Discard Changes to read the saved profile before another save."},{"unresolved",!refused}},409);}return;}
         if(request.matches[1].str()=="system.runtime_behavior"){
-            if (private_loopback_only) {
-                json_response(response,{{"detail","Start and stop the test board from the Control Panel."}},403);
+            if (freebsd_host) {
+                json_response(response,{{"detail","Start and stop the BBS from the Control Panel."}},403);
                 return;
             }
             rt::web::HostingSettings value;
@@ -507,10 +537,10 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
         if(request.matches[1].str()=="general.door_commands"){change_command(request,response,false);return;}
         if(request.matches[1].str()=="system.system_password"){
             app::LocalAccountRequest change;struct Wipe{app::LocalAccountRequest& value;~Wipe(){app::erase_local_account_secrets(value);}}wipe{change};
-            try{change=rt::web::system_password_update(parse(request));}catch(const std::exception&){json_response(response,{{"committed",false},{"detail","Enter and confirm the same permanent System Password. Password fields must be entered again after submitting."}},400);return;}
+            try{change=rt::web::system_password_update(parse(request));}catch(const std::exception&){json_response(response,{{"committed",false},{"detail","Enter and confirm the same SU Password. Password fields must be entered again after submitting."}},400);return;}
             const auto result=runtime.administer_account(change);const bool ok=result.code==app::LocalAccountResultCode::ok;
             json_response(response,{{"ok",ok},{"committed",result.committed},{"sessions_revoked",result.sessions_revoked},{"revision",std::to_string(result.revision)},
-                {"detail",ok?"Permanent System Password replaced. Active Sysop sessions were disconnected; ordinary callers remain.":result.committed?"The password was replaced, but session cleanup was not confirmed. Check Runtime status; do not repeat the replacement.":"Replacement refused. The password policy or saved revision may have changed. Refresh Status and enter the passwords again."}},ok?200:409);return;
+                {"detail",ok?"SU Password replaced. Active Sysop sessions were disconnected; ordinary callers remain.":result.committed?"The password was replaced, but session cleanup was not confirmed. Check Runtime status; do not repeat the replacement.":"Replacement refused. The password policy or saved revision may have changed. Refresh Status and enter the passwords again."}},ok?200:409);return;
         }
         if(request.matches[1].str()=="users.accounts"){account_change(request,response,{});return;}
         if(request.matches[1].str()=="users.security_levels"){security_change(request,response,false);return;}
@@ -578,34 +608,47 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
     httplib::Server server;
     const int port=requested_port?(server.bind_to_port("127.0.0.1",static_cast<int>(requested_port))?static_cast<int>(requested_port):-1):server.bind_to_any_port("127.0.0.1");
     if(port<=0)throw std::runtime_error("web_loopback_bind_failed");
-    if(service){
+    if(service && !freebsd_host){
         try{const auto policy=rt::web::read_hosting(root);if(policy.start_bbs_at_boot){const auto started=runtime.start_bbs();
             startup_detail=started.code==Code::ok?"The BBS started with this service invocation.":"The requested BBS start did not complete. Check Control Panel status and logs, then use Start when ready.";}}
         catch(const std::exception&){startup_detail="The saved boot choice could not be read; the BBS was left stopped. Check Config/hosting-linux.v1 and its permissions.";}
     }
+    rt::system_log::write(root,{},"Local management (sfxweb) PID "+std::to_string(getpid())+" listening on 127.0.0.1:"+std::to_string(port));
     const auto launcher_record=Json{{"version",1},{"port",port},{"owner",sessions.owner_secret()}}.dump()+"\n";
     host::publish_private_file(management.get(),"web-launcher.v1",{launcher_record.begin(),launcher_record.end()},true);
 #include "linux_web_https_lifecycle.inc"
-    std::cout<<"WEB_READY "<<port<<(runtime.status().lifecycle.state==app::RuntimeState::online?" RUNNING":" STOPPED")<<(private_loopback_only ? " LOOPBACK\n" : " LOOPBACK_AND_OPTIONAL_HTTPS\n")<<std::flush;
+    std::cout<<"WEB_READY "<<port<<(runtime.status().lifecycle.state==app::RuntimeState::online?" RUNNING":" STOPPED")<<" LOOPBACK_AND_OPTIONAL_HTTPS\n"<<std::flush;
     bool served=false;
     try{served=serve_endpoint(server,false,port,"127.0.0.1");}catch(...){interrupted=true;watcher.join();(void)runtime.shutdown();throw;}
     interrupted=true;watcher.join();terminals.close_all();const bool closed=runtime.shutdown().code==Code::ok;
+    rt::system_log::write(root,{},closed?"Local management stopped.":"Local management shutdown needs recovery.",closed?"INFO":"ERROR");
     std::cout<<(closed?"WEB_STOPPED\n":"WEB_RECOVERY_REQUIRED\n")<<std::flush;return served&&closed?0:2;
 }
 }
-int main(int argc,char** argv){try{
-    if (private_loopback_only &&
-        ((argc >= 2 && std::string_view(argv[1]) == "--service-plan") ||
-         (argc == 8 && std::string_view(argv[7]) == "--service"))) {
+int main(int argc,char** argv){
+#if defined(__FreeBSD__)
+    // A ports curl may honor SSLKEYLOGFILE. Clear it before any TLS
+    // initialization and before the process starts worker threads.
+    if (::unsetenv("SSLKEYLOGFILE") != 0) return 1;
+#endif
+try{
+    if (freebsd_host && argc >= 2 && std::string_view(argv[1]) == "--service-plan") {
         std::cerr << local_only_detail << '\n';
         return 64;
+    }
+    if(argc==4&&std::string_view(argv[1])=="--status"&&std::string_view(argv[2])=="--root"){
+        if(geteuid()==0 || !std::filesystem::path(argv[3]).is_absolute())return 1;
+        std::cout<<"Board: "<<argv[3]<<'\n';
+        const auto state=local_launch_url(argv[3],true);
+        if(!state){std::cout<<"No reachable local management process. Run ./spitfire-x to open controls.\n";return 1;}
+        std::cout<<*state<<"\nClose stopped management: ./spitfire-x --stop-management\n";return 0;
     }
     if(argc==4&&std::string_view(argv[1])=="--stop-management"&&std::string_view(argv[2])=="--root")return stop_management(argv[3]);
     if(argc==3&&(std::string_view(argv[1])=="--ftn-list-url"||std::string_view(argv[1])=="--ftn-list-file"))return rt::web::run_ftn_echo_source_worker(argv[2],std::string_view(argv[1])=="--ftn-list-url");
     if(argc==6&&std::string_view(argv[1])=="--local-client"&&std::string_view(argv[2])=="--root"&&std::string_view(argv[4])=="--node"){
         const auto node=number(argv[5]);if(node<1||node>app::kAlphaNodePoolCapacity)throw std::runtime_error("desktop_node_invalid");
         return launch_desktop_client(argv[3],static_cast<std::uint16_t>(node));}
-    if((argc==6||argc==7)&&std::string_view(argv[1])=="--launch"&&std::string_view(argv[2])=="--root"&&std::string_view(argv[4])=="--tzdata"&&(argc==6||std::string_view(argv[6])=="--print-url"))return launch_browser(argv[3],argv[5],argc==7 || private_loopback_only);
+    if((argc==6||argc==7)&&std::string_view(argv[1])=="--launch"&&std::string_view(argv[2])=="--root"&&std::string_view(argv[4])=="--tzdata"&&(argc==6||std::string_view(argv[6])=="--print-url"))return launch_browser(argv[3],argv[5],argc==7 || freebsd_host);
     if((argc==6||argc==7)&&std::string_view(argv[1])=="--service-plan"&&std::string_view(argv[2])=="--root"&&std::string_view(argv[4])=="--tzdata"&&(argc==6||std::string_view(argv[6])=="--low-ports")){
         if(getuid()!=geteuid()||getgid()!=getegid()||access("/usr/bin/env",X_OK)!=0)throw std::runtime_error("service_identity_or_launcher_invalid");
         host::layout::require_current(argv[3]);
@@ -623,6 +666,12 @@ int main(int argc,char** argv){try{
     return 1;
 }catch(const std::exception& error){
     const std::string_view reason=error.what();
-    if(reason.rfind("linux_lowercase_layout_",0)==0)std::cerr<<"This Linux build requires a fresh lowercase SFX layout with its matching marker. Old or mixed-case installations are not migrated.\n";
-    else std::cerr<<"Web controls could not start. Check the selected folder and port.\n";
+    if(reason.rfind("linux_lowercase_layout_",0)==0)std::cerr<<"This build requires a fresh lowercase SFX layout with its matching marker. Old or mixed-case installations are not migrated.\n";
+    else if(reason=="launcher_web_not_ready")std::cerr<<"sfxweb did not become ready. Check logs/web-start.log and logs/system.log, then run ./spitfire-x --status.\n";
+    else if(reason=="private_directory_permissions")std::cerr<<"Use the board account. Use 0700 for the board and private folders. Read-only help may use 0755. Check ./prepare-sfx for a moved folder.\n";
+    else if(reason=="web_loopback_bind_failed")std::cerr<<"Could not listen on 127.0.0.1. Check the management port.\n";
+    else if(reason.substr(0,8)=="storage_" || reason=="database_local_storage_required")std::cerr<<storage_reason(reason)<<'\n';
+    else if(reason.size()<100 && reason.find_first_not_of("abcdefghijklmnopqrstuvwxyz_0123456789")==reason.npos)
+        std::cerr<<"Management failed ("<<reason<<"). Check board permissions, installation files and logs/web-start.log.\n";
+    else std::cerr<<"Cannot start management. Check logs/web-start.log and logs/system.log.\n";
     return 1;}}

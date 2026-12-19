@@ -193,3 +193,8 @@ nav .help-menu[open] a{top:96px}
 .event-calendar-choices { position: absolute; z-index: 10; inset-inline: 0; top: 100%; padding: .5rem; max-height: 17rem; overflow: auto; background: #202426; border: 1px solid #636967; }
 .event-calendar-choices .checkbox-label { margin: 0; padding: .25rem; }
 .event-calendar-choices > button { margin-top: .4rem; }
+
+.zone-picker{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0;grid-column:1/-1}
+.zone-picker select{min-width:0;max-width:100%;flex:1 1 10rem}
+.zone-picker span{flex-basis:100%;color:inherit}
+#password-rules{line-height:1.5}

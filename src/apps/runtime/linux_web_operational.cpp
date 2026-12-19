@@ -62,8 +62,8 @@ Json fields(std::string_view route,app::OperationalConfiguration& config,const J
     else if(route=="users.caller_password_policy"){
         bool strong=config.password_mode==app::PasswordMode::strong;f.boolean("strong_passwords","Require strong caller passwords",strong,"Changing this choice requires a BBS restart.");if(input)config.password_mode=strong?app::PasswordMode::strong:app::PasswordMode::standard;
     }else if(route=="connections.telnet_ssh"){
-        f.boolean("telnet_enabled","Enable Telnet",config.telnet.enabled);f.text("telnet_address","Telnet listen address",config.telnet.bind_address,15,"0.0.0.0 listens on this computer's IPv4 addresses.");f.integer("telnet_port","Telnet port",config.telnet.port,1,65535);
-        f.boolean("ssh_enabled","Enable SSH",config.ssh.enabled);f.text("ssh_address","SSH listen address",config.ssh.bind_address,15);f.integer("ssh_port","SSH port",config.ssh.port,1,65535);f.boolean("finger_enabled","Enable Finger",config.finger.enabled,"Uses the Telnet IPv4 bind address. Restart the BBS after a change.");
+        f.boolean("telnet_enabled","Enable Telnet",config.telnet.enabled);f.text("telnet_address","Telnet listen address",config.telnet.bind_address,15,"Use numeric IPv4 only. 127.0.0.1 is local. 0.0.0.0 listens on all IPv4 interfaces.");f.integer("telnet_port","Telnet port",config.telnet.port,1,65535);
+        f.boolean("ssh_enabled","Enable SSH",config.ssh.enabled);f.text("ssh_address","SSH listen address",config.ssh.bind_address,15,"Use numeric IPv4 only. Hostnames and IPv6 are unsupported here.");f.integer("ssh_port","SSH port",config.ssh.port,1,65535);f.boolean("finger_enabled","Enable Finger",config.finger.enabled,"Uses the Telnet IPv4 bind address. Restart the BBS after a change.");
         f.integer("finger_port","Finger port",config.finger.port,1,65535);
         f.boolean("hostname_lookup","Look up caller hostnames",config.hostname_lookup,"Hostnames are display hints. Numeric addresses remain authoritative for access rules.");
     }else if(route=="connections.caller_idle_limits"){

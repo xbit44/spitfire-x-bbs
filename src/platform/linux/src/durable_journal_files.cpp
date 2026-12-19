@@ -20,12 +20,12 @@ namespace app=application;
 using Kind=app::DurableJournalKind;
 void require(bool value,const char* why) { if(!value)throw std::runtime_error(why); }
 std::size_t slot(Kind kind) {
-    require(kind==Kind::callers||kind==Kind::attention||kind==Kind::runtime,"journal_kind_invalid");
-    return kind==Kind::callers?0U:kind==Kind::attention?1U:2U;
+    require(kind==Kind::callers||kind==Kind::attention||kind==Kind::runtime||kind==Kind::system,"journal_kind_invalid");
+    return kind==Kind::system?3U:kind==Kind::callers?0U:kind==Kind::attention?1U:2U;
 }
-const char* leaf(Kind kind) { return kind==Kind::runtime?"sfxruntime.log":kind==Kind::callers?"callers.log":"heysysop.log"; }
-std::string base(Kind kind) { return kind==Kind::runtime?"sfxruntime":kind==Kind::callers?"callers":"heysysop"; }
-std::string header(Kind kind) { return kind==Kind::runtime?"":kind==Kind::callers?"; SFX CALLERS.LOG v1\r\n":"; SFX HEYSYSOP.LOG v1\r\n"; }
+const char* leaf(Kind kind) { return kind==Kind::system ? "system.log" : kind==Kind::runtime?"sfxruntime.log":kind==Kind::callers?"callers.log":"heysysop.log"; }
+std::string base(Kind kind) { return kind==Kind::system ? "system" : kind==Kind::runtime?"sfxruntime":kind==Kind::callers?"callers":"heysysop"; }
+std::string header(Kind kind) { return kind==Kind::system ? "; SFX SYSTEM.LOG v1\r\n" : kind==Kind::runtime?"":kind==Kind::callers?"; SFX CALLERS.LOG v1\r\n":"; SFX HEYSYSOP.LOG v1\r\n"; }
 app::JournalFileState state(int fd) {
     require(private_regular_file(fd,app::kDurableJournalMaximumFileBytes),"journal_file_security_or_size_invalid");
     struct stat info{};require(fstat(fd,&info)==0,"journal_stat_failed");
@@ -156,9 +156,9 @@ public:
         return held.get();
     }
     std::filesystem::path root;
-    std::array<FileDescriptor,3> files;
-    std::array<std::size_t,3> retention{10,10,10};
-    std::array<bool,3> prune_needed{true,true,true};
+    std::array<FileDescriptor,4> files;
+    std::array<std::size_t,4> retention{10,10,10,10};
+    std::array<bool,4> prune_needed{true,true,true,true};
 };
 LinuxDurableJournalFiles::LinuxDurableJournalFiles(std::filesystem::path root,std::wstring owner):impl_(std::make_unique<Impl>(std::move(root))){
     require(geteuid()!=0&&(owner.empty()||owner==std::to_wstring(geteuid())),"journal_owner_identity_mismatch");
@@ -166,8 +166,8 @@ LinuxDurableJournalFiles::LinuxDurableJournalFiles(std::filesystem::path root,st
 LinuxDurableJournalFiles::~LinuxDurableJournalFiles()=default;
 bool LinuxDurableJournalFiles::configure(const app::LoggingConfiguration& value) noexcept {
     if(!app::valid_logging_configuration(value))return false;
-    const std::array<std::size_t,3> next{value.callers.archives,value.attention.archives,value.runtime.archives};
-    if(impl_->retention!=next){impl_->retention=next;impl_->prune_needed={true,true,true};}return true;
+    const std::array<std::size_t,4> next{value.callers.archives,value.attention.archives,value.runtime.archives,10};
+    if(impl_->retention!=next){impl_->retention=next;impl_->prune_needed={true,true,true,true};}return true;
 }
 std::optional<app::JournalFileState> LinuxDurableJournalFiles::inspect(Kind kind) {
     try{return state(impl_->open_file(kind));}catch(...){return {};}

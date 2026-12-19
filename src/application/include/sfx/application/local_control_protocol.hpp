@@ -547,6 +547,7 @@ private:
 class AlphaNodeIndicators final {
 public:
     void observe(const AlphaRuntimeStatus& status, std::uint64_t now);
+    unsigned shade(std::uint16_t node, std::uint64_t now) const noexcept;
     bool bold(std::uint16_t node, std::uint64_t now) const noexcept;
     void clear() noexcept;
 private:

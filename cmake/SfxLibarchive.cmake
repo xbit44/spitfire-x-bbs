@@ -1,3 +1,42 @@
+# Prefer a FreeBSD library that can actually read and write deflated ZIPs.
+if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+    option(SFX_PREFER_SYSTEM_LIBARCHIVE "Use compatible system libarchive" ON)
+    if(SFX_PREFER_SYSTEM_LIBARCHIVE AND NOT CMAKE_CROSSCOMPILING)
+        find_package(LibArchive 3.5 QUIET)
+        if(LibArchive_FOUND)
+            include(CheckCXXSourceRuns)
+            include(CMakePushCheckState)
+            cmake_push_check_state(RESET)
+            set(CMAKE_REQUIRED_LIBRARIES LibArchive::LibArchive)
+            unset(SFX_ARCHIVE_ZIP_OK CACHE)
+            check_cxx_source_runs([=[
+                #include <archive.h>
+                int main() {
+                    auto* r=archive_read_new();
+                    auto* w=archive_write_new();
+                    if (!r || !w || !archive_zlib_version() ||
+                        archive_read_support_format_zip(r)!=ARCHIVE_OK ||
+                        archive_write_set_format_zip(w)!=ARCHIVE_OK ||
+                        archive_write_set_format_option(w,"zip","compression","deflate")!=ARCHIVE_OK ||
+                        archive_write_set_format_option(w,"zip","compression-level","6")!=ARCHIVE_OK) return 1;
+                    archive_read_free(r); archive_write_free(w); return 0;
+                }
+            ]=] SFX_ARCHIVE_ZIP_OK)
+            cmake_pop_check_state()
+            if(SFX_ARCHIVE_ZIP_OK)
+                add_library(sfx_libarchive INTERFACE)
+                target_link_libraries(sfx_libarchive INTERFACE LibArchive::LibArchive)
+                add_library(sfx::libarchive ALIAS sfx_libarchive)
+                message(STATUS "SFX: FreeBSD system libarchive ${LibArchive_VERSION} ${LibArchive_LIBRARIES} (ZIP check passed)")
+                return()
+            endif()
+        endif()
+        message(STATUS "SFX: compatible system libarchive with ZIP unavailable, using bundled copy")
+    else()
+        message(STATUS "SFX: using bundled libarchive (preference off or cross build)")
+    endif()
+endif()
+
 include(ExternalProject)
 
 if(CMAKE_VERSION VERSION_LESS 3.18)

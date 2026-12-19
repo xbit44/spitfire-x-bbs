@@ -12,7 +12,7 @@ struct WebAccessSettings {
     std::uint16_t port{8443};std::vector<std::string> approved;
     bool custom_certificate{};
 };
-// Numeric exact addresses only: no DNS, proxy headers, wildcard or CIDR trust.
+// Listeners require one numeric address. Only approved clients may use CIDR.
 std::string web_ip(std::string_view);
 std::string web_server_name(std::string_view);
 std::string web_access_error(std::string_view);

@@ -314,11 +314,15 @@ void AlphaNodeIndicators::observe(const AlphaRuntimeStatus& status, std::uint64_
         }
     }
 }
-bool AlphaNodeIndicators::bold(std::uint16_t node, std::uint64_t now) const noexcept {
-    if (!node || node > nodes_.size()) return false;
+// Two 750 ms cycles, followed by the normal theme color.
+unsigned AlphaNodeIndicators::shade(std::uint16_t node, std::uint64_t now) const noexcept {
+    if (!node || node > nodes_.size()) return 0;
     const auto& item = nodes_[node - 1];
-    return item.pulsing && now >= item.started && now - item.started < 1000 &&
-        ((now - item.started) / 250) % 2 == 0;
+    if (!item.pulsing || now < item.started || now - item.started >= 1750) return 0;
+    return 1U + static_cast<unsigned>(((now - item.started) / 250) % 3);
+}
+bool AlphaNodeIndicators::bold(std::uint16_t node, std::uint64_t now) const noexcept {
+    return shade(node, now) == 1;
 }
 
 void AlphaModemIndicators::observe(const AlphaRuntimeStatus& status, std::uint64_t now) noexcept {

@@ -25,6 +25,8 @@ private:
 
 // Walk every component without following links. Files opened through this
 // descriptor stay relative to the checked directory even if a name moves.
+bool startup_local_storage(int);
+void probe_storage(int);
 FileDescriptor open_owned_directory(const std::filesystem::path&, bool private_access=true);
 bool private_regular_file(int fd, std::uint64_t maximum) noexcept;
 std::vector<std::uint8_t> read_private_file(int directory, std::string_view name,

@@ -13,6 +13,7 @@
 #endif
 #include <stdexcept>
 #include <sys/file.h>
+#include <sys/wait.h>
 #include <sys/stat.h>
 #include "sfx/platform/linux/unix_native.hpp"
 #include <unistd.h>
@@ -27,11 +28,9 @@ application::StorageStatus io_error(const char* operation) {
 bool local_filesystem(int fd) {
     struct statfs info{};
     if(fstatfs(fd,&info)!=0)return false;
-    // Only known local filesystem families; unknown/FUSE/network mounts need
-    // separate qualification rather than silently claiming local semantics.
+    // Only the database needs verified local storage in addition to locking.
 #if defined(__FreeBSD__)
-    return (info.f_flags & MNT_LOCAL) != 0 &&
-        (std::strcmp(info.f_fstypename, "ufs") == 0 || std::strcmp(info.f_fstypename, "zfs") == 0);
+    return (info.f_flags & MNT_LOCAL) != 0;
 #else
     return info.f_type==EXT4_SUPER_MAGIC || info.f_type==XFS_SUPER_MAGIC ||
         info.f_type==BTRFS_SUPER_MAGIC || info.f_type==TMPFS_MAGIC ||
@@ -67,8 +66,55 @@ FileDescriptor open_owned_directory(const std::filesystem::path& path,bool priva
     struct stat info{};
     require(fstat(current.get(),&info)==0&&info.st_uid==geteuid()&&
         (info.st_mode&(private_access?077:022))==0,"private_directory_permissions");
-    require(local_filesystem(current.get()),"private_directory_filesystem_unqualified");
+    if(path.filename()=="data") require(local_filesystem(current.get()),"database_local_storage_required");
     return current;
+}
+bool startup_local_storage(int fd) { return local_filesystem(fd); }
+void probe_storage(int dir) {
+    unsigned char random[12]; randombytes_buf(random,sizeof random);
+    char hex[25]; sodium_bin2hex(hex,sizeof hex,random,sizeof random);
+    const std::string name=std::string(".sfx-probe-")+hex;
+    const auto next=name+"-new";
+    const auto flags=O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC;
+    FileDescriptor first(openat(dir,name.c_str(),flags,0600));
+    require(bool(first),"storage_create_failed");
+    struct Remove {
+        int dir;const char* name;
+        ~Remove(){if(name)unlinkat(dir,name,0);}
+    } remove_first{dir,name.c_str()};
+    // FreeBSD coordinates flock with POSIX byte locks. Test each on a separate
+    // inode so that the probes cannot contend with each other.
+    {
+        require(flock(first.get(),LOCK_NB|LOCK_EX)==0,"storage_flock_failed");
+        FileDescriptor competitor(openat(dir,name.c_str(),O_RDWR|O_NOFOLLOW|O_CLOEXEC));
+        require(competitor && flock(competitor.get(),LOCK_NB|LOCK_EX)!=0 && errno==EWOULDBLOCK,"storage_flock_failed");
+        require(flock(first.get(),LOCK_UN)==0,"storage_flock_failed");
+    }
+    FileDescriptor second(openat(dir,next.c_str(),flags,0600));
+    require(bool(second),"storage_create_failed");
+    Remove remove_second{dir,next.c_str()};
+    require(write(second.get(),"a",1)==1 && fsync(second.get())==0,"storage_sync_failed");
+    require(renameat(dir,next.c_str(),dir,name.c_str())==0,"storage_replace_failed");
+    remove_second.name=nullptr;
+    require(fsync(dir)==0,"storage_directory_sync_failed");
+    FileDescriptor file(openat(dir,name.c_str(),O_RDWR|O_NOFOLLOW|O_CLOEXEC));
+    char byte{};
+    require(file && read(file.get(),&byte,1)==1 && byte=='a',"storage_read_failed");
+    struct flock region{};region.l_type=F_WRLCK;region.l_whence=SEEK_SET;region.l_len=1;
+    require(fcntl(file.get(),F_SETLK,&region)==0,"storage_fcntl_failed");
+    const auto pid=fork();
+    require(pid>=0,"storage_child_failed");
+    if(pid==0){
+        const int competing=openat(dir,name.c_str(),O_RDWR|O_NOFOLLOW|O_CLOEXEC);
+        if(competing<0)_exit(3);
+        if(fcntl(competing,F_SETLK,&region)==0 || (errno!=EACCES && errno!=EAGAIN)) _exit(1);
+        _exit(0);
+    }
+    int status{};
+    while(waitpid(pid,&status,0)<0)if(errno!=EINTR)throw std::runtime_error("storage_child_failed");
+    require(WIFEXITED(status)&&WEXITSTATUS(status)==0,"storage_fcntl_failed");
+    require(unlinkat(dir,name.c_str(),0)==0,"storage_cleanup_failed");
+    remove_first.name=nullptr;
 }
 bool private_regular_file(int fd,std::uint64_t maximum) noexcept {
     struct stat info{};
@@ -100,7 +146,7 @@ FileDescriptor open_owned_resource_directory(int parent,std::string_view name){
     struct stat info{};
     require(directory&&fstat(directory.get(),&info)==0&&info.st_uid==geteuid()&&(info.st_mode&022)==0,
         "resource_directory_unavailable_or_writable");
-    require(local_filesystem(directory.get()),"resource_directory_filesystem_unqualified");return directory;
+    return directory;
 }
 std::vector<std::uint8_t> read_owned_resource(int directory,std::string_view name,std::size_t maximum){
     const auto file_name=name_string(name);

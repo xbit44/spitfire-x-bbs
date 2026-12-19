@@ -256,12 +256,15 @@ app::AlphaControlResponse LinuxRuntimeStore::refresh() {
         if(!file_bindings_)file_bindings_=host::LinuxFilePayloadBindings::open(root_);
     }
     if (first.value->complete) {
-        if(configuration_){
+        // A completed board may still carry the first-run intent file.
+        // Preserve recovery but name a missing config before checking policy.
+        if (!configuration_) return recover("configuration_missing");
+        {
             LinuxSecurityPublication publication;
             const auto truth=app::LocalSecurityAdministration(*storage_,publication,identifiers_,clock_,app::LocalAccountAuthority::installation_owner).snapshot();
             const auto published=publish_security_snapshot(truth);if(!published)return recover(published.operation);
         }
-        if (!configuration_ || !system_present || !first.value->staged_sysop_account_id ||
+        if (!system_present || !first.value->staged_sysop_account_id ||
             policy.value->published_revision!=policy.value->revision ||
             policy.value->published_policy_hash!=policy.value->policy_hash ||
             policy.value->revision!=configuration_->security_policy_revision ||

@@ -794,6 +794,10 @@ void stage4_protocol_tests() {
     for (auto& node : restarted.nodes) node.caller_connected = true;
     indicators.observe(restarted, 1000);
     for (std::uint16_t i = 1; i <= 4; ++i) require(indicators.bold(i, 1000), "four simultaneous assignment indicators");
+    require(indicators.shade(1, 1000)==1 && indicators.shade(1, 1250)==2 &&
+        indicators.shade(1, 1500)==3 && indicators.shade(1, 1750)==1 &&
+        indicators.shade(1, 2000)==2 && indicators.shade(1, 2250)==3 &&
+        indicators.shade(1, 2500)==1 && indicators.shade(1, 2750)==0, "two complete node color cycles");
     for (std::uint16_t i = 1; i <= 4; ++i) require(!indicators.bold(i, 1250), "independent pulse off phase");
     ++restarted.nodes[1].screen.sequence;
     indicators.observe(restarted, 1300);

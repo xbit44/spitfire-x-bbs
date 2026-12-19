@@ -84,3 +84,5 @@ configure_file(distribution/freebsd/README.txt "${CMAKE_CURRENT_BINARY_DIR}/free
 unset(VERSION)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/freebsd-readme.txt" DESTINATION . RENAME readme.txt
     PERMISSIONS OWNER_READ OWNER_WRITE)
+
+install(FILES "distribution/freebsd/MANUAL-INSTALL.txt" DESTINATION docs PERMISSIONS OWNER_READ OWNER_WRITE)

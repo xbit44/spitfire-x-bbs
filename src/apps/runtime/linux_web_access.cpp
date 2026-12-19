@@ -90,6 +90,39 @@ std::string web_server_name(std::string_view value){
     }
     throw std::runtime_error("web_server_name_invalid");
 }
+namespace {
+struct ApprovedNetwork {
+    std::array<unsigned char,16> bytes{};
+    int family{};
+    unsigned bits{};
+    std::string text;
+    explicit ApprovedNetwork(std::string_view rule) {
+        const auto slash=rule.find('/');
+        text=web_ip(rule.substr(0,slash));
+        family=text.find(':')==std::string::npos?AF_INET:AF_INET6;
+        const unsigned width=family==AF_INET?32:128;
+        require(inet_pton(family,text.c_str(),bytes.data())==1,"web_ip_invalid");
+        bits=width;
+        if(slash==rule.npos)return;
+        const auto suffix=rule.substr(slash+1);
+        unsigned prefix{};
+        const auto parsed=std::from_chars(suffix.data(),suffix.data()+suffix.size(),prefix);
+        require(parsed.ec==std::errc{}&&parsed.ptr==suffix.data()+suffix.size()&&
+            prefix>0&&prefix<=width&&suffix.front()!='0',"web_network_prefix_invalid");
+        // Reject nonzero host bits rather than unexpectedly widening an entry.
+        for(unsigned bit=prefix;bit<width;++bit)
+            require(!(bytes[bit/8]&(128u>>(bit%8))),"web_network_host_bits");
+        bits=prefix;
+        if(bits<width)text+="/"+std::to_string(bits);
+    }
+    bool contains(const ApprovedNetwork& peer)const {
+        if(family!=peer.family)return false;
+        for(unsigned bit=0;bit<bits;++bit)
+            if((bytes[bit/8]^peer.bytes[bit/8])&(128u>>(bit%8)))return false;
+        return true;
+    }
+};
+}
 WebAccessSettings parse_web_access(const Json& value){
     keys(value,{"revision","enabled","address","server_name","port","approved","custom_certificate"});
     WebAccessSettings result;require(value.at("revision").is_string(),"web_access_revision_invalid");const auto revision=value.at("revision").get<std::string>();
@@ -100,7 +133,7 @@ WebAccessSettings parse_web_access(const Json& value){
     result.server_name=value.at("server_name").get<std::string>();if(!result.server_name.empty())result.server_name=web_server_name(result.server_name);
     require(value.at("port").is_number_integer()&&value.at("port")>=1&&value.at("port")<=65535,"web_access_port_invalid");result.port=value.at("port").get<std::uint16_t>();
     require(value.at("approved").is_array()&&value.at("approved").size()<=32,"web_access_acl_invalid");std::set<std::string> seen;
-    for(const auto& item:value.at("approved")){const auto ip=web_ip(item.get<std::string>());require(seen.insert(ip).second,"web_access_duplicate_ip");result.approved.push_back(ip);}
+    for(const auto& item:value.at("approved")){const auto ip=ApprovedNetwork(item.get<std::string>()).text;require(seen.insert(ip).second,"web_access_duplicate_ip");result.approved.push_back(ip);}
     require(!result.enabled||(!result.address.empty()&&!result.approved.empty()),"web_access_enabled_without_address_or_acl");return result;
 }
 Json web_access_json(const WebAccessSettings& value){return {{"revision",std::to_string(value.revision)},{"enabled",value.enabled},{"address",value.address},{"server_name",value.server_name},{"port",value.port},{"approved",value.approved},{"custom_certificate",value.custom_certificate}};}
@@ -118,22 +151,35 @@ void write_web_access(const std::filesystem::path& root,const WebAccessSettings&
 }
 bool web_ip_allowed(const WebAccessSettings& value,std::string_view address){
     if(!value.enabled)return false;
-    try{const auto ip=web_ip(address);return std::find(value.approved.begin(),value.approved.end(),ip)!=value.approved.end();}catch(const std::exception&){return false;}
+    try {
+        if(address.find('/')!=address.npos)return false;
+        const ApprovedNetwork peer(address);
+        bool matched=false;
+        for(const auto& rule:value.approved) if(ApprovedNetwork(rule).contains(peer))matched=true;
+        return matched;
+    }catch(const std::exception&){return false;}
 }
 std::string web_access_error(std::string_view code){
+    if(code=="web_network_prefix_invalid")return "Use a CIDR prefix of 1 to 32 for IPv4 or 1 to 128 for IPv6. /0 is disabled.";
+    if(code=="web_network_host_bits")return "Use the network base, for example 192.168.10.0/24, or remove the slash to approve only one computer.";
+    if(code=="web_access_duplicate_ip")return "Remove duplicate approved addresses or networks.";
+    if(code=="web_access_port_invalid")return "Choose an HTTPS port from 1 to 65535.";
+    if(code=="web_ip_invalid"||code=="web_ip_not_unicast")return "Use a numeric unicast IP. Only approved client entries can include a network prefix.";
+    if(code=="web_access_enabled_without_address_or_acl")return "Choose a listen address and approve at least one client before enabling HTTPS.";
+    if(code=="web_access_acl_invalid")return "Use at most 32 approved addresses or networks.";
     if(code=="web_certificate_address_mismatch")return "The certificate does not match the configured browser server name or IP address.";
-    if(code=="web_certificate_not_current")return "The certificate is expired or is not valid yet. Check the Linux clock and certificate dates.";
+    if(code=="web_certificate_not_current")return "The certificate is expired or is not valid yet. Check the system clock and certificate dates.";
     if(code=="web_certificate_key_mismatch")return "The certificate and private key do not match.";
     if(code=="web_certificate_or_key_invalid")return "The certificate or key is unreadable, encrypted, or too weak for HTTPS.";
     if(code=="web_certificate_not_for_server")return "The certificate is not valid for a web server.";
     if(code=="web_access_changed_elsewhere")return "Web Access changed elsewhere. Reload its saved settings.";
-    if(code=="web_access_local_setup_required")return "Finish the BBS setup and System Password through the local launcher first.";
+    if(code=="web_access_local_setup_required")return "Finish the BBS setup and SU Password through the local launcher first.";
     if(code=="web_missing_active_identity")return "The saved HTTPS identity is missing. Turn LAN access off and save before explicitly replacing the certificate.";
-    if(code=="private_file_unreadable_or_insecure"||code=="private_directory_permissions"||code=="private_directory_component_unavailable")return "A required file or folder is missing, linked, or not private to your Linux account. Check the paths and permissions.";
+    if(code=="private_file_unreadable_or_insecure"||code=="private_directory_permissions"||code=="private_directory_component_unavailable")return "A required file or folder is missing, linked, or not private to the board account. Check the paths and permissions.";
     if(code=="web_certificate_chain_invalid")return "The supplied certificate chain could not be loaded.";
     if(code=="web_access_busy")return "Another local Web Access change is in progress. Reload after it finishes.";
     if(code.find("HTTPS could not bind.")==0)return std::string(code);
-    return "Check the Linux address, HTTPS port, exact approved IP list, certificate files and permissions.";
+    return "Check the listen address, HTTPS port, approved IP or CIDR list, certificate files and permissions.";
 }
 WebTlsIdentity load_web_tls(const std::filesystem::path& root,const WebAccessSettings& settings){
     const auto directory=native::open_owned_directory(root/"config");auto bytes=native::read_private_file(directory.get(),settings.custom_certificate?"web-https-custom.v1":"web-https-generated.v1",2097152);

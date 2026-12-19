@@ -1,4 +1,5 @@
 #include "alpha_runtime_host.hpp"
+#include "system_log.hpp"
 #include "binkp_activity.hpp"
 #include "../product_version.h"
 #include "sfx/application/door_bulletin_preview_context.hpp"
@@ -643,6 +644,9 @@ AlphaControlResponse AlphaRuntimeHost::start() {
             install::create_file(ticket_path, {ticket.begin(), ticket.end()}, security.get());
         } catch (...) { return fail_recovery_locked("first_run_intent_unavailable"); }
     }
+    // A log is persistent state. Establish first-run ownership before creating it.
+    system_log::write(installation_root_,owner_sid_,"Runtime starting. Installation folder verified: "+installation_root_.u8string());
+    system_log::write(installation_root_,owner_sid_,"Database opened. Configuration "+std::string(initial_config.state==platform::win32::ConfigurationFileState::loaded?"loaded.":"awaiting setup."));
     std::vector<platform::win32::PortableCredentialIssue> credential_issues;
     {
         const application::MessageConfigurationActor actor{true,{}};
@@ -765,6 +769,7 @@ bool AlphaRuntimeHost::start_listener_locked(const bool fault_on_failure) {
     const auto reject = [this, fault_on_failure](std::string diagnostic) {
         diagnostic_code_ = std::move(diagnostic);
         if (fault_on_failure) (void)fail_recovery_locked(diagnostic_code_);
+        else system_log::write(installation_root_,owner_sid_,"Listener startup failed: "+diagnostic_code_,"ERROR");
         return false;
     };
     if (telnet_listener_) return reject(telnet_listener_->status().diagnostic_code == "caller_cleanup_failed"
@@ -828,6 +833,7 @@ bool AlphaRuntimeHost::start_listener_locked(const bool fault_on_failure) {
             [listener] { return listener->external_event_callers_empty(); },
             [listener] { listener->end_calls_for_external_event(); }}, journal_, durable_journal_, service_owner_sid_.empty());
     if (external_events_->start(!external_events_started_)) external_events_started_ = true;
+    system_log::online(installation_root_,owner_sid_,*configuration_);
     diagnostic_code_ = "ready";
     return true;
 }
@@ -847,6 +853,7 @@ bool AlphaRuntimeHost::retire_listener_locked() {
         previous_generations_[node.number - 1] = std::max(
             previous_generations_[node.number - 1], node.assignment_sequence);
     telnet_listener_.reset();
+    system_log::write(installation_root_,owner_sid_,"Caller listeners stopped.");
     return true;
 }
 
@@ -958,6 +965,7 @@ void AlphaRuntimeHost::activate_pending_configuration_if_safe_locked() {
 }
 
 AlphaControlResponse AlphaRuntimeHost::fail_recovery_locked(std::string diagnostic) {
+    if (!owner_sid_.empty()) system_log::write(installation_root_,owner_sid_,"Runtime requires recovery: "+diagnostic,"ERROR");
     sounds_->publish(application::SoundEvent::operational_alert,GetTickCount64(),starting_sounds_);
     lifecycle_.report_failure();
     presentation_state_ = AlphaRuntimePresentationState::recovery_required;
@@ -2229,6 +2237,7 @@ AlphaControlResponse AlphaRuntimeHost::shutdown() {
     }
     if (lifecycle_.state() == application::RuntimeState::stopping) (void)lifecycle_.report_stopped();
     if (journal_) {
+        system_log::write(installation_root_,owner_sid_,"Runtime stopped.");
         journal_->emit({application::OperationalKind::runtime_stopped, {}, {}});
         (void)journal_->flush();
     }

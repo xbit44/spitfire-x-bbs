@@ -42,10 +42,10 @@ try:
     info = root.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
         raise RuntimeError('The SFX folder must belong to you and not allow other accounts to write it.')
-    if sys.argv[1:] not in ([], ['--service-plan'], ['--service-plan', '--low-ports']):
+    if sys.argv[1:] not in ([], ['--prepare-only'], ['--service-plan'], ['--service-plan', '--low-ports']):
         raise RuntimeError('Usage: prepare-sfx [--service-plan [--low-ports]]')
-    if sys.platform.startswith('freebsd') and sys.argv[1:]:
-        raise RuntimeError('Prepare service plans on Linux. Use the local launcher for this private FreeBSD build.')
+    if sys.platform.startswith('freebsd') and '--service-plan' in sys.argv[1:]:
+        raise RuntimeError('Prepare service plans on Linux. Use the local launcher for FreeBSD.')
     require_lowercase_layout()
     fd = os.open(str(root / '.sfx-runtime.lock'), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
@@ -60,6 +60,8 @@ try:
         os.chmod(str(root), 0o700)
     finally:
         os.close(fd)
+    if sys.argv[1:] == ['--prepare-only']:
+        sys.exit(0)
     if sys.argv[1:]:
         args = [str(root / 'bin/sfxweb'), '--service-plan', '--root', str(root), '--tzdata', str(root / 'bin/tzdata')]
         if '--low-ports' in sys.argv:
@@ -97,7 +99,7 @@ try:
         print('SFX runs as your normal account. Start BBS when Linux starts is a separate choice in SFXConfig.')
         print('After moving the folder or changing accounts, retire the old service and prepare a new plan.')
     else:
-        print('Outer folder prepared. In SFXConfig, open BBS Health Check or Backup & Restore and choose Prepare for This Computer.', flush=True)
+        print('Folder prepared. Opening spitfire-x (sfxweb). Complete setup or use BBS Health Check after a move.', flush=True)
         os.execv(str(root / 'spitfire-x'), [str(root / 'spitfire-x')])
 except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
     print('Prepare stopped: ' + str(error), file=sys.stderr)

@@ -52,9 +52,9 @@ app::LocalAccountRequest account_action(std::string_view action,const Json& requ
 }
 Json system_password_page(const app::LocalAccountSnapshot& current){
     require(current.code==app::LocalAccountResultCode::ok&&current.system_revision>0,"system_password_unavailable");
-    return {{"route","system.system_password"},{"title","System Password"},{"category","System"},{"revision",std::to_string(current.system_revision)},
+    return {{"route","system.system_password"},{"title","SU Password"},{"category","System"},{"revision",std::to_string(current.system_revision)},
         {"can_save",true},{"fields",Json::array()},{"active_fields",Json::array()},
-        {"activation","Permanent System Password revision: "+std::to_string(current.system_revision)}};
+        {"activation","SU Password revision: "+std::to_string(current.system_revision)}};
 }
 app::LocalAccountRequest system_password_update(const Json& request){
     require(request.is_object()&&request.size()==3&&request.contains("revision"),"system_password_request_invalid");
@@ -64,7 +64,7 @@ app::LocalAccountRequest system_password_update(const Json& request){
 Json throttle_page(){
     Fields fields;unsigned scope=0;std::string subject;
     fields.integer("scope","Clear login delay for",scope,0,3);
-    fields.items.back()["type"]="select";fields.items.back()["choices"]={{{"value",0},{"label","One IP address"}},{{"value",1},{"label","One user"}},{{"value",2},{"label","Shared System Password"}},{{"value",3},{"label","Shared BBS login delay"}}};
+    fields.items.back()["type"]="select";fields.items.back()["choices"]={{{"value",0},{"label","One IP address"}},{{"value",1},{"label","One user"}},{{"value",2},{"label","Shared SU Password"}},{{"value",3},{"label","Shared BBS login delay"}}};
     fields.text("subject","IP address or user number",subject,45,"Use one canonical IP address or the user number shown in Accounts. Leave blank for a shared delay.");
     return {{"route","security.throttle_recovery"},{"title","Failed Login Attempts"},{"category","Security"},{"revision","1"},{"can_save",true},{"fields",fields.items},{"active_fields",fields.items},
         {"activation","Repeated wrong passwords cause temporary login delays, even with BotGate off. Delays expire automatically."}};

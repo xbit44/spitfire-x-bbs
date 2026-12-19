@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "linux_runtime_host.hpp"
 #include "ansi_playback_file.hpp"
 #include "sfx/platform/linux/local_control.hpp"
@@ -72,6 +73,12 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata){
 }
 }
 int main(int argc,char** argv){
+#if defined(__FreeBSD__)
+    // A ports curl may honor SSLKEYLOGFILE. Clear it before any TLS
+    // initialization and before the process starts worker threads.
+    if (::unsetenv("SSLKEYLOGFILE") != 0) return 1;
+#endif
+
     try{
         if(argc!=6||std::string_view(argv[1])!="--root"||std::string_view(argv[3])!="--tzdata"||std::string_view(argv[5])!="--development-console"){
             std::cerr<<"Usage: sfxruntime --root /absolute/board --tzdata /absolute/tzdata --development-console\n";return 64;}
