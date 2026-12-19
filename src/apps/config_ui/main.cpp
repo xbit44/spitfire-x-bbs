@@ -1128,7 +1128,7 @@ void populate_controls(State& state) {
 }
 
 std::optional<app::OperationalConfiguration> candidate_for_page(
-    State& state, const int page) {
+    State& state, const int page, std::wstring& hint) {
     auto candidate = state.configuration.saved;
     if (page == 17) {
         const auto color=[](HWND box){return static_cast<int>(SendMessageW(box,CB_GETCURSEL,0,0));};
@@ -1174,7 +1174,13 @@ std::optional<app::OperationalConfiguration> candidate_for_page(
         const auto telnet_port = port_value(state.telnet_port);
         const auto ssh_port = port_value(state.ssh_port);
         const auto finger_port = port_value(state.finger_port);
-        if (!telnet_bind || !ssh_bind || !telnet_port || !ssh_port || !finger_port) return std::nullopt;
+        if (!telnet_bind || !ssh_bind || !telnet_port || !ssh_port || !finger_port) {
+            hint=!telnet_bind ? L"Telnet listen address requires IPv4." : !ssh_bind ? L"SSH listen address requires IPv4." :
+                !telnet_port ? L"Telnet port must be 1 to 65535." : !ssh_port ? L"SSH port must be 1 to 65535." : L"Finger port must be 1 to 65535.";
+            SetFocus(!telnet_bind ? state.telnet_bind : !ssh_bind ? state.ssh_bind :
+                !telnet_port ? state.telnet_port : !ssh_port ? state.ssh_port : state.finger_port);
+            return std::nullopt;
+        }
         candidate.telnet.enabled = Button_GetCheck(state.telnet_enabled) == BST_CHECKED;
         candidate.telnet.bind_address = *telnet_bind;
         candidate.telnet.port = *telnet_port;
@@ -1228,7 +1234,14 @@ std::optional<app::OperationalConfiguration> candidate_for_page(
         if (!exceptions) return std::nullopt;
         candidate.source_connection_exceptions = *exceptions;
     }
-    if (!app::validate_operational_configuration(candidate).valid()) return std::nullopt;
+    const auto validation=app::validate_operational_configuration(candidate);
+    if (!validation.valid()) {
+        const auto& error=validation.errors.front();
+        hint=utf8_to_wide(app::configuration_hint(error));
+        if (page==2) SetFocus(error.field=="telnet_bind"?state.telnet_bind:error.field=="ssh_bind"?state.ssh_bind:
+            error.field=="finger_port"?state.finger_port:error.field=="telnet_port"?state.telnet_port:state.ssh_port);
+        return std::nullopt;
+    }
     return candidate;
 }
 
@@ -1250,9 +1263,15 @@ bool widens_connection_limits(const app::OperationalConfiguration& previous,
 bool save_configuration_page(State& state, const int page) {
     if (state.system_recovery_only) return false;
     if(page==14)return !hosting_dirty(state)||save_hosting(state);
-    const auto candidate_value = candidate_for_page(state, page);
+    std::wstring hint=page==1 ? L"Number of nodes must be 1 to 128." :
+        page==9 ? L"Check per-address limits and exception rows." :
+        page==12 ? L"Enter log sizes and archive counts from 1 to 100." :
+        page==41 ? L"Use 2 to 1440 caller idle minutes and 30 to 600 login idle seconds." :
+        page==13 ? L"Select an installed BBS time zone." : page==11 ? L"Check the BotGate timeout." :
+        L"Review this page for blank or invalid entries and select a value from each list.";
+    const auto candidate_value = candidate_for_page(state, page, hint);
     if (!candidate_value) {
-        set_status(state, L"Refused — one or more values are invalid. Check names, addresses, ports, and bounds.");
+        set_status(state, hint.c_str());
         MessageBeep(MB_ICONWARNING);
         return false;
     }
@@ -2037,7 +2056,7 @@ void refresh_security(State& state) {
     state.system_password_revision = snapshot.code == app::LocalAccountResultCode::ok ? snapshot.system_revision : 0;
     EnableWindow(state.system_password_apply, state.system_password_revision > 0);
     const auto detail = state.system_password_revision > 0
-        ? L"Permanent System Password revision: " + std::to_wstring(state.system_password_revision) +
+        ? L"SU Password revision: " + std::to_wstring(state.system_password_revision) +
           L"\r\nNew-user security level: " + std::to_wstring(snapshot.policy.new_user_level) +
           L"; Sysop threshold: " + std::to_wstring(snapshot.policy.sysop_threshold) +
           L"\r\nPolicy revision: " + std::to_wstring(snapshot.policy.revision)
@@ -2059,11 +2078,11 @@ void replace_system_password(State& state) {
     const bool first = consume_password(state.system_password, command.password);
     const bool second = consume_password(state.system_confirm, command.confirmation);
     if (!first || !second || !password_fields_valid(state,command,{})) {
-        set_status(state,L"Refused — enter and confirm the same policy-compliant permanent System Password."); return;
+        set_status(state,L"Refused — enter and confirm the same policy-compliant SU Password."); return;
     }
-    if (MessageBoxW(state.window, L"Replace the permanent SY: System Password?\n\n"
+    if (MessageBoxW(state.window, L"Replace the SU Password?\n\n"
         L"Active Sysop-level sessions will disconnect. Ordinary caller sessions remain connected.",
-        L"Replace permanent System Password", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return;
+        L"Replace SU Password", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return;
     const auto result = administer_account(state, command);
     if(result.committed || result.code==app::LocalAccountResultCode::ok) refresh_security(state);
     set_status(state, account_result_text(result));
@@ -2552,10 +2571,10 @@ void create_security_page(State& state) {
     label(state,parent,L"Security — passwords and local policy",12,8,510,26);
     label(state,parent,L"Enter a permanent replacement; the old value is not required. "
         L"Only Sysop-level sessions are disconnected. No credentials are displayed or recoverable.",12,43,510,44);
-    label(state,parent,L"New permanent System Password:",12,96,280,22);
+    label(state,parent,L"New SU Password:",12,96,280,22);
     state.system_password = control(state,parent,L"EDIT",L"",WS_TABSTOP | ES_AUTOHSCROLL | ES_PASSWORD,
         12,121,395,25,IDC_SYSTEM_PASSWORD,WS_EX_CLIENTEDGE);
-    label(state,parent,L"Confirm permanent System Password:",12,155,300,22);
+    label(state,parent,L"Confirm SU Password:",12,155,300,22);
     state.system_confirm = control(state,parent,L"EDIT",L"",WS_TABSTOP | ES_AUTOHSCROLL | ES_PASSWORD,
         12,180,395,25,IDC_SYSTEM_CONFIRM,WS_EX_CLIENTEDGE);
     for (const auto edit : {state.system_password,state.system_confirm}) SendMessageW(edit,EM_SETLIMITTEXT,app::kPasswordMaximum,0);
@@ -2626,7 +2645,7 @@ void clear_local_throttle(State& state) {
     if (!command) { set_status(state,L"Choose an IP address or user number. For a shared login delay, leave the entry blank."); return; }
     const auto target = command->scope == app::RateLimitScope::source ? L"Source IP: " + utf8_to_wide(command->subject) :
         command->scope == app::RateLimitScope::account ? L"Account ID: " + utf8_to_wide(command->subject) :
-        command->scope == app::RateLimitScope::system_password ? std::wstring(L"Shared System Password delay") : std::wstring(L"Shared BBS login delay");
+        command->scope == app::RateLimitScope::system_password ? std::wstring(L"Shared SU Password delay") : std::wstring(L"Shared BBS login delay");
     const auto review = L"Clear this temporary login delay?\n\n" + target + L"\n\n"
         L"The action is logged. Password checks, connection limits and other login delays stay in place. "
         L"A short wait already in progress may finish normally. More failed logins can start another delay. BotGate IP bans are not cleared.";
@@ -2656,7 +2675,7 @@ void create_throttle_page(State& state) {
     label(state,parent,L"Clear login delay for:",12,109,200,22);
     state.throttle_scope = control(state,parent,WC_COMBOBOXW,L"",WS_TABSTOP|CBS_DROPDOWNLIST,
         12,136,500,150,IDC_THROTTLE_SCOPE);
-    for (const auto* name : {L"One IP address",L"One user",L"Shared System Password",L"Shared BBS login delay"})
+    for (const auto* name : {L"One IP address",L"One user",L"Shared SU Password",L"Shared BBS login delay"})
         SendMessageW(state.throttle_scope,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
     SendMessageW(state.throttle_scope,CB_SETCURSEL,0,0);
     label(state,parent,L"IP address or user number (shown in Accounts):",12,183,500,22);
@@ -3221,7 +3240,7 @@ bool create_ui(State& state) {
     for(const auto button:{state.system_save,state.nodes_save,state.servers_save,state.client_save,state.schedule_save,state.connection_save,state.gate_save,state.logging_save})
         SetWindowTextW(button,L"Save Changes");
     SetWindowTextW(state.gate_update,L"Update Threat Feed Now");
-    SetWindowTextW(state.system_password_apply,L"Replace System Password...");
+    SetWindowTextW(state.system_password_apply,L"Replace SU Password...");
     for(std::size_t i=0;i<state.pages.size();++i)
         if(!state.diagnostic_only&&i!=39&&!state.pages[i]&&(i!=25||win32::clamav_available()))return false;
     return state.navigation && state.heading && state.status;

@@ -2,11 +2,11 @@
   "files": [
     {
       "path": "distribution/windows/README.txt",
-      "sha256": "FD5DD6C4AA3DB9DC3B87FD9B5CEEAB0C2040D7F29C2657E0AC167AB884FDF047"
+      "sha256": "5BFEE4E60114C3BCB4BAE6F2187AF3E67D4B16F54948F721FA748D6B40476087"
     },
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "5F57CE4A45ACFD443227946A97647A0A6CB8B686AC5E86BBA1FC890036171604"
+      "sha256": "DA952F452CD347713E2303CA8DDC03BAFE138DDF30E5A31602C0B9F4D36CB10B"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/sysop/callers-chat.html",
-      "sha256": "E1CEC2FFAAA95527DCEB5381F4672F364883376A73537D2D29CD92FCAE28D74F"
+      "sha256": "B5C0E3A88A482D604645CAE9AC79D2AE98890AE2004883566B9920DEDC73146C"
     },
     {
       "path": "docs/sysop/custom-display-checks.html",
@@ -30,7 +30,7 @@
     },
     {
       "path": "docs/sysop/daily-operation.html",
-      "sha256": "A9399B0D515118CEDD313590FE96B2FE79EA7B8576B28072289921DC7F24DC60"
+      "sha256": "3D2B7CFB44E5B25CE18B7F0887E25FD22679FC981AEF2BE045E4930F90AA7238"
     },
     {
       "path": "docs/sysop/doors.html",
@@ -50,7 +50,7 @@
     },
     {
       "path": "docs/sysop/freebsd-controls.html",
-      "sha256": "7A28D4C9C8BF96C0043D32BE73F2B62FC8C91B38A0B927C24562AF9FED4A5196"
+      "sha256": "6A4C9C838B93EC2AD6B00710F77CC58EAB381ACA63654BFA4E92A54E4323628B"
     },
     {
       "path": "docs/sysop/ftn-networks.html",
@@ -58,7 +58,7 @@
     },
     {
       "path": "docs/sysop/get-ready.html",
-      "sha256": "9D24DA6FCA0E2EAE183A99C37580376E4F66865D614785052FDB5F8EA3EF7BE5"
+      "sha256": "9E6B9747C44DA908132E484B45DD973D517C57B5FC7DF997198FCB650DEA3AA4"
     },
     {
       "path": "docs/sysop/images/sfx-about-approved.png",
@@ -66,7 +66,7 @@
     },
     {
       "path": "docs/sysop/linux-controls.html",
-      "sha256": "D7E45FFEA41C30E8F9053C582476D1918117EA7B7BC53A6094382F6DADE0910E"
+      "sha256": "7A6B4E80BA12DC112ED307B12D84DDE065DC38E6B18D291452F092D78E9413A1"
     },
     {
       "path": "docs/sysop/linux-prerequisites.html",

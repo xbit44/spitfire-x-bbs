@@ -1797,7 +1797,7 @@ void refresh_node_rows(AppState& state) {
     if (!same_rows) ListView_DeleteAllItems(state.node_list);
     state.indicators.observe(state.status, GetTickCount64());
     state.modem_indicators.observe(state.status, GetTickCount64());
-    if (state.status.lifecycle.active_work.caller_sessions) SetTimer(state.window, kPulseTimer, 250, nullptr);
+    if (state.status.lifecycle.active_work.caller_sessions) SetTimer(state.window, kPulseTimer, 100, nullptr);
     else KillTimer(state.window, kPulseTimer);
     for (std::size_t index = 0; index < nodes.size(); ++index) {
         const auto& node = nodes[index];
@@ -2450,7 +2450,7 @@ INT_PTR CALLBACK setup_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPA
     const bool passwords_match = account_password == account_confirm &&
         system_password == system_confirm;
     if (!passwords_match) {
-        MessageBoxW(dialog, L"Each password must exactly match its confirmation.",
+        MessageBoxW(dialog, account_password != account_confirm ? L"Login Password and Confirm Login Password must match." : L"SU Password and Confirm SU Password must match.",
             L"Spitfire-X BBS Setup", MB_OK | MB_ICONWARNING);
         erase(account_password); erase(account_confirm); erase(system_password); erase(system_confirm);
         return TRUE;
@@ -2462,7 +2462,9 @@ INT_PTR CALLBACK setup_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPA
     const LRESULT zone_index = SendDlgItemMessageW(dialog, IDC_TIME_ZONE, CB_GETCURSEL, 0, 0);
     if (!nodes_valid || nodes < 1 || nodes > app::kAlphaNodePoolCapacity || !port_valid || port < 1 || port > 65535 ||
         !ssh_port_valid || ssh_port < 1 || ssh_port > 65535 || zone_index == CB_ERR) {
-        MessageBoxW(dialog, L"Select an installed time zone and enter nodes 1–128 and valid Telnet/SSH ports.",
+        MessageBoxW(dialog, !nodes_valid || nodes < 1 || nodes > app::kAlphaNodePoolCapacity ? L"Number of nodes must be 1 to 128." :
+            !port_valid || port < 1 || port > 65535 ? L"Telnet port must be 1 to 65535." :
+            !ssh_port_valid || ssh_port < 1 || ssh_port > 65535 ? L"SSH port must be 1 to 65535." : L"Select an installed time zone.",
             L"Spitfire-X BBS Setup", MB_OK | MB_ICONWARNING);
         erase(account_password); erase(account_confirm); erase(system_password); erase(system_confirm);
         return TRUE;
@@ -2501,8 +2503,9 @@ INT_PTR CALLBACK setup_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPA
     request.configuration.ssh.port = static_cast<std::uint16_t>(ssh_port);
     request.configuration.security_policy_revision = context->state->status.security_policy_revision;
     request.configuration.security_policy_hash = context->state->status.security_policy_hash;
-    if (!app::validate_operational_configuration(request.configuration).valid()) {
-        MessageBoxW(dialog, L"Enter a valid BBS name and IPv4 listener addresses. Enabled Telnet and SSH listeners must not overlap on the same port (including 0.0.0.0).",
+    const auto validation=app::validate_operational_configuration(request.configuration);
+    if (!validation.valid()) {
+        MessageBoxW(dialog, utf8_to_wide(app::configuration_hint(validation.errors.front())).c_str(),
             L"Spitfire-X BBS Setup", MB_OK | MB_ICONWARNING);
         erase(account_password); erase(account_confirm); erase(system_password); erase(system_confirm);
         erase_utf8(*account_utf8); erase_utf8(*system_utf8);
@@ -2525,6 +2528,17 @@ INT_PTR CALLBACK setup_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPA
         const auto saved = win32::read_operational_configuration_file(win32::alpha_installation_root());
         const bool readable = saved.state == win32::ConfigurationFileState::loaded && saved.configuration;
         const auto& reason = response.diagnostic_code;
+        const wchar_t* field_error =
+            reason=="sysop_name_invalid" ? L"Enter a valid Sysop Name." :
+            reason=="sysop_password_rejected" ? L"Check the Login Password. Use 4 to 128 printable ASCII characters." :
+            reason=="system_password_rejected" ? L"Choose a valid SU Password. Keep the same Sysop Name and Login Password." :
+            reason=="staged_sysop_password_rejected" ? L"Use the original Login Password to resume setup." :
+            reason=="staged_sysop_identity_mismatch" ? L"Use the original Sysop Name to resume setup." :
+            reason=="system_password_resume_rejected" ? L"Use the original SU Password to resume setup." : nullptr;
+        if (field_error) {
+            MessageBoxW(dialog,field_error,L"Spitfire-X BBS Setup",MB_OK | MB_ICONWARNING);
+            return TRUE;
+        }
         const bool listener_failure = reason.rfind("telnet_listener_", 0) == 0 ||
             reason == "configured_caller_listener_not_listening";
         const auto detail = std::wstring(readable ?
@@ -5930,8 +5944,16 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                     } else if (!node.available && base_column >= 4) {
                         draw->clrText = kMutedTextColor;
                     }
-                    const bool bold = draw->iSubItem == 0 &&
-                        state->indicators.bold(node.number, GetTickCount64());
+                    const unsigned shade = draw->iSubItem == 0 ?
+                        state->indicators.shade(node.number, GetTickCount64()) : 0;
+                    const bool bold = shade == 1;
+                    if (shade && !selected) {
+                        const COLORREF bg = draw->clrTextBk;
+                        const bool light = GetRValue(bg)+GetGValue(bg)+GetBValue(bg)>420;
+                        const BYTE level = light ? (shade==1 ? 0 : shade==2 ? 68 : 114)
+                                                 : (shade==1 ? 255 : shade==2 ? 192 : 112);
+                        draw->clrText = RGB(level,level,level);
+                    }
                     // The list-view DC is reused across subitems/rows. Always
                     // select this cell's font, so one node's pulse cannot leak.
                     SelectObject(draw->nmcd.hdc, bold ? state->bold_font : state->ui_font);

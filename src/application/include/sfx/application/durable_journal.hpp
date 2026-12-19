@@ -5,7 +5,7 @@
 #include "sfx/application/classic_information_storage.hpp"
 
 namespace sfx::application {
-enum class DurableJournalKind { callers, attention, runtime };
+enum class DurableJournalKind { callers, attention, runtime, system };
 struct JournalFileState { std::string identity; std::uint64_t bytes{0}; };
 
 // Owned by one Runtime publication worker. Platform implementations only accept

@@ -58,15 +58,15 @@ BEGIN
     LTEXT           "Configure this Spitfire-X BBS installation",IDC_SETUP_HEADING,12,10,330,18
     LTEXT           "BBS name:",-1,12,36,86,10
     EDITTEXT        IDC_BBS_NAME,104,34,236,14,ES_AUTOHSCROLL
-    LTEXT           "Sysop caller name:",-1,12,57,86,10
+    LTEXT           "Sysop Name:",-1,12,57,86,10
     EDITTEXT        IDC_SYSOP_NAME,104,55,236,14,ES_AUTOHSCROLL
-    LTEXT           "Sysop password:",-1,12,78,86,10
-    EDITTEXT        IDC_ACCOUNT_PASSWORD,104,76,106,14,ES_PASSWORD | ES_AUTOHSCROLL
-    LTEXT           "Confirm:",-1,218,78,42,10
+    LTEXT           "Login Password:",-1,12,78,86,10
+    EDITTEXT        IDC_ACCOUNT_PASSWORD,104,76,62,14,ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT           "Confirm Login Password:",-1,171,78,96,10
     EDITTEXT        IDC_ACCOUNT_CONFIRM,264,76,76,14,ES_PASSWORD | ES_AUTOHSCROLL
-    LTEXT           "SY: password:",-1,12,99,86,10
-    EDITTEXT        IDC_SYSTEM_PASSWORD,104,97,106,14,ES_PASSWORD | ES_AUTOHSCROLL
-    LTEXT           "Confirm:",-1,218,99,42,10
+    LTEXT           "SU Password:",-1,12,99,86,10
+    EDITTEXT        IDC_SYSTEM_PASSWORD,104,97,62,14,ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT           "Confirm SU Password:",-1,171,99,96,10
     EDITTEXT        IDC_SYSTEM_CONFIRM,264,97,76,14,ES_PASSWORD | ES_AUTOHSCROLL
     LTEXT           "BBS time zone:",-1,12,120,86,10
     COMBOBOX        IDC_TIME_ZONE,104,118,236,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -83,7 +83,7 @@ BEGIN
     EDITTEXT        IDC_SETUP_SSH_BIND,104,248,92,14,ES_AUTOHSCROLL
     LTEXT           "Port:",-1,210,250,28,10
     EDITTEXT        IDC_SETUP_SSH_PORT,242,248,48,14,ES_NUMBER | ES_AUTOHSCROLL
-    LTEXT           "Passwords are sent only to the owned local runtime and are never saved as text.",-1,12,283,328,20
+    LTEXT           "Login Password signs you into the BBS. SU Password authorizes Sysop actions. Use 4 to 128 printable ASCII characters for each.",-1,12,279,328,34
     DEFPUSHBUTTON   "Save Setup and Start BBS",IDOK,126,316,133,16
     PUSHBUTTON      "Finish Later",IDCANCEL,266,316,74,16
 END

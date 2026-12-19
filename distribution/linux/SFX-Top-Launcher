@@ -1,8 +1,14 @@
-#!/usr/bin/env python3
-"""Open the Sysop Console for this installation."""
-import os
-from pathlib import Path
-import sys
-
-launcher = str(Path(__file__).resolve().with_name('spitfire-x'))
-os.execv(sys.executable, [sys.executable, launcher, '--console'])
+#!/bin/sh
+set -eu
+umask 077
+unset CDPATH
+case "$0" in
+    /*) script=$0 ;;
+    *) script=$PWD/$0 ;;
+esac
+root=$(cd -P "$(dirname "$script")" && pwd -P) || exit 1
+if [ -L "$script" ] || [ "$(id -u)" = 0 ] || [ "$(id -ru)" != "$(id -u)" ]; then
+    echo "Use the original launcher as the normal board account." >&2
+    exit 1
+fi
+exec "$root/spitfire-x" --console

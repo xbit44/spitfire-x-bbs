@@ -16,7 +16,8 @@ LRESULT CALLBACK menu_preview_proc(HWND window,UINT message,WPARAM wparam,LPARAM
         const auto font=CreateFontW(height,width,0,0,FW_NORMAL,FALSE,FALSE,FALSE,OEM_CHARSET,
             OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,NONANTIALIASED_QUALITY,FIXED_PITCH|FF_MODERN,L"Consolas");
         const auto old=SelectObject(dc,font);
-        const auto draft=candidate_for_page(*state,17);
+        std::wstring ignored;
+        const auto draft=candidate_for_page(*state,17,ignored);
         const auto colors=draft?draft->menus:state->configuration.saved.menus;
         const std::array<std::pair<const wchar_t*,unsigned>,3> samples{{
             {L"Default text preview",colors.text_color},{L"Caller input preview",colors.input_color},
@@ -46,9 +47,10 @@ void refresh_menu_preview(State& state) {
     const auto selection=SendMessageW(state.menu_select,CB_GETCURSEL,0,0);
     const auto menu_id=SendMessageW(state.menu_select,CB_GETITEMDATA,static_cast<WPARAM>(selection),0);
     const auto level=port_value(state.menu_level);
-    const auto draft=candidate_for_page(state,17);
+    std::wstring hint;
+    const auto draft=candidate_for_page(state,17,hint);
     if(selection<0 || selection>11 || menu_id<0 || menu_id>static_cast<LRESULT>(app::MenuId::qwk) || menu_id==3 || menu_id==4 || !level || *level>999 || !draft) {
-        SetWindowTextW(state.menu_detail,L"Choose a security level from 1 to 999 and distinguishable colors.");return;
+        SetWindowTextW(state.menu_detail,!hint.empty()?hint.c_str():L"Choose a security level from 1 to 999 and distinguishable colors.");return;
     }
     app::MenuSessionSnapshot sample;
     sample.access={*level,Button_GetCheck(state.menu_sysop)==BST_CHECKED,1};

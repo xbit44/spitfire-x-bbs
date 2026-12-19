@@ -58,7 +58,8 @@ void verify_marker(const fs::path& root) {
 }
 void fixed_names(const fs::path& directory, const std::vector<std::string_view>& expected) {
     if (!fs::exists(directory)) return;
-    auto held = open_owned_directory(directory);
+    // Static help can be read by others. Retain owner, no-write and no-link checks.
+    auto held = open_owned_directory(directory, directory.filename() != "docs");
     for (const auto& name : names(held.get())) {
         const auto folded = lower(name);
         if(folded.rfind("sfxnode",0)==0&&folded.size()>12&&folded.substr(folded.size()-6)==".state"&&

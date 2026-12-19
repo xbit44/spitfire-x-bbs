@@ -261,7 +261,9 @@ app::DoorProgramResult launch(const fs::path& startup,const fs::path& node,const
             if(closed&&!exited&&socket_io){result.end=settings.can_disconnect?app::DoorEnd::game_disconnect:app::DoorEnd::returned;break;}
             if(progress)blocked=Clock::now();
             if((!to_game.empty()||!to_caller.empty())&&Clock::now()-blocked>std::chrono::seconds(30)){result.end=app::DoorEnd::backpressure_timeout;break;}
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            // Drain queued output immediately after a partial write. A short sleep
+            // can cost a full scheduler tick on every chunk on FreeBSD.
+            if(!progress||to_caller.empty())std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         if(result.end==app::DoorEnd::caller_disconnected){input.parent.reset();duplex.parent.reset();const auto grace=Clock::now()+std::chrono::seconds(5);while(!child.exited()&&Clock::now()<grace){if(auto end=channel.stop())if(*end==app::DoorEnd::shutdown||*end==app::DoorEnd::operator_terminated)break;std::this_thread::sleep_for(std::chrono::milliseconds(5));}}
         const bool natural_exit=child.exited();result.cleanup_complete=child.stop();if(WIFEXITED(child.status))result.exit_code=static_cast<std::uint32_t>(WEXITSTATUS(child.status));else result.exit_code=128+(WIFSIGNALED(child.status)?static_cast<std::uint32_t>(WTERMSIG(child.status)):0);

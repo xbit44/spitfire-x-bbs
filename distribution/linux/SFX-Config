@@ -98,7 +98,8 @@ class Management:
                 capture_output=True, text=True, timeout=20, check=True,
             )
         except (OSError, subprocess.SubprocessError) as error:
-            raise ConfigError("The SFX launcher could not open local management.") from error
+            detail = (getattr(error, "stderr", None) or "").strip()
+            raise ConfigError(detail or "Run ./spitfire-x --status and check logs/web-start.log.") from error
         try:
             url = urlsplit(result.stdout.strip())
             port = url.port
@@ -357,7 +358,7 @@ GROUPS = {
     "System": [
         ("Runtime Behavior", "system.runtime_behavior", "Edit"),
         ("Nodes", "system.nodes", "Edit"),
-        ("System Password", "system.system_password", "Web"),
+        ("SU Password", "system.system_password", "Web"),
         ("Event Sounds", "system.event_sounds", "Web")],
     "Users & Access": [
         ("Accounts", "users.accounts", "Partial"),
@@ -1044,7 +1045,7 @@ class Viewer:
         self.state = "list"
         self.key = ""
         self.review_offset = 0
-        curses.set_escdelay(180)
+        curses.set_escdelay(450)
         # Match the dashboard's muted pair. Some terminal descriptions omit dim.
         self.preview_style = curses.A_DIM
         if curses.has_colors() and curses.COLORS >= 16:
@@ -1259,7 +1260,7 @@ class Viewer:
         group,title,mode=ROUTES.get(page.route,("",page.title,""))
         info=["Arrows move. PgUp/PgDn page. Home/End jump.",
               "Enter opens a page or edits a marked setting.",
-              "R reloads saved values. Esc goes back.",
+              "R reloads saved values. Ctrl+G or Esc goes back.",
               "Review changes before Y saves. Enter cancels.",
               "Ctrl+U clears input. Saved and live values can differ."]
         if group:
@@ -1310,7 +1311,7 @@ class Viewer:
         except curses.error:
             pass
         if w<60 or h<20:
-            self.text(0,0,"Resize to at least 60x20. Esc goes back.")
+            self.text(0,0,"Resize to at least 60x20. Ctrl+G or Esc goes back.")
             self.screen.refresh()
             return
         page=self.page
@@ -1319,7 +1320,7 @@ class Viewer:
         self.text(1,18,"<<<<  "+VERSION,curses.A_DIM)
         self.text(1,max(31,w-32),self.board_name,limit=28)
         self.rule(2)
-        footer="Esc Back"
+        footer="^G/Esc Back"
         hint=""
         count=h-11
         if self.state=="list":
@@ -1341,20 +1342,20 @@ class Viewer:
                 for y,(name,_,_) in enumerate(GROUPS[row.label],6):
                     self.text(y,left+5,name,self.preview_style)
                 hint="Enter opens "+row.label+".  C Caller Editor"
-                footer=("D Dashboard   " if self.dashboard else "")+"U Updates   Enter Open   F1 Help   Esc Exit"
+                footer=("D Dashboard   " if self.dashboard else "")+"U Updates   Enter Open   F1 Help   ^G/Esc Exit"
             else:
                 hint=row.help or (row.label+"  "+row.value if row.value else GUIDE.get(page.route,""))
                 if len(terminal_text(row.label,left-2))<len(row.label):
                     hint=row.label+"  "+(row.help or row.value)
-                footer="Enter "+("Edit" if row.key else "Open" if row.link else "Details")+"   R Refresh   F1 Help   Esc Back"
+                footer="Enter "+("Edit" if row.key else "Open" if row.link else "Details")+"   R Refresh   F1 Help   ^G/Esc Back"
                 if page.route in CALLERS and "record" not in page.location:
-                    footer="F Find   Enter Open   R Refresh   F1 Help   Esc Back"
+                    footer="F Find   Enter Open   R Refresh   F1 Help   ^G/Esc Back"
             if len(page.rows)>count:
                 self.text(3,w-18,f"{page.selected+1} / {len(page.rows)}",curses.A_DIM)
         elif self.state=="updates":
             self.draw_updates(w)
             if self.update_check.result is not None:
-                footer="R Check Again   Esc Back"
+                footer="R Check Again   ^G/Esc Back"
         elif self.state in ("review","detail","help"):
             name={"review":"Review change","detail":"Details","help":"SFXConfig Help"}[self.state]
             self.text(4,4,name,curses.A_BOLD)
@@ -1368,7 +1369,7 @@ class Viewer:
             if len(lines)>count:
                 hint="Up/Down scroll   "+str(self.review_offset+1)+" / "+str(self.line_count)
             if self.state=="review":
-                footer="Y Confirm   N/Enter Cancel   Esc Back"
+                footer="Y Confirm   N/Enter Cancel   ^G/Esc Back"
         elif self.state=="choose":
             self.text(4,4,"Find: "+self.filter[-(w-12):],curses.A_BOLD)
             opts=self.options_filtered()
@@ -1378,7 +1379,7 @@ class Viewer:
             if not opts:
                 self.text(6,4,"No matching choices.")
             hint="Type to filter. Ctrl+U clears the search."
-            footer="Arrows Select   Enter Review   Esc Cancel"
+            footer="Arrows Select   Enter Review   ^G/Esc Cancel"
         else:
             d=self.draft
             self.text(4,4,d.setting.label,curses.A_BOLD)
@@ -1393,7 +1394,7 @@ class Viewer:
                 hint="Range: %s to %s"%d.setting.bounds
             elif d.setting.key=="opening_date":
                 hint="Use YYYY-MM-DD."
-            footer="Ctrl+U Clear   Enter "+("Find" if self.state=="find" else "Review")+"   Esc Cancel"
+            footer="Ctrl+U Clear   Enter "+("Find" if self.state=="find" else "Review")+"   ^G/Esc Cancel"
         self.rule(h-5)
         for y,line in enumerate(split_lines(self.notice or self.summary_error or hint,w-8)[:2],h-4):
             self.text(y,4,line,curses.A_BOLD if self.notice else curses.A_NORMAL)
@@ -1423,6 +1424,7 @@ class Viewer:
                 continue
             if isinstance(key,str):
                 key=ord(key)
+            if key==7: key=27  # Ctrl+G is a single byte even over SSH.
             h,w=self.screen.getmaxyx()
             if key==curses.KEY_RESIZE or (min(h-20,w-60)<0 and key!=27):
                 continue

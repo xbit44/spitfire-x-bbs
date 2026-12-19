@@ -11,12 +11,12 @@ namespace {
 namespace app = application;
 namespace install = installation;
 using Kind = app::DurableJournalKind;
-const wchar_t* leaf(Kind kind) { return kind == Kind::runtime ? L"SFXRuntime.log" : kind == Kind::callers ? L"CALLERS.LOG" : L"HEYSYSOP.LOG"; }
-std::wstring base_name(Kind kind) { return kind==Kind::runtime ? L"SFXRuntime" : kind==Kind::callers ? L"CALLERS" : L"HEYSYSOP"; }
-std::string header(Kind kind) { return kind==Kind::runtime ? "" : kind == Kind::callers ? "; SFX CALLERS.LOG v1\r\n" : "; SFX HEYSYSOP.LOG v1\r\n"; }
+const wchar_t* leaf(Kind kind) { return kind==Kind::system ? L"system.log" : kind==Kind::runtime ? L"SFXRuntime.log" : kind == Kind::callers ? L"CALLERS.LOG" : L"HEYSYSOP.LOG"; }
+std::wstring base_name(Kind kind) { return kind==Kind::system ? L"system" : kind==Kind::runtime ? L"SFXRuntime" : kind==Kind::callers ? L"CALLERS" : L"HEYSYSOP"; }
+std::string header(Kind kind) { return kind==Kind::system ? "; SFX SYSTEM.LOG v1\r\n" : kind==Kind::runtime ? "" : kind == Kind::callers ? "; SFX CALLERS.LOG v1\r\n" : "; SFX HEYSYSOP.LOG v1\r\n"; }
 std::size_t slot(Kind kind) {
-    install::require(kind == Kind::callers || kind == Kind::attention || kind==Kind::runtime, "journal_kind_invalid");
-    return kind == Kind::callers ? 0U : kind==Kind::attention ? 1U : 2U;
+    install::require(kind == Kind::callers || kind == Kind::attention || kind==Kind::runtime||kind==Kind::system, "journal_kind_invalid");
+    return kind == Kind::system ? 3U : kind == Kind::callers ? 0U : kind==Kind::attention ? 1U : 2U;
 }
 app::JournalFileState state(HANDLE handle) {
     LARGE_INTEGER size{};
@@ -191,17 +191,17 @@ public:
     }
     std::filesystem::path root_;
     std::wstring owner_;
-    std::array<install::Handle, 3> files_;
-    std::array<std::size_t,3> retention_{10,10,10};
-    std::array<bool,3> prune_needed_{true,true,true};
+    std::array<install::Handle, 4> files_;
+    std::array<std::size_t,4> retention_{10,10,10,10};
+    std::array<bool,4> prune_needed_{true,true,true,true};
 };
 WindowsDurableJournalFiles::WindowsDurableJournalFiles(std::filesystem::path root, std::wstring owner)
     : impl_(std::make_unique<Impl>(std::move(root), std::move(owner))) {}
 WindowsDurableJournalFiles::~WindowsDurableJournalFiles() = default;
 bool WindowsDurableJournalFiles::configure(const app::LoggingConfiguration& value) noexcept {
     if (!app::valid_logging_configuration(value)) return false;
-    const std::array<std::size_t,3> next{value.callers.archives,value.attention.archives,value.runtime.archives};
-    if (impl_->retention_!=next) { impl_->retention_=next; impl_->prune_needed_={true,true,true}; }
+    const std::array<std::size_t,4> next{value.callers.archives,value.attention.archives,value.runtime.archives,10};
+    if (impl_->retention_!=next) { impl_->retention_=next; impl_->prune_needed_={true,true,true,true}; }
     return true;
 }
 std::optional<app::JournalFileState> WindowsDurableJournalFiles::inspect(Kind kind) {

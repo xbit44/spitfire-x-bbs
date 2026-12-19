@@ -114,6 +114,11 @@ def stage(project, build, starters, starter_source, asset_tar, output, revision,
         (base / name).write_bytes((project / "distribution/linux" / name).read_bytes())
     (base / "README.txt").write_bytes(readme)
     (base / "package-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    import runpy
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'linux/ready_payload.py'))['ready_payload'](base, manifest)
+    (base / 'MANUAL-INSTALL.txt').write_bytes((project / 'distribution/freebsd/MANUAL-INSTALL.txt').read_bytes())
+    (base / 'spitfirex').write_bytes((project / 'distribution/freebsd/spitfirex').read_bytes())
+    (base / 'spitfirex').chmod(0o644)
     with tarfile.open(filename, "w:gz", compresslevel=5) as tar:
         tar.add(base, arcname=base.name)
     print(f"Staged {len(payload)} checked files in {filename}")

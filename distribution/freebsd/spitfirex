@@ -1,0 +1,30 @@
+#!/bin/sh
+# PROVIDE: spitfirex
+# REQUIRE: NETWORKING LOGIN
+# KEYWORD: shutdown
+# Install root-owned in /usr/local/etc/rc.d only after reviewing MANUAL-INSTALL.txt.
+. /etc/rc.subr
+name=spitfirex
+rcvar=spitfirex_enable
+load_rc_config "$name"
+: ${spitfirex_enable:=NO}
+: ${spitfirex_account:=sfx}
+: ${spitfirex_root:=/usr/local/sfx}
+pidfile=/var/run/spitfirex.pid
+command="$spitfirex_root/bin/sfxweb"
+start_cmd=spitfirex_start
+spitfirex_start()
+{
+    case "$spitfirex_root" in /*) ;; *) echo "Use an absolute board folder"; return 1 ;; esac
+    uid=$(id -u "$spitfirex_account") || return 1
+    [ "$uid" -gt 0 ] || { echo "Choose a non-root board account"; return 1; }
+    [ -x "$command" ] && [ -f "$spitfirex_root/config/sfx.conf" ] ||
+        { echo "Finish setup with ./spitfire-x before enabling the service"; return 1; }
+    umask 077
+    /usr/sbin/daemon -S -T spitfirex -p "$pidfile" -u "$spitfirex_account" \
+        "$command" --root "$spitfirex_root" --tzdata "$spitfirex_root/bin/tzdata" --port 0 --service || return 1
+    sleep 1
+    [ -n "$(check_pidfile "$pidfile" "$command")" ] ||
+        { echo "Check logs/system.log and /var/log/messages"; return 1; }
+}
+run_rc_command "$1"

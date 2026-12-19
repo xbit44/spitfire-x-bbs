@@ -23,7 +23,7 @@ inline constexpr std::array<Route, 32> routes{{
     {L"ftn.networks", L"FTN Networking", L"Networks", 29},
     {L"system.runtime_behavior", L"System", L"Runtime Behavior", 14},
     {L"system.nodes", L"System", L"Nodes", 1},
-    {L"system.system_password", L"System", L"System Password", 7},
+    {L"system.system_password", L"System", L"SU Password", 7},
     {L"users.accounts", L"Users & Access", L"Accounts", 6},
     {L"users.security_levels", L"Users & Access", L"Security Levels", 8},
     {L"users.new_user_registration", L"Users & Access", L"New User Registration", 15},

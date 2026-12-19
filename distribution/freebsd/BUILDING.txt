@@ -11,7 +11,14 @@ under FreeBSD install and controls.
 Build the source
 ----------------
 Use FreeBSD 15.1 amd64 with the base Clang and OpenSSL, CMake and GNU Make.
-Ninja is an optional generator. Python 3 runs the launcher and Sysop console.
+Ninja is an optional generator. The spitfire-x and sfx-top
+launchers use /bin/sh. The Sysop console and prepare-sfx need Python 3.9+
+with curses. See MANUAL-INSTALL.txt for an install without staging.
+
+CMake checks installed curl with OpenSSL HTTPS and libarchive with ZIP.
+Check the configure messages to see which libraries passed. A missing or
+incompatible library selects the bundled copy. For a standalone build,
+use -DSFX_PREFER_SYSTEM_CURL=OFF -DSFX_PREFER_SYSTEM_LIBARCHIVE=OFF.
 
     mkdir build
     cd build
@@ -57,3 +64,5 @@ libdosbox.so.2 and COPYING in a directory and pass
 To assemble the SFX release TAR and its upgrade manifest, run
 distribution/freebsd/stage-package.py --help. That workflow takes the
 checked Linux asset TAR and the matching FreeBSD starter and DOS inputs.
+
+See MANUAL-INSTALL.txt for direct installation, library checks and commands.

@@ -561,7 +561,7 @@ const configPageGroups={
  'security.connection_limits':[['Connections from one address',['source_limit']],['Address exceptions',['source_exceptions']]],
  'security.throttle_recovery':[['Review a temporary login delay',['scope','subject']]],
  'security.clamav':[['Caller upload scan policy',['scan_uploads']]],
- 'security.web_access':[['LAN management listener',['enabled','address','server_name','port']],['Allowed Sysop addresses',['approved']],['Certificate on the Linux computer',['custom_certificate','certificate_path','key_path','regenerate']],['Current LAN sessions',['end_sessions']]],
+ 'security.web_access':[['LAN management listener',['enabled','address','server_name','port']],['Allowed Sysop addresses',['approved']],['Certificate on the board host',['custom_certificate','certificate_path','key_path','regenerate']],['Current LAN sessions',['end_sessions']]],
  'tools.backup_schedule':[['Schedule',['enabled','weekday','hour','minute']],['Backup destination and retention',['destination','retained']]],
  'tools.scheduled_jobs':[
   ['Command',['event_name','event_enabled','event_program','event_directory','event_arguments']],
@@ -587,7 +587,7 @@ const configPurpose={
  'ftn.networks':'Choose a network and its related settings. Apply to Draft and final Save FTN Settings are separate steps.',
  'system.runtime_behavior':'Choose the existing Linux hosting behavior. Saving a choice does not bypass host or ownership checks.',
  'system.nodes':'Choose the number of caller nodes. Read the saved/active status before restarting the BBS.',
- 'system.system_password':'Replace the permanent System Password using this dedicated editor. Password text is never kept as a draft.',
+ 'system.system_password':'Replace the SU Password using this dedicated editor. Password text is never kept as a draft.',
  'system.event_sounds':'Assign WAV files from the Linux BBS computer. Preview, saving assignments and browser sound permission are separate.',
  'users.accounts':'Find a caller by name or number. Confirm the selected caller before account or password actions.',
  'users.security_levels':'Choose a level or the new-user/Sysop policy. Protected changes retain their existing review.',
@@ -1015,7 +1015,7 @@ async function api(path,body){
 }
 function element(tag,text,className){const node=document.createElement(tag);node.textContent=text;if(className)node.className=className;return node;}
 function nodePresentation(data,running){return {logon:!!running&&data?.ready===true,label:data?.connected?data.caller||'Logging in':!running?'Offline':data?.enabled===false?'Disabled':data?.ready?'Waiting for caller':data?.activity||(data?.available===false?'Unavailable':'Not ready')};}
-function showRecoveryNotice(state){if(state.recovery_required)notice('Recovery required: '+state.diagnostic+'. Open BBS Health Check or Backup & Restore.');else if($('notice').textContent.startsWith('Recovery required: '))notice('');}
+function showRecoveryNotice(state){if(state.recovery_required)notice(state.diagnostic==='configuration_missing'?'Recovery required: config/sfx.conf is missing, but existing board data or settings were found. Stop SFX and restore the matching configuration from backup. For a new test, extract into an empty directory.':'Recovery required: '+state.diagnostic+'. Open BBS Health Check or Backup & Restore.');else if($('notice').textContent.startsWith('Recovery required: '))notice('');}
 async function refresh(){
   if(!authenticated)return;
   void ftnRenew();void ftnPollImport();
@@ -1028,7 +1028,7 @@ async function refresh(){
     if(!terminalBusy)await refreshNodeTerminal();
     await cpRefreshView();await cpRefreshCallers();await cpRefreshObservations();await cpRefreshBinkp();await cpRefreshMonitor();await fmCheck();await botgateRefreshFeed();
     $('checked').textContent='Updated '+new Date().toLocaleTimeString();$('connection').textContent=location.protocol==='https:'?'LAN controls':'Local controls';showRecoveryNotice(state);await refreshOffline();
-  }catch(error){$('connection').textContent='Connection unavailable';if(error.status===401)lockWebAccess();notice(error.status===401?(location.protocol==='https:'?'Your session ended. Sign in with the System Password again.':'Your session ended. Open the Spitfire-X launcher again.'):error.message);}
+  }catch(error){$('connection').textContent='Connection unavailable';if(error.status===401)lockWebAccess();notice(error.status===401?(location.protocol==='https:'?'Your session ended. Sign in with the SU Password again.':'Your session ended. Open the Spitfire-X launcher again.'):error.message);}
 }
 function setDirty(value){dirty=value;$('clear-desktop-client').disabled=busy||saving||offlineBusy||maintenanceActive||board?.can_save===false||!!mainPending;doorCatalogControls();$('reload-board').disabled=busy||hasDraft();$('save-board').disabled=(!dirty&&!mainPending)||busy||(board?.can_save===false&&!mainPending);$('save-board').textContent=mainPending?(systemPasswordRoute(route)?'Review Password Status':accountRoute(route)?'Review Saved Account':securityRoute(route)?'Review Saved Policy':'Reconcile Save'):throttleRoute(route)?'Clear Login Delay...':route==='connections.external_client'?'Save Client':'Save';$('discard-board').disabled=!dirty||busy||!!mainPending;$('save-state').textContent=dirty?'Unsaved changes':board?.activation||'';statisticsControls();recordControls();fieldControls();jobControls();avControls();messageControls();accountControls();systemPasswordControls();throttleControls();jobControls();offlineControls();catalogControls();fileCatalogControls();doorFieldVisibility();doorPilotControls();configPresentationControls();botgateControls();keepDraft();}
 function formValues(){const values={};for(const field of board?.fields||[]){const control=$('field-'+field.key);values[field.key]=field.type==='checkbox'?(field.disabled_by&&$('field-'+field.disabled_by).checked?false:control.checked):field.type==='optional_number'?((field.disabled_by&&$('field-'+field.disabled_by).checked)||(field.enabled_by&&!$('field-'+field.enabled_by).checked)||control.value===''?null:Number(control.value)):field.type==='number'||field.type==='select'?Number(control.value):control.value;}return values;}
@@ -1090,7 +1090,7 @@ function renderForm(current){
     if(field.type==='select'){for(const choice of field.choices){const option=element('option',choice.label);option.value=choice.value;control.append(option);}}
     else if(field.type==='checkbox')control.type='checkbox';else if(field.type==='number'||field.type==='optional_number'){control.type='number';control.min=field.minimum;control.max=field.maximum;control.step='1';control.required=field.type==='number';}
     else{if(field.type==='password')control.type='password';control.maxLength=field.maximum;control.autocomplete='off';if(field.type==='multiline')control.rows=5;}
-    if(field.key==='time_zone'){control.setAttribute('list','bbs-time-zones');control.placeholder='Type a city or region';}if(field.type==='checkbox'){control.checked=field.value;label.className='checkbox-label';label.prepend(control);$('config-fields').append(label);}else{control.value=field.value??'';$('config-fields').append(label,control);}
+    if(field.key==='time_zone'){control.setAttribute('list','bbs-time-zones');control.placeholder='Type a city or region';}if(field.type==='checkbox'){control.checked=field.value;label.className='checkbox-label';label.prepend(control);$('config-fields').append(label);}else{control.value=field.value??'';$('config-fields').append(label,control);if(field.key==='time_zone')mountZonePicker(control);}
     const help=element('p',field.help,'field-help');help.id=id+'-help';control.setAttribute('aria-describedby',help.id);if(field.help)$('config-fields').append(help);
     const active=current.active_fields.find(item=>item.key===field.key);if(active&&active.value!==field.value){const value=active.type==='optional_number'&&active.value===null?'Off':active.type==='checkbox'?(active.value?'Yes':'No'):active.type==='select'?(active.choices.find(choice=>choice.value===active.value)?.label||active.value):active.value;const activeValue=element('p','Currently active: '+value,'active-value');if(!doorCatalogRoute(current.route))activeValue.id=id+'-active';$('config-fields').append(activeValue);}
     control.disabled=!!field.readonly;control.addEventListener('input',formChanged);control.addEventListener('change',formChanged);
@@ -1110,6 +1110,15 @@ async function showPage(target,nextRoute=route,nextRecord=null,nextSearch=null){
 function fieldControls(){for(const field of board?.fields||[]){const control=$('field-'+field.key),off=(field.disabled_by&&$('field-'+field.disabled_by).checked)||(field.enabled_by&&!$('field-'+field.enabled_by).checked);control.disabled=busy||saving||offlineBusy||!!offline?.active||maintenanceActive||!!mainPending||(board?.can_save===false)||!!field.readonly||!!off;if(field.type==='optional_number')control.required=!off&&!field.allow_empty;control.updateCalendar?.();}}
 function lockBoard(value){saving=value;fieldControls();for(const id of ['dirty-save','dirty-discard','dirty-cancel','control-tab','config-tab'])$(id).disabled=value;$('dirty-discard').disabled=value||!!qwkPending||!!mainPending||messageUnresolved()||!!doorCatalogState.create?.pending;qwkControls();statisticsControls();recordControls();avControls();messageControls();accountControls();systemPasswordControls();throttleControls();botgateControls();}
 async function saveBoard(){if(!board||busy||offlineBusy||offline?.active||maintenanceActive||(!mainPending&&(board.can_save===false||!$('board-form').reportValidity())))return false;
+  if(route==='connections.telnet_ssh'){
+    for(const [key,label] of [['telnet_address','Telnet'],['ssh_address','SSH']]){
+      const control=$('field-'+key),octets=control.value.split('.');
+      if(octets.length!==4||octets.some(x=>!/^(0|[1-9]\d{0,2})$/.test(x)||Number(x)>255)){
+        $('config-result').textContent=label+' listen address needs a numeric IPv4 address, such as 127.0.0.1. Hostnames and IPv6 are unsupported. Your edits have been kept.';
+        control.focus();return false;
+      }
+    }
+  }
   if(externalEventsRoute(route)&&Object.keys(eventCalendarChoices).some(key=>!$('field-'+key).requireCalendar()))return false;
   busy=true;lockBoard(true);++boardLoad;setDirty(dirty);try{
     if(doorCatalogRoute(route))return await saveDoorCatalog();
@@ -1133,7 +1142,7 @@ async function saveBoard(){if(!board||busy||offlineBusy||offline?.active||mainte
       catch(error){board.can_save=false;board.readback_failed=true;setDirty(true);throw new Error(error.message+' Use Discard Changes to read the saved boot choice. This save will not be repeated.');}
     }
     if(route==='security.web_access'){
-      if(!await offlineAsk('Save Web Access?',candidate.values.enabled?'Allow only the listed IP addresses to use HTTPS controls with the System Password.':'Turn LAN controls off. The local launcher and BBS callers remain available.',candidate.values.regenerate?'This replaces the generated certificate. Verify its new fingerprint before trusting it.':candidate.values.certificate_path?'This imports a certificate and private key from the selected Linux files. Check the resulting fingerprint.':'Address changes may end your LAN session. Use the local launcher to recover access.','Save Web Access'))return false;
+      if(!await offlineAsk('Save Web Access?',candidate.values.enabled?'Allow only the listed IP addresses and networks to use HTTPS controls with the SU Password.':'Turn LAN controls off. The local launcher and BBS callers remain available.',candidate.values.regenerate?'This replaces the generated certificate. Verify its new fingerprint before trusting it.':candidate.values.certificate_path?'This imports a certificate and private key from the selected server files. Check the resulting fingerprint.':'Address changes may end your LAN session. Use the local launcher to recover access.','Save Web Access'))return false;
       try{const result=await api('/api/config/page/security.web_access',candidate);setDirty(false);await loadAfterKnownSave(result.detail||'Saved.');await refresh();return true;}
       catch(error){board.can_save=false;board.readback_failed=true;throw new Error(error.message+' Use Discard Changes to reload the saved settings and certificate fingerprint before another Save. This request will not be repeated.');}
     }
@@ -1159,7 +1168,7 @@ function throttleControls(){
 }
 function answerThrottle(accepted){const resolve=throttleConfirmation;throttleConfirmation=null;$('throttle-dialog').close();if(resolve)resolve(accepted);}
 async function clearLoginDelay(){
-  const request=formValues(),names=['Source IP: ','Account ID: ','Shared System Password delay','Shared BBS login delay'];
+  const request=formValues(),names=['Source IP: ','Account ID: ','Shared SU Password delay','Shared BBS login delay'];
   $('throttle-target').textContent=names[request.scope]+(request.scope<2?request.subject:'');
   if(!await new Promise(resolve=>{throttleConfirmation=resolve;$('throttle-dialog').showModal();}))return false;
   try{
@@ -1176,7 +1185,7 @@ function systemPasswordControls(){
   const locked=busy||saving,enabled=systemPasswordRoute(route)&&board?.can_save;
   for(const id of ['system-password','system-password-confirm'])$(id).disabled=locked||!enabled||!!mainPending;
   $('system-password-save').disabled=locked||(!mainPending&&(!enabled||!dirty));
-  $('system-password-save').textContent=mainPending&&systemPasswordRoute(route)?'Review Password Status':'Replace System Password';
+  $('system-password-save').textContent=mainPending&&systemPasswordRoute(route)?'Review Password Status':'Replace SU Password';
   $('system-password-clear').disabled=locked||!!mainPending||!dirty;
   $('system-password-refresh').disabled=locked||!!mainPending||dirty;
 }
@@ -1190,7 +1199,7 @@ async function saveSystemPassword(){
   const accepted=await new Promise(resolve=>{systemPasswordConfirmation=resolve;$('system-password-dialog').showModal();});if(!accepted)return false;
   const request={revision:board.revision,password:$('system-password').value,confirmation:$('system-password-confirm').value};clearSystemPasswords();setDirty(false);
   try{
-    if(!request.password||request.password.length>128||request.password!==request.confirmation)throw new Error('Enter the same permanent System Password twice. Password fields were cleared.');
+    if(!request.password||request.password.length>128||request.password!==request.confirmation)throw new Error('Enter the same SU Password twice. Password fields were cleared.');
     mainPending={action:'system_password',revision:request.revision};keepDraft();systemPasswordControls();
     let result;try{result=await api('/api/config/page/system.system_password',request);}catch(error){
       if(error.response?.committed===true)result=error.response;
@@ -1657,7 +1666,7 @@ window.addEventListener('pagehide',keepDraft);
 let webRefreshTimer=null;
 async function connectWeb(){try{const token=location.hash.startsWith('#launch=')?location.hash.slice(8):'';if(location.hash)history.replaceState(null,'',location.pathname);
   const session=token?await api('/api/launch',{token}):await api('/api/session');csrf=session.csrf;draftKey=/^[a-f0-9]{64}$/.test(session.draft_scope)?'sfx-draft-'+session.draft_scope:'';authenticated=true;$('locked').hidden=true;$('workspace').hidden=false;await loadRoutes();await refresh();if(draftKey&&!maintenanceActive){const retained=retainedDraft();if(retained){restoringDraft=true;try{await showPage('config',retained.route,retainedRecord(retained),retainedSearch(retained));restoreDraft(retained);}finally{restoringDraft=false;}keepDraft();}}if(!webRefreshTimer)webRefreshTimer=setInterval(()=>{refresh();if(page==='config'&&route==='security.clamav'&&(!antivirus||antivirus.active||antivirus.queued))refreshAntivirus();},2000);
-}catch(error){$('locked').hidden=false;const lan=location.protocol==='https:';$('lan-login').hidden=!lan;$('local-launch-help').hidden=lan;$('connection').textContent='Not connected';notice(error.status===401?(lan?'Sign in with the System Password to continue.':'Open the Spitfire-X launcher to continue.'):error.message);} }
+}catch(error){$('locked').hidden=false;const lan=location.protocol==='https:';$('lan-login').hidden=!lan;$('local-launch-help').hidden=lan;$('connection').textContent='Not connected';notice(error.status===401?(lan?'Sign in with the SU Password to continue.':'Open the Spitfire-X launcher to continue.'):error.message);} }
 $('lan-login').addEventListener('submit',async event=>{
   event.preventDefault();const field=$('lan-password'),button=$('lan-signin');button.disabled=true;
   try{await api('/api/login',{password:field.value});field.value='';await connectWeb();}
@@ -3009,20 +3018,48 @@ window.addEventListener('pagehide',soundClear);
 let setupLoaded=false,setupReading=false,setupSending=false,setupUncertain=false,setupAccess=0;
 const setupFields=['bbs_name','time_zone','nodes','bind_address','telnet_port','ssh_enabled','ssh_port','strong_passwords','sysop_name','sysop_password','system_password'];
 function setupClearSecrets(){++setupAccess;$('setup-sysop_password').value='';$('setup-system_password').value='';$('setup-sysop-confirm').value='';$('setup-system-confirm').value='';}
-function setupControls(){for(const key of setupFields)$('setup-'+key).disabled=setupSending||setupUncertain;$('setup-sysop-confirm').disabled=$('setup-system-confirm').disabled=setupSending||setupUncertain;$('setup-submit').disabled=setupSending||setupUncertain;$('setup-check').disabled=setupSending;}
+function setupControls(){
+  $('setup-time_zone').zoneControls?.forEach(c=>c.disabled=setupSending||setupUncertain);
+  passwordHelp();for(const key of setupFields)$('setup-'+key).disabled=setupSending||setupUncertain;$('setup-sysop-confirm').disabled=$('setup-system-confirm').disabled=setupSending||setupUncertain;$('setup-submit').disabled=setupSending||setupUncertain;$('setup-check').disabled=setupSending;}
 async function setupRefresh(state){
   const required=state.setup_required&&!state.recovery_required,wasOpen=!$('first-run').hidden;$('first-run').hidden=!required;
   if(!required){if(wasOpen){setupLoaded=false;$('control-tab').disabled=false;$('panel').hidden=page!=='panel';$('config').hidden=page!=='config';}return false;}$('panel').hidden=$('config').hidden=true;$('config-tab').disabled=$('control-tab').disabled=true;
   $('connection').textContent='Local controls';$('bbs-state').textContent='Setup required';$('start').disabled=true;if(setupLoaded||setupReading)return true;setupReading=true;const access=setupAccess;
-  try{await loadTimeZones();const data=await api('/api/setup');if(access!==setupAccess||!authenticated)return true;if(!data.required){setupLoaded=false;await refresh();return true;}for(const [key,value] of Object.entries(data.defaults)){const input=$('setup-'+key);if(input.type==='checkbox')input.checked=value;else input.value=String(value);}setupLoaded=true;setupControls();}
+  try{await loadTimeZones();const data=await api('/api/setup');if(access!==setupAccess||!authenticated)return true;if(!data.required){setupLoaded=false;await refresh();return true;}for(const [key,value] of Object.entries(data.defaults)){const input=$('setup-'+key);if(input.type==='checkbox')input.checked=value;else input.value=String(value);}const zone=$('setup-time_zone');
+    if(systemZone && !data.recovery_required && !data.diagnostic?.includes('staged'))zone.value=systemZone;
+    mountZonePicker(zone);setupLoaded=true;setupControls();}
   catch(error){$('setup-result').textContent=error.message;if(error.status===401)lockWebAccess();}finally{setupReading=false;}return true;
 }
 async function setupSubmit(event){event?.preventDefault();if(setupSending||setupUncertain||!authenticated||!$('setup-form').reportValidity())return;
-  if($('setup-sysop_password').value!==$('setup-sysop-confirm').value||$('setup-system_password').value!==$('setup-system-confirm').value){$('setup-result').textContent='The repeated passwords must match. Nothing was sent.';return;}
+  const fail=(field,detail)=>{setupClearSecrets();$('setup-result').textContent=detail+' Nothing was sent. Enter both passwords again.';$('setup-'+field).focus();};
+  for(const [key,label] of [['sysop','Login Password'],['system','SU Password']]){
+    const password=$('setup-'+key+'_password').value;
+    if(password!==$('setup-'+key+'-confirm').value)return fail(key+'_password',label+' and Confirm '+label+' must match.');
+    if(password.length<($('setup-strong_passwords').checked?15:4)||/[^\x20-\x7e]/.test(password))return fail(key+'_password',label+' needs '+($('setup-strong_passwords').checked?15:4)+' to 128 printable ASCII characters.');
+  }
+  if(!zoneNames.includes($('setup-time_zone').value))return fail('time_zone','Choose a listed BBS time zone.');
+  const octets=$('setup-bind_address').value.split('.');
+  if(octets.length!==4||octets.some(x=>!/^(0|[1-9]\d{0,2})$/.test(x)||Number(x)>255))return fail('bind_address','Enter a numeric IPv4 listen address such as 127.0.0.1. Hostnames and IPv6 are unsupported here.');
+  if($('setup-ssh_enabled').checked&&$('setup-ssh_port').valueAsNumber===$('setup-telnet_port').valueAsNumber)return fail('ssh_port','SSH and Telnet need different ports.');
   const request={};for(const key of setupFields){const input=$('setup-'+key);request[key]=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;}
   setupClearSecrets();const access=setupAccess;setupSending=true;setupControls();$('setup-result').textContent='Completing first-run setup...';
   try{const result=await api('/api/setup',request);if(access!==setupAccess||!authenticated)return;$('setup-result').textContent=result.detail;await setupCheck();}
-  catch(error){if(access!==setupAccess)return;setupUncertain=true;$('setup-result').textContent=error.message+' Check Setup Result before trying again. Password fields have been cleared.';if(error.status===401)lockWebAccess();}
+  catch(error){if(access!==setupAccess)return;const code=error.response?.diagnostic;
+    const known={
+      sysop_name_invalid:['sysop_name','Enter a valid Sysop Name.'],
+      configuration_invalid:['bbs_name','Review the BBS name, number of nodes and listener settings.'],
+      bbs_time_zone_invalid:['time_zone','Choose a listed BBS time zone.'],
+      sysop_password_rejected:['sysop_password','Login Password rejected. Avoid common passwords and names.'],
+      system_password_rejected:['system_password','SU Password rejected. Keep the original Sysop Name and Login Password. Choose a different SU Password.'],
+      staged_sysop_password_rejected:['sysop_password','Enter the original Login Password to resume setup.'],
+      staged_sysop_identity_mismatch:['sysop_name','Enter the original Sysop Name to resume setup.'],
+      system_password_resume_rejected:['system_password','Enter the original SU Password to resume setup.'],
+      strong_password_blocklist_unavailable:['strong_passwords','Strong password list unavailable. Check the installed password list and its permissions.'],
+      published_configuration_does_not_match_resume:['bbs_name','Resume with your original board settings.']
+    }[code];
+    setupUncertain=!known;
+    $('setup-result').textContent=(known?known[1]:error.message+(code?' ('+code+')':'')+' Check Setup Result before trying again.')+' Password fields have been cleared.';
+    if(known)queueMicrotask(()=>$('setup-'+known[0]).focus());if(error.status===401)lockWebAccess();}
   finally{request.sysop_password='';request.system_password='';setupSending=false;setupControls();}
 }
 async function setupCheck(){const access=setupAccess;try{const state=await api('/api/status');if(access!==setupAccess||!authenticated)return;
@@ -3050,10 +3087,58 @@ async function selectContentsRestore(){
 }
 $('contents-select').onclick=selectContentsRestore;
 
-let timeZonesLoaded=false;
+function passwordHelp(){
+  $('password-rules').textContent=$('setup-strong_passwords').checked?
+    'Both passwords need 15 to 128 printable ASCII characters. Avoid common passwords and names.':
+    'Use 4 to 128 printable ASCII characters for each password.';
+}
+$('setup-strong_passwords').onchange=passwordHelp;
+const closeButton=$('shutdown-sfx');
+closeButton.hidden=location.protocol!=='http:';
+closeButton.onclick=async()=>{
+  if(!authenticated||setupSending||!confirm('Close local SFX management? Stop the BBS first. Unsaved changes will be lost.'))return;
+  closeButton.disabled=true;
+  try{
+    await api('/api/management/close',{});
+    clearInterval(webRefreshTimer);authenticated=false;setupClearSecrets();
+    $('workspace').replaceChildren(element('p','Management is closing. Run ./spitfire-x to reopen it.'));
+  }catch(error){$('shutdown-result').textContent=error.message;closeButton.disabled=false;}
+};
+let timeZonesLoaded=false,zoneNames=[],systemZone='';
+function mountZonePicker(input){
+  if(input.zoneControls){input.updateZone();return;}
+  const panel=element('div','','zone-picker'),region=element('select',''),city=element('select',''),clock=element('span','');
+  region.setAttribute('aria-label','Region');city.setAttribute('aria-label','City or zone');
+  const system=element('button','Use System Time Zone'),utc=element('button','Use UTC');
+  system.type=utc.type='button';
+  input.zoneControls=[region,city,system,utc];input.zoneControls.forEach(c=>c.disabled=input.disabled);
+  const group=z=>z.includes('/')?z.split('/')[0]:'Other';
+  region.add(new Option('Region',''));
+  for(const key of [...new Set(zoneNames.map(group))].sort())region.add(new Option(key,key));
+  const fill=()=>{
+    city.replaceChildren(new Option('City or zone',''));
+    for(const z of zoneNames.filter(z=>group(z)===region.value))
+      city.add(new Option(z.slice(z.indexOf('/')+1).replaceAll('_',' '),z));
+  };
+  const tick=()=>{
+    if(!zoneNames.includes(input.value)){clock.textContent='Choose a matching time zone.';return;}
+    try{clock.textContent=new Date().toLocaleString(undefined,{timeZone:input.value,timeZoneName:'short'});}
+    catch{clock.textContent='Clock preview unavailable for this zone.';}
+  };
+  input.updateZone=()=>{region.value=zoneNames.includes(input.value)?group(input.value):'';fill();city.value=input.value;tick();};
+  const choose=z=>{if(!z||input.disabled)return;input.value=z;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));};
+  region.onchange=fill;city.onchange=()=>choose(city.value);
+  utc.onclick=()=>choose('Etc/UTC');system.onclick=()=>choose(systemZone);
+  system.hidden=!systemZone;
+  panel.append(region,city,system,utc,clock);
+  if(!systemZone)panel.append(element('span','System zone unavailable. Choose a zone or use UTC.'));
+  input.after(panel);input.addEventListener('input',input.updateZone);input.updateZone();
+  const timer=setInterval(()=>{if(!input.isConnected)clearInterval(timer);else if(input.getClientRects().length)tick();},1000);
+}
 async function loadTimeZones(){
   if(timeZonesLoaded)return;
-  const zones=await api('/api/config/time-zones');
+  const zones=await api('/api/config/time-zones');zoneNames=zones;
+  try{const host=await api('/api/config/system-time-zone');if(zones.includes(host.zone))systemZone=host.zone;}catch(error){if(error.status===401)throw error;}
   const list=$('bbs-time-zones');list.replaceChildren();
   for(const zone of zones){const option=element('option',zone.replaceAll('_',' '));option.value=zone;list.append(option);}
   timeZonesLoaded=true;

@@ -102,6 +102,26 @@ struct OperationalConfigurationParseResult {
 
 ConfigurationValidation validate_operational_configuration(
     const OperationalConfiguration& configuration);
+// Use only fixed labels and hints. Never include a submitted field value.
+inline std::string configuration_hint(const ConfigurationError& e) {
+    const auto& f=e.field;
+    if (f=="telnet_bind" || f=="ssh_bind")
+        return std::string(f=="telnet_bind"?"Telnet":"SSH")+
+            " listen address needs a numeric IPv4 address. Use 127.0.0.1 for local access. Hostnames and IPv6 are unsupported here.";
+    if (f=="telnet_port" || f=="ssh_port" || f=="finger_port")
+        return std::string(f=="ssh_port"?"SSH":f=="telnet_port"?"Telnet":"Finger")+
+            (e.code=="listener_endpoint_conflict"?" port overlaps another listener. Choose a different port.":" port must be 1 to 65535.");
+    if (f=="logical_nodes") return "Number of nodes must be 1 to 128.";
+    if (f=="bbs_name") return "BBS name needs printable ASCII text within the displayed limit.";
+    if (f=="bbs_time_zone") return "BBS time zone must be selected from the installed list.";
+    if (f=="caller_afk_minutes") return "Caller idle limit must be 2 to 1440 minutes.";
+    if (f=="login_afk_seconds") return "Login idle limit must be 30 to 600 seconds.";
+    if (f=="menus") return "Choose visible menu colors and a contrasting selection background.";
+    if (f=="botgate") return "Check BotGate timeout and policy settings before saving.";
+    if (f=="logging") return "Log sizes and archive counts must be 1 to 100.";
+    if (f=="connection_policy") return "Check connection limits and remove invalid or duplicate address exceptions.";
+    return "Check "+f+" ("+e.code+"). Reload saved settings before retrying.";
+}
 OperationalConfigurationParseResult parse_operational_configuration(
     std::string_view serialized);
 std::string serialize_operational_configuration(

@@ -173,3 +173,11 @@ Spitfire-X BBS [VERSION]
         provides SFX's SSH support. More thanks and software credits are
         in the Sysop Wiki at Docs\Sysop\wiki.html.
 
+
+Login Password signs you into the BBS. SU Password authorizes Sysop actions.
+See Logs\system.log for startup, listeners, errors and shutdown.
+
+        Listener setup
+        Use numeric IPv4 addresses for Telnet and SSH. For a local test
+        enter 127.0.0.1 and choose different ports, such as 2323 and
+        2222. Check the named field in the error message, then save.

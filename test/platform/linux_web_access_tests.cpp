@@ -25,6 +25,16 @@ int main(int argc,char** argv){try{
     auto low_port=request;low_port["port"]=443;check(web::parse_web_access(low_port).port==443,"optional low port remains selectable; native bind authority checked separately");
     auto invalid=request;invalid["approved"]=nlohmann::json::array();refuses([&]{web::parse_web_access(invalid);});invalid=request;invalid["approved"].push_back("192.168.1.12");refuses([&]{web::parse_web_access(invalid);});
     invalid=request;invalid["trusted_proxy"]=true;refuses([&]{web::parse_web_access(invalid);});
+    auto networks=request;
+    networks["approved"]={"192.168.10.128/25","fd00:1::/64"};
+    const auto allowed=web::parse_web_access(networks);
+    check(web::web_ip_allowed(allowed,"192.168.10.128") && web::web_ip_allowed(allowed,"192.168.10.255") &&
+          !web::web_ip_allowed(allowed,"192.168.10.127") && !web::web_ip_allowed(allowed,"192.168.11.128") &&
+          web::web_ip_allowed(allowed,"fd00:1::7") && !web::web_ip_allowed(allowed,"fd00:2::7") &&
+          !web::web_ip_allowed(allowed,"::ffff:192.168.10.128") && !web::web_ip_allowed(allowed,"192.168.10.128/25"),"CIDR boundaries");
+    for(const auto* bad:{"192.168.1.0/0","192.168.1.1/24","192.168.1.0/33","192.168.1.0/","fd00::/129","fd00::/064","fd00::/64x"}){
+        networks["approved"]=nlohmann::json::array({bad});refuses([&]{web::parse_web_access(networks);});
+    }
     web::write_web_access(root,settings,1);check(web::web_access_json(web::read_web_access(root))==request,"private settings saved and read back");refuses([&]{web::write_web_access(root,settings,1);});
     check(web::web_ip_allowed(settings,"192.168.1.12")&&!web::web_ip_allowed(settings,"192.168.1.13")&&web::web_ip_allowed(settings,"FD00::12"),"allowlist uses exact normalized addresses");
     settings.enabled=false;check(!web::web_ip_allowed(settings,"192.168.1.12"),"disabled LAN denies approved address");settings.enabled=true;

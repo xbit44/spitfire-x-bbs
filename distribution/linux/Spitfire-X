@@ -1,16 +1,34 @@
-#!/usr/bin/env python3
-"""Open the local controls without changing the BBS running state."""
-import os
-from pathlib import Path
-import sys
-root = Path(__file__).resolve().parent
-args = [str(root / 'bin/sfxweb'), '--launch', '--root', str(root), '--tzdata', str(root / 'bin/tzdata')]
-if sys.argv[1:] == ['--print-url']:
-    args.append('--print-url')
-elif sys.argv[1:] == ['--stop-management']:
-    args = [str(root / 'bin/sfxweb'), '--stop-management', '--root', str(root)]
-elif sys.argv[1:] == ['--console']:
-    os.execv(sys.executable, [sys.executable, str(root / 'bin/sfx-top')])
-elif sys.argv[1:]:
-    raise SystemExit('Usage: spitfire-x [--print-url | --stop-management | --console]')
-os.execv(args[0], args)
+#!/bin/sh
+set -eu
+umask 077
+unset CDPATH
+case "$0" in
+    /*) script=$0 ;;
+    *) script=$PWD/$0 ;;
+esac
+root=$(cd -P "$(dirname "$script")" && pwd -P) || exit 1
+if [ -L "$script" ] || [ "$(id -u)" = 0 ] || [ "$(id -ru)" != "$(id -u)" ]; then
+    echo "Use the original launcher as the normal board account." >&2
+    exit 1
+fi
+if [ "$#" -gt 1 ]; then echo "Use one launcher option at a time." >&2; exit 64; fi
+case "${1-}" in
+    --status|--stop-management)
+        exec "$root/bin/sfxweb" "$1" --root "$root" ;;
+    --console) exec "$root/bin/sfx-top" ;;
+    ''|--print-url)
+        case "$(uname -s)" in
+            FreeBSD) mode=$(stat -f '%Lp' "$root") ;;
+            *) mode=$(stat -c '%a' "$root") ;;
+        esac
+        if [ "$mode" != 700 ] && [ ! -e "$root/data" ] && [ ! -e "$root/management" ] &&
+           [ ! -e "$root/config/sfx.conf" ] && [ ! -e "$root/.sfx-runtime.lock" ]; then
+            "$root/prepare-sfx" --prepare-only
+        fi
+        if [ "$#" = 0 ]; then
+            echo "Opening sfxweb for $root. Check with ./spitfire-x --status. Close with ./spitfire-x --stop-management." >&2
+            if [ -z "${DISPLAY-}${WAYLAND_DISPLAY-}" ]; then set -- --print-url; fi
+        fi
+        exec "$root/bin/sfxweb" --launch --root "$root" --tzdata "$root/bin/tzdata" "$@" ;;
+    *) echo "Usage: spitfire-x [--print-url | --status | --stop-management | --console]" >&2; exit 64 ;;
+esac

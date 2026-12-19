@@ -19,13 +19,17 @@ inline std::optional<RuntimeConfigurationRejection> validate_runtime_configurati
         candidate.configuration_revision!=request.expected_revision+1U)
         return RuntimeConfigurationRejection{"configuration_revision_conflict",
             "Refused - configuration changed; reload before saving"};
-    if (!application::validate_operational_configuration(candidate).valid() ||
+    const auto validation=application::validate_operational_configuration(candidate);
+    if (!validation.valid())
+        return RuntimeConfigurationRejection{"configuration_update_invalid",
+            application::configuration_hint(validation.errors.front())};
+    if (
         candidate.logical_nodes<1 || candidate.logical_nodes>application::kAlphaNodePoolCapacity ||
         candidate.ownership_mode!=saved.ownership_mode ||
         candidate.security_policy_revision!=saved.security_policy_revision ||
         candidate.security_policy_hash!=saved.security_policy_hash)
         return RuntimeConfigurationRejection{"configuration_update_invalid",
-            "Refused - one or more settings are invalid or outside this editor"};
+            "Node limits, installation ownership or security policy changed outside this editor. Reload saved settings."};
     return std::nullopt;
 }
 } // namespace sfx::apps::runtime

@@ -1,8 +1,8 @@
     api_get("/api/setup",[&](const auto& request,auto& response){
-        if(remote){json_response(response,{{"detail","Open the launcher on the Linux computer for first-run setup."}},403);return;}
+        if(remote){json_response(response,{{"detail","Open the launcher on the board host for first-run setup."}},403);return;}
         if(!request.params.empty())throw std::runtime_error("setup_query_invalid");
         const auto state=runtime.status();app::OperationalConfiguration defaults;
-        if (private_loopback_only) {
+        if (freebsd_host) {
             defaults.telnet.bind_address = "127.0.0.1";
             defaults.ssh.enabled = false;
         }
@@ -10,7 +10,7 @@
             {"defaults",{{"bbs_name",defaults.bbs_name},{"time_zone","Etc/UTC"},{"nodes",defaults.logical_nodes},{"bind_address",defaults.telnet.bind_address},{"telnet_port",defaults.telnet.port},{"ssh_enabled",defaults.ssh.enabled},{"ssh_port",defaults.ssh.port},{"strong_passwords",defaults.password_mode==app::PasswordMode::strong}}}});
     });
     api_post("/api/setup",[&](const auto& request,auto& response){
-        if(remote){json_response(response,{{"detail","First-run setup is local. Use the launcher on the Linux computer."}},403);return;}
+        if(remote){json_response(response,{{"detail","First-run setup is local. Use the launcher on the board host."}},403);return;}
         auto value=parse(request,8192);require_keys(value,{"bbs_name","time_zone","nodes","bind_address","telnet_port","ssh_enabled","ssh_port","strong_passwords","sysop_name","sysop_password","system_password"});
         app::AlphaBootstrapRequest setup;
         struct EraseSetup {app::AlphaBootstrapRequest& setup;Json& value;~EraseSetup(){app::erase_bootstrap_secrets(setup);for(const auto* key:{"sysop_password","system_password"})if(value.contains(key)&&value.at(key).is_string()){auto& secret=value.at(key).template get_ref<std::string&>();sodium_memzero(secret.data(),secret.size());secret.clear();}}} erase{setup,value};

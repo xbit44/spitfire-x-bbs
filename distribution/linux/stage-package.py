@@ -117,6 +117,8 @@ def stage(source, build, assets, output):
         (output / name).chmod(0o644)
     (output / 'package-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     (output / 'package-manifest.json').chmod(0o644)
+    import runpy
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'linux/ready_payload.py'))['ready_payload'](output, manifest)
     print('Staged ' + str(len(plans)) + ' files in ' + str(output))
     print('Install as your normal Linux account: python3 ' + str(output / 'install.py'))
 

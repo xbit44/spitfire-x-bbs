@@ -8,7 +8,7 @@
                         ____      Personal Computers     ____
                            _______________________________
                              ____                    ____
-                               _____    1.0.0b32     ____
+                               _____    1.0.0b33     ____
                                  ___________________
 
 
@@ -19,7 +19,7 @@
                                Sysop Quick Start
                                   MIT License
                                    
-                         Linux AMD64 v1.0.0b32
+                         Linux AMD64 v1.0.0b33
 
           Ubuntu 22.04 LTS is the portable package baseline.
           This package statically links libsodium 1.0.22 and OpenSSL 3.5.9.
@@ -96,12 +96,50 @@
         existing lowercase board, use section 5 instead; keep its
         current folder and setup.
 
+Run directly from the archive
+-----------------------------
+For a new board, extract into an empty directory on local storage as
+the normal board account. Keep the whole payload folder, including its
+hidden files. From the extracted version folder:
+
+    cd payload
+    ./spitfire-x --print-url
+
+Open the private link, finish setup and choose Start BBS. This directory
+is now your live board. Keep it when cleaning up downloads. The launcher
+opens local management and writes logs and state under this board.
+It does not install system services. No chmod or installer is needed
+with a normal tar extraction. Keep the board and private folders at
+0700. Help under docs may use 0755 for folders and 0644 for files.
+Keep docs owned by the board account and deny writes by others.
+
+To upgrade, stop the BBS and management. Extract the newer package
+elsewhere. Run its install.py with --prefix pointing to your original
+board directory (including payload if used), first with --check and
+then with --upgrade. Never extract an update over a working board.
+
+The spitfire-x and sfx-top launchers use /bin/sh. The terminal console,
+settings and preparation tools still need Python 3.9+ with curses.
+Use Ctrl+G in place of Esc to go back over a remote terminal.
+
+Optional LAN controls
+---------------------
+Finish setup locally. Under Security > Web Access, choose the numeric
+IP of one interface and a free HTTPS port. Enter Approved IPs and
+networks one per line, up to 32. Start with one trusted computer.
+192.168.10.0/24 permits the entire subnet. Use a network address with
+zero host bits. Host names, wildcards and /0 are refused. Check the
+certificate fingerprint locally. LAN sign-in requires the SU Password.
+Local controls stay available. Telnet and SSH callers still use numeric
+IPv4 only. A host name such as localhost will fail in those fields.
+
+        Install to a separate directory
              Download the single Linux .tar.gz file. Open a terminal on the
         Linux desktop in your download folder, extract it once, then enter its
         versioned folder. For this release:
 
-            tar -xzf spitfire-x-1.0.0b32-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b32-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b33-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b33-linux-x86_64
             python3 install.py
 
              Keep two folders separate. The extracted versioned folder is
@@ -136,7 +174,7 @@
              The launcher opens or reuses the local Control Panel in your
         desktop browser. On a new board, Set Up Your BBS asks for the BBS
         name, time zone, nodes, listen address and caller ports, then your
-        Sysop name and caller password and the separate System Password.
+        Sysop name and caller password and the separate SU Password.
         Repeat both passwords and choose Create My BBS.
 
              Review the saved settings, then choose Start BBS when you want
@@ -146,7 +184,7 @@
         result, use Check Setup Result before another attempt.
 
              If the desktop browser does not open, read the launcher's
-        reported failure and its private management/browser-launch.log under
+        reported failure and its private logs/browser-launch.log under
         your installed board. Genuine failures identify that log and offer
         the local --print-url route. With the default installation, use:
 
@@ -233,7 +271,7 @@
              Open Security > Web Access locally. Enable the HTTPS listener and
         add only the computer addresses you want to allow. Set the certificate
         identity to the address or hostname you actually use. Save and review
-        the HTTPS address. LAN sign-in uses your System Password. A new
+        the HTTPS address. LAN sign-in uses your SU Password. A new
         self-signed certificate needs your browser's own review; SFX does not
         change your computer's trust store. Do not expose the management page
         to the public Internet.
@@ -271,7 +309,7 @@
              Download the new single .tar.gz and compare its checksum with
         the SHA-256 published with the release:
 
-            sha256sum spitfire-x-1.0.0b32-linux-x86_64.tar.gz
+            sha256sum spitfire-x-1.0.0b33-linux-x86_64.tar.gz
 
              The installer takes its own verified snapshot of the board
         (see 5.3), but a second copy costs little. In the Control Panel,
@@ -296,8 +334,8 @@
         inside your board. Ask the new installer what it would do. --check
         reads your board and changes nothing:
 
-            tar -xzf spitfire-x-1.0.0b32-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b32-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b33-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b33-linux-x86_64
             python3 install.py --prefix "$HOME/sfx" --check
 
              The report shows the installed and new versions, how many
@@ -432,7 +470,7 @@
         Closing the tunnel ends this browser access, not the BBS or
         management. Use the normal Stop BBS and --stop-management steps when
         you intend to stop them. After setup, LAN HTTPS/Web Access with
-        approved addresses and the System Password remains a separate option.
+        approved addresses and the SU Password remains a separate option.
 
 
 
@@ -478,3 +516,51 @@
 
                                                                          Page 4
 
+
+Management command reference
+----------------------------
+Use the board account. From the installed directory run:
+
+    ./spitfire-x                    Open setup or reconnect to management
+    ./spitfire-x --print-url        Request a private sign-in link
+    ./spitfire-x --status           Read PID, port and BBS state
+    ./sfx-config                    Open terminal settings after setup
+    ./sfx-top                       Open the dashboard
+    ./spitfire-x --stop-management  Close idle management after Stop BBS
+
+Setup leaves the BBS stopped. Use Start BBS to accept callers. To exit,
+choose Stop BBS, then Shutdown SFX in the local browser. Closing a tab
+leaves the process running. Busy boards and services can refuse shutdown.
+Use ./prepare-sfx explicitly after moving a stopped board.
+
+The management process appears as sfxweb in ps. Status returns 0 if
+reachable and 1 if unavailable. An unreachable interface does not prove
+that every process stopped. Keep one-time links private.
+
+A POSIX shell wrapper for a prepared board can use:
+
+    #!/bin/sh
+    set -eu
+    cd /absolute/path/to/board
+    board=$(pwd -P)
+    exec "$board/bin/sfxweb" --launch --root "$board" --tzdata "$board/bin/tzdata" --print-url
+
+Use bin/sfxweb --status --root "$board" for native status.
+Use bin/sfxweb --stop-management --root "$board" for shutdown.
+Successful commands return zero. Check stderr on failure.
+To run management in the foreground on a stopped board, use:
+
+    bin/sfxweb --root "$board" --tzdata "$board/bin/tzdata" --port 0
+
+WEB_READY shows the port. Request a link from a second terminal.
+bin/sfxruntime --root "$board" --tzdata "$board/bin/tzdata" --development-console
+is for development. Never run it beside management. bin/sfx-top is the
+dashboard backend. bin/tools/sfxfiletransfer and sfxqwktransfer use
+internal protocols. Let SFX start them.
+
+Check logs/system.log for startup and listener activity. Check private
+logs/web-start.log and Linux logs/browser-launch.log for diagnostics.
+Redact URLs before sharing. Use a private local path without symlinks.
+SFX checks writes, flushing, atomic replacement and locking. A local lock
+test cannot prove that network storage supports SQLite WAL shared memory.
+Keep data/sfx.db local. Never open one live database from multiple hosts.
