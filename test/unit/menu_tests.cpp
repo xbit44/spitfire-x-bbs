@@ -19,7 +19,7 @@ int main() {
         constexpr std::array<std::string_view,12> expected{{
             "MFDCBVWNL#PS?YOIG/", "LCRBSEYADTFW?QG/", "CLNFTRVDBUSW?MQG/",
             "XQG/", "NLQ", "NPQ",
-            "ELWT?QG/", "PGFHSCWNLE?Q", "Q", "Q", "AUDLRCQ?", "DUPQSA?G/"
+            "ELWT?QG/", "PGFHSCWUNLE?Q", "Q", "Q", "AUDLRCQ?", "DUPQSA?G/"
         }};
         for(unsigned number=0;number<expected.size();++number) {
             const auto id=static_cast<Id>(number<3?number:number+2);

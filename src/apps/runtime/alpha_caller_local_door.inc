@@ -21,6 +21,13 @@
                         channel.keyboard=[&]{inactivity.keyboard(GetTickCount64());if(post_login_inactivity)post_login_inactivity->keyboard(GetTickCount64());dismiss_notifications();};
                         channel.read=[&](std::size_t maximum){return ssh?static_cast<AlphaSshStream&>(*transport).read_ready(maximum):static_cast<AlphaTelnetStream&>(*transport).read_ready(maximum);};
                         channel.write=[&](std::string_view bytes){return ssh?static_cast<AlphaSshStream&>(*transport).write_ready(bytes):static_cast<AlphaTelnetStream&>(*transport).write_ready(bytes);};
+                        DoorTextCodec codec;
+                        if(caller_encoding.utf8() && launch.door.program.translates_text()){
+                            if(!prefix.bytes.empty())
+                                prefix.bytes=codec.read({InteractiveStreamOutcome::completed,std::move(prefix.bytes)}).bytes;
+                            channel.read=[&,read=channel.read](std::size_t maximum){return codec.read(read(maximum));};
+                            channel.write=[&,send=channel.write](std::string_view bytes){return codec.write(bytes,send);};
+                        }
                         channel.stop=[&]()->std::optional<DoorEnd>{
                             if(state->stopping.load()||owner.stopping.load())return owner.stopping.load()?DoorEnd::shutdown:DoorEnd::caller_disconnected;
                             if(state->door_termination_requested(sequence))return DoorEnd::operator_terminated;
@@ -32,6 +39,8 @@
                         LocalDoorCaller caller;caller.account=static_cast<std::uint32_t>(actor->account);caller.alias=account.value->display_name.value_or("Caller");caller.node=state->identity().node;caller.security_level=live_security_level.load();
                         if(const auto remaining=effective_seconds())caller.remaining_seconds=static_cast<std::uint64_t>(std::max<std::int64_t>(0,*remaining));
                         caller.generation=state->identity().generation;caller.sequence=sequence;caller.captured_utc_seconds=owner.clock.unix_seconds();
+                        if(caller_encoding.utf8() && !launch.door.program.translates_text())
+                            caller.drop_context.encoding="UTF-8";
                         auto& drop_context=caller.drop_context;drop_context.elapsed_seconds=static_cast<std::uint32_t>(std::min<std::uint64_t>((owner.clock.monotonic_millis()-menu_started)/1000,UINT32_MAX));drop_context.sysop=owner.sysop_display_name();drop_context.sysop_access=live_sysop.load();
                         drop_context.user_key="sfx-account-"+std::to_string(caller.account)+"-"+std::to_string(account.value->created_utc_seconds);
                         const bool use_ini=launch.door.program.drop_file==DoorDropFile::doordrop_ini;

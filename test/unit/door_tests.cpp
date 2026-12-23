@@ -1,5 +1,6 @@
 #include "sfx/application/door.hpp"
 #include "sfx/application/rlogin.hpp"
+#include "sfx/application/telgate.hpp"
 #include "sfx/application/caller_login_secret.hpp"
 #include "sfx/application/caller_assignment.hpp"
 #include "sfx/application/time.hpp"
@@ -102,6 +103,52 @@ int main(){try{
         one.transport_closed();check(one.retire(true),"normal first assignment cleanup");auto replacement=pool.allocate_exact(identity.node,"127.0.0.1");check(replacement.lease.has_value(),"normal node reuse");
         app::CallerAssignment next(std::move(*replacement.lease),pool,clock,true,"127.0.0.1");next.authenticated("Next",3);const auto fresh=next.begin_door(1,"Replacement Caller");check(fresh&&!one.request_door_termination(old)&&!next.door_termination_requested(fresh),"old assignment cannot terminate replacement caller's Door");
         next.end_door(fresh);next.transport_closed();check(next.retire(true),"replacement cleanup");two.end_door(peer);two.transport_closed();check(two.retire(true)&&pool.snapshot().active==0,"all synthetic caller leases normally reaped");
+    }
+    for(bool telnet:{false,true}){
+        auto remote=door();
+        if(telnet){remote.kind=app::DoorExecutionKind::telnet;remote.telnet.host="example.invalid";}
+        const auto old=app::encode_door_definition(remote);
+        auto saved_remote=app::decode_door_definition(old);
+        check(saved_remote&&!saved_remote->translation_selected(),"prior remote connections pass bytes through");
+        auto local=door(2);local.kind=app::DoorExecutionKind::local;local.name="Local";local.code="LOCAL";
+        local.program.command_line="demo";local.program.translate_charset=false;
+        app::DoorCatalog mixed;mixed.doors={remote,local};
+        auto bytes=app::encode_door_catalog(mixed);
+        auto catalog=app::decode_door_catalog(bytes);
+        check(catalog&&bytes.front()==7&&!catalog->doors.front().translation_selected(),"mixed rc2 catalog ignores dormant remote flag");
+        mixed.doors.front().translate_remote=true;
+        bytes=app::encode_door_catalog(mixed);catalog=app::decode_door_catalog(bytes);
+        check(catalog&&bytes.front()==8&&catalog->doors.front().translation_selected()&&!catalog->doors.back().translation_selected(),"independent remote and local translation");
+        remote.translate_remote=true;
+        saved_remote=app::decode_door_definition(app::encode_door_definition(remote));
+        check(saved_remote&&saved_remote->translation_selected(),"remote opt-in persists");
+        saved_remote->translate_remote=false;
+        check(app::encode_door_definition(*saved_remote)==old,"remote opt-out restores legacy record");
+        Bridge test;test.input={0xa9,27,'[','A'};test.output={27,'[','3','1','m',0xdb,0x82};
+        if(telnet)test.output.insert(test.output.begin(),{255,251,1});
+        auto ports=test.ports();app::DoorTextCodec codec;std::vector<std::uint8_t> prefix{0xc3};
+        app::translate_gateway_text(ports,codec,prefix);
+        if(telnet)app::run_telgate_bridge(ports,remote.telnet,{},prefix);
+        else app::run_rlogin_bridge(ports,prefix);
+        check(test.displayed=="\x1b[31m\xe2\x96\x88\xc3\xa9","gateway preserves ANSI, translates artwork and strips Telnet negotiation");
+        check(test.sent.find("\x82\x1b[A")!=std::string::npos,"gateway handles split UTF-8 key and arrow");
+        Bridge screen;screen.output.assign(8192,0xdb);screen.end=true;
+        auto large_ports=screen.ports();
+        std::size_t largest{};
+        large_ports.caller_write=[&](std::string_view bytes){
+            largest=std::max(largest,bytes.size());
+            const auto accepted=std::min<std::size_t>(bytes.size(),2017);
+            screen.displayed.append(bytes.substr(0,accepted));
+            return app::InteractiveStreamWriteResult{app::InteractiveStreamOutcome::completed,accepted};
+        };
+        app::DoorTextCodec large_codec;std::vector<std::uint8_t> no_prefix;
+        app::translate_gateway_text(large_ports,large_codec,no_prefix);
+        if(telnet)app::run_telgate_bridge(large_ports,remote.telnet,{},no_prefix);
+        else app::run_rlogin_bridge(large_ports,no_prefix);
+        std::string expected_screen;
+        for(std::size_t i=0;i<8192;++i)expected_screen+="\xe2\x96\x88";
+        check(largest<=4096&&screen.displayed==expected_screen,"expanded gateway art survives bounded partial writes");
+        if(telnet)check(test.sent.find('\xff')!=std::string::npos,"Telnet control bytes stay raw");
     }
     Bridge b;b.input={27,'[','A',0x80,0xfe,13,'q',29,29,'x',29,'d'};auto result=app::run_rlogin_bridge(b.ports());
     check(result.end==app::RloginEnd::gateway_escape && b.sent.empty(),"gateway escape never sends escape or coalesced bytes to remote");

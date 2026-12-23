@@ -61,7 +61,7 @@ const std::array<MenuDefinition,12> definitions{{
         {'P',"Change Password",Action::password}, {'G',"Graphics",Action::graphics},
         {'F',"File Transfer",Action::transfer_preference}, {'H',"Hot-Key Mode",Action::hotkey}, {'S',"Scan Preferences",Action::file_settings},
         {'C',"Change Color",Action::color}, {'W',"Fullscreen Editor",Action::editor_settings},
-        {'N',"Node Chat Availability",Action::chat_dnd},
+        {'U',"Terminal Encoding",Action::encoding}, {'N',"Node Chat Availability",Action::chat_dnd},
         {'L',"Logon / Logoff Notices",Action::chat_notices}, {'E',"Edit Caller Profile",Action::caller_profile},
         {'?',"System Help",Action::help}, {'Q',"Main Menu",Action::open,Id::main}}},
     {Id::file_groups,"FILE GROUPS","fgrp",Id::files,"No File Groups are configured.", {
@@ -219,7 +219,7 @@ const std::array<MenuColor,16>& menu_colors() noexcept {
         {14,"Yellow"},{15,"White"}}};
     return palette;
 }
-bool valid_menu_preferences(const MenuPreferences& preferences) noexcept { return preferences.color <= 15; }
+bool valid_menu_preferences(const MenuPreferences& preferences) noexcept { return preferences.color <= 15 && preferences.encoding <= 2; }
 std::string menu_text_sgr(std::uint8_t foreground, std::uint8_t background) {
     if (foreground > 15 || background > 7) return {};
     constexpr std::array<unsigned,8> ansi{{0,4,2,6,1,5,3,7}};

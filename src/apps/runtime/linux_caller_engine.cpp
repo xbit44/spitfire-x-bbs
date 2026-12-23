@@ -143,7 +143,7 @@ public:
         std::uint64_t last_checkpoint{UINT64_MAX};std::optional<std::int64_t> remaining;
         std::uint64_t authenticated_millis{};
         std::int64_t calling_snapshot_utc{};
-        bool timed_out{},idle_warning_pending{};std::uint8_t caller_color{7};
+        bool timed_out{},idle_warning_pending{};std::uint8_t caller_color{7};app::CallerEncoding encoding;
         bool authenticated_as_sysop{},published{},live_sysop{},ended_recorded{},registration_started{};
         app::OperationalContext log_context;
         std::optional<app::CallerStage> last_log_stage;
@@ -178,7 +178,7 @@ public:
                 inactivity=std::make_unique<app::CallerInactivity>(now,settings->configuration.caller_afk_minutes,*caller.value->security_level>=policy.value->sysop_threshold);
                 accounting=std::make_unique<CallerRuntimeAccounting>(now,[this](std::int64_t utc){return settings->local->format_utc_seconds(utc);},
                     owner.clock,owner.chat,[this](auto sid,auto seconds,const auto& days){return owner.database().persist_private_chat_usage(sid,seconds,days);});
-                const auto preference=owner.database().menu_preferences(account);if(preference&&preference.value)caller_color=preference.value->preferences.color;
+                const auto preference=owner.database().menu_preferences(account);if(preference&&preference.value){caller_color=preference.value->preferences.color;encoding.preference=preference.value->preferences.encoding;}
             }catch(...){assignment->cleanup_health->failed=true;assignment->cancel();}
         }
         void attention(app::AttentionKind kind,app::AccountId id,std::string_view name={},std::uint16_t existing=0)noexcept override{
@@ -407,6 +407,7 @@ public:
             const auto policy_snapshot=std::atomic_load(&caller_config);if(!policy_snapshot)throw std::runtime_error("caller_policy_unavailable");
             LinuxCallerSessionPorts ports{dependencies,*policy_snapshot,session,{source,caller->log_context.correlation_id,{}},assignment->cancellation,
                 assignment->stopping,caller->settings->ssh,{},config.login_afk_seconds,{},{},{},{},{},{},{}};
+            ports.terminal_options.encoding=&caller->encoding;
             ports.terminal_options.graphics_picker=[this]{return graphics_picker_options();};
             ports.terminal_options.graphics_help=[this]{return read_graphics_help(root/"display");};
             ports.terminal_options.text_color=config.menus.text_color;
@@ -468,6 +469,7 @@ public:
         MenuModalStream guarded(igs.stream(),[&]{return caller.tick();},[&]{caller.keyboard();});
         app::StreamCallerTerminalOptions terminal_options{
             app::SecretInputEchoMode::masked,config.menus.text_color,config.menus.input_color,&caller.caller_color};
+        terminal_options.encoding=&caller.encoding;
         terminal_options.igs_choice=[&](bool requested){igs.stream().choose(requested);};
         terminal_options.big_choice=[&]{igs.stream().choose_big();};
         terminal_options.apc_choice=[&](bool supported){igs.stream().choose_apc(supported);};
@@ -485,14 +487,14 @@ public:
 #include "linux_chat_runtime_session.inc"
         const auto message_date=[&](std::int64_t utc){return local->format_utc_seconds(utc).value_or("Unavailable");};
         app::MessageQuestionTerminal message_terminal(terminal,[&]{return ready.graphics==app::GraphicsMode::ansi;},
-            [&](std::string_view text){return write_all(guarded,text);},
+            [&](std::string_view text){return write_all(guarded,caller.encoding.text(text));},
             [&]{return assignment->snapshot().terminal_columns;},
             [&]{return assignment->snapshot().terminal_rows;});
         app::MessageComposePorts compose{database(),message_terminal,message_actor,[&]{return store.identifiers().generate();},
             [&]{const auto node=assignment->snapshot();return app::MessageEditorDimensions{ready.graphics==app::GraphicsMode::ansi,node.terminal_columns,node.terminal_rows};},
             [&]{struct Restore{MenuModalStream& stream;~Restore(){stream.preserve_poll_timeouts(false);}}restore{guarded};
                 guarded.preserve_poll_timeouts(true);return terminal.read_editor_byte();},
-            [&](std::string_view text){return write_all(guarded,text);},
+            [&](std::string_view text){return write_all(guarded,caller.encoding.text(text));},
             [&]() -> std::optional<std::pair<app::MessageTarget,std::string>>{
                 const auto actor=message_actor();if(!actor)return {};
                 const auto target=database().system_sysop_target(*actor);if(!target||!target.value)return {};
@@ -582,7 +584,7 @@ public:
             if(!account||!account.value||!account.value->security_level||!preference||!preference.value||!label||label->size()<19)return {};
             app::MenuSessionSnapshot result;const auto node=assignment->snapshot();
             result.access={*account.value->security_level,caller.live_sysop,static_cast<std::uint64_t>(account.value->revision)};
-            result.configuration_revision=menu_configuration_revision.load();result.preferences=*preference.value;result.graphics=ready.graphics;
+            result.configuration_revision=menu_configuration_revision.load();result.preferences=*preference.value;caller.encoding.preference=result.preferences.preferences.encoding;result.graphics=ready.graphics;
             result.columns=node.terminal_columns;result.rows=node.terminal_rows;result.compact_footer=config.menus.compact_footer;
             result.lightbars_enabled=config.menus.lightbars_enabled;result.default_color=config.menus.text_color;result.input_color=config.menus.input_color;
             result.selected_foreground=config.menus.selected_foreground;result.selected_background=config.menus.selected_background;
@@ -666,7 +668,7 @@ public:
             if(!ok)caller.diagnostic="linux_menu_display_failed";
             return ok;
         };
-        ports.write=[&](auto text){return write_all(guarded,text);};
+        ports.write=[&](auto text){return write_all(guarded,caller.encoding.text(text));};
         bool menu_notice_surface=false;
         ports.safe_boundary=[&](std::string_view){menu_notice_surface=true;return caller.tick();};
         ports.read=[&](app::MenuInputDecoder& decoder,const std::function<bool()>& redraw)->std::optional<app::MenuInput>{
@@ -699,7 +701,7 @@ public:
                     if(igs.stream().artwork_active()){
                         if(const auto end=echo.find_first_of("\r\n");end!=echo.npos)echo.resize(end);
                         if(!echo.empty()&&!igs.stream().echo(echo))return std::nullopt;
-                    }else if(!echo.empty()&&!write_all(guarded,echo))return std::nullopt;
+                    }else if(!echo.empty()&&!write_all(guarded,caller.encoding.text(echo)))return std::nullopt;
                     if(decoded.kind!=app::MenuInputKind::pending){
                         return decoded;
                     }
@@ -919,6 +921,11 @@ public:
                 ~Restore(){if(stream&&!stream->end_gateway())state->cleanup_health->failed=true;state->end_door(sequence);}}restore{telnet,assignment,sequence};
             app::DoorChannel channel;channel.read=[&](auto maximum){return ssh?static_cast<AlphaSshStream&>(stream).read_ready(maximum):telnet->read_ready(maximum);};
             channel.write=[&](auto bytes){return ssh?static_cast<AlphaSshStream&>(stream).write_ready(bytes):telnet->write_ready(bytes);};
+            app::DoorTextCodec codec;
+            if(caller.encoding.utf8() && launch.door.program.translates_text()){
+                channel.read=[&,read=channel.read](std::size_t maximum){return codec.read(read(maximum));};
+                channel.write=[&,send=channel.write](std::string_view bytes){return codec.write(bytes,send);};
+            }
             channel.keyboard=[&]{caller.keyboard();};
             channel.stop=[&]() -> std::optional<app::DoorEnd>{if(assignment->stopping)return app::DoorEnd::shutdown;if(assignment->door_termination_requested(sequence))return app::DoorEnd::operator_terminated;
                 return caller.tick()?std::nullopt:std::optional<app::DoorEnd>{caller.timed_out?app::DoorEnd::calling_time:app::DoorEnd::transport_failed};};
@@ -928,6 +935,8 @@ public:
             if(const auto remaining=effective_seconds())user.remaining_seconds=static_cast<std::uint64_t>(std::max<std::int64_t>(0,*remaining));
             user.captured_utc_seconds=caller.calling_snapshot_utc?caller.calling_snapshot_utc:clock.unix_seconds();
             user.generation=assignment->identity().generation;user.sequence=sequence;
+            if(caller.encoding.utf8() && !launch.door.program.translates_text())
+                user.drop_context.encoding="UTF-8";
             auto& drop=user.drop_context;drop.nodes=config.logical_nodes;drop.sysop=sysop_name;drop.sysop_access=caller.live_sysop;
             const auto now_millis=clock.monotonic_millis();if(now_millis<caller.authenticated_millis)return app::DoorEnd::launch_failed;
             drop.elapsed_seconds=static_cast<std::uint32_t>(std::min<std::uint64_t>((now_millis-caller.authenticated_millis)/1000,UINT32_MAX));
@@ -951,6 +960,8 @@ public:
             record_door(launch.door.id,launch.door.name,"door_entered",app::DoorEnd::returned);
             DoorVisit visit(launch.door.name);
             auto prefix=terminal.take_binary_input_prefix();clean=false;
+            if(caller.encoding.utf8() && launch.door.program.translates_text() && !prefix.bytes.empty())
+                prefix.bytes=codec.read({app::InteractiveStreamOutcome::completed,std::move(prefix.bytes)}).bytes;
             if(telnet&&launch.door.program.binary_io&&!telnet->negotiate_gateway_binary(prefix.bytes)){
                 clean=true;
                 visit.finish("binary_unavailable");

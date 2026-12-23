@@ -80,6 +80,9 @@ DoorSessionPorts doors{owner.storage,ports,message_actor,{}};
                     gateway.caller_write=[&](std::string_view bytes){return ssh?static_cast<AlphaSshStream&>(*transport).write_ready(bytes):static_cast<AlphaTelnetStream&>(*transport).write_ready(bytes);};
                     gateway.dimensions=[&]{const auto node=state->snapshot();return std::make_pair(node.terminal_rows,node.terminal_columns);};
                     gateway.caller_discard=[&]{return ssh||static_cast<AlphaTelnetStream&>(*transport).finish_gateway_output();};
+                    DoorTextCodec gateway_codec;
+                    if(caller_encoding.utf8() && launch.door.translate_remote)
+                        translate_gateway_text(gateway,gateway_codec,prefix.bytes);
                     gateway.stop=[&]()->std::optional<RloginEnd>{
                         if(state->stopping.load()||owner.stopping.load())return owner.stopping.load()?RloginEnd::shutdown:RloginEnd::caller_disconnected;
                         if(state->door_termination_requested(sequence)){if(!termination_recorded){record("terminate_requested",OperationalOutcome::cancelled);termination_recorded=true;}return RloginEnd::operator_terminated;}

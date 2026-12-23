@@ -62,6 +62,9 @@
                 local_ports.select_recipient=[&](unsigned node){recipient.reset();if(!chat_refresh())return false;for(const auto& person:chat.visible(chat_identity))if(person.identity.node==node&&person.identity!=chat_identity){recipient=person.identity;return true;}return false;};
                 local_ports.private_text=[&](std::string_view text){if(!recipient||!chat_refresh())return std::string("Caller unavailable.");const auto result=chat.text(chat_identity,*recipient,text);recipient.reset();return result==app::ChatResult::ok?std::string("Private text queued."):std::string(app::chat_result_text(result));};
                 auto prefix=terminal.take_binary_input_prefix();app::RloginBridgeResult result;
+                app::DoorTextCodec gateway_codec;
+                if(caller.encoding.utf8() && launch.door.translate_remote)
+                    app::translate_gateway_text(gateway,gateway_codec,prefix.bytes);
                 try{
                     if(telgate)result=run_linux_telnet(root,launch.door.telnet,gateway,local_ports,std::move(prefix.bytes),prefix.discard_delimiter_lf);
                     else result=run_linux_rlogin(root,target,identity,std::move(credential),std::move(pepper),gateway,std::move(prefix.bytes),prefix.discard_delimiter_lf,

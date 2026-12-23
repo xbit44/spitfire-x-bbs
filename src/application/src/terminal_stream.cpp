@@ -1,5 +1,6 @@
 #include "sfx/application/terminal_stream.hpp"
 #include "sfx/application/menu.hpp"
+#include "sfx/application/qwk.hpp"
 #include "sfx/application/bulletin_image.hpp"
 
 #include <algorithm>
@@ -552,7 +553,8 @@ InteractiveStreamReadResult StreamCallerTerminal::take_buffered_input(std::size_
 
 std::optional<std::string> StreamCallerTerminal::query_terminal_report(
     std::string_view command, std::string_view marker, std::string_view terminator) {
-    if (write_all(command) != TerminalOutcome::completed) return {};
+    const bool encoding_probe=command.find("\xe2\x81\xa0")!=std::string_view::npos;
+    if ((encoding_probe ? write_wire(command) : write_all(command)) != TerminalOutcome::completed) return {};
     using namespace std::chrono_literals;
     const auto deadline = std::chrono::steady_clock::now() + 350ms;
     std::string reply;
@@ -573,6 +575,13 @@ std::optional<std::string> StreamCallerTerminal::query_terminal_report(
         response = std::string(values);
         reply.erase(pos);
         break;
+    }
+    if(encoding_probe && !response){
+        // A truncated numeric report must not become the graphics choice.
+        const auto pos=reply.rfind("\x1b[");
+        if(pos!=std::string::npos && reply.find_first_not_of("0123456789;",pos+2)==std::string::npos)
+            reply.resize(pos);
+        late_cpr_deadline_=std::chrono::steady_clock::now()+2s;
     }
     // A previous probe may already have queued keys. Keep them ahead of
     // any new keys so a JXL decline can still fall through to SIXEL.
@@ -721,7 +730,7 @@ TerminalOutcome StreamCallerTerminal::present_display(
                     output_started = true;
                     // Keep the store and draw control strings intact. The
                     // stream still owns disconnect and output deadlines.
-                    outcome = write_all(transfer);
+                    outcome = write_wire(transfer);
                     break;
                 }
                 case TerminalDisplayOperationKind::sixel_image: {
@@ -1043,12 +1052,23 @@ StreamCallerTerminal::NextByteResult StreamCallerTerminal::next_byte(bool escape
                 discard_one_lf_after_cr_ = false;
                 if (byte == kLineFeed) continue;
             }
+            // Translate only bytes consumed as text. The remainder can be the
+            // beginning of a binary upload or an untranslated socket stream.
+            if(options_.encoding && options_.encoding->utf8()){
+                if(byte<128)decoder_.partial.clear();
+                else{
+                    InteractiveStreamReadResult character{InteractiveStreamOutcome::completed,{byte}};
+                    decoder_.decode(character);
+                    if(character.bytes.empty())continue;
+                    return {TerminalOutcome::completed, character.bytes.front()};
+                }
+            }
             return {TerminalOutcome::completed, byte};
         }
 
         InteractiveStreamReadResult read;
         try {
-            read = escape_tail
+            read = (escape_tail || !late_cpr_.empty())
                 ? stream_.read_escape_tail(kInteractiveStreamMaximumReadBytes)
                 : stream_.read_some(kInteractiveStreamMaximumReadBytes);
         } catch (...) {
@@ -1066,11 +1086,17 @@ StreamCallerTerminal::NextByteResult StreamCallerTerminal::next_byte(bool escape
             discard_one_lf_after_cr_ = false;
             return {TerminalOutcome::terminal_failure, std::nullopt};
         }
+        if(!late_cpr_.empty() && read.outcome==InteractiveStreamOutcome::timed_out){
+            if(late_cpr_=="\x1b"){late_cpr_.clear();return {TerminalOutcome::completed,0x1b};}
+            late_cpr_.clear();
+            continue;
+        }
         if (read.outcome != InteractiveStreamOutcome::completed) {
             wipe_pending();
             discard_one_lf_after_cr_ = false;
             return {input_outcome(read.outcome), std::nullopt};
         }
+        if(late_cpr_deadline_!=std::chrono::steady_clock::time_point{})discard_late_report(read);
         pending_ = std::move(read.bytes);
         pending_offset_ = 0;
     }
@@ -1173,7 +1199,105 @@ TerminalOutcome StreamCallerTerminal::write_logical_text(
     return write_all(normalized);
 }
 
-TerminalOutcome StreamCallerTerminal::write_all(
+void StreamCallerTerminal::discard_late_report(InteractiveStreamReadResult& read) {
+    if(late_cpr_.empty() && std::chrono::steady_clock::now()>late_cpr_deadline_){
+        late_cpr_deadline_={};return;
+    }
+    if(late_cpr_.empty() && std::find(read.bytes.begin(),read.bytes.end(),0x1b)==read.bytes.end())return;
+    std::vector<std::uint8_t> keys;
+    for(auto byte:read.bytes){
+        if(!late_cpr_.empty()){
+            if((late_cpr_.size()==1 && byte=='[') ||
+                (late_cpr_.size()>=2 && late_cpr_.size()<16 && ((byte>='0' && byte<='9') || byte==';'))){
+                late_cpr_+=static_cast<char>(byte); continue;
+            }
+            const auto sep=late_cpr_.find(';');
+            if(byte=='R' && sep!=std::string::npos && sep>2 && sep+1<late_cpr_.size()){
+                late_cpr_.clear();late_cpr_deadline_={};continue;
+            }
+            keys.insert(keys.end(),late_cpr_.begin(),late_cpr_.end());
+            late_cpr_.clear();
+        }
+        if(byte==0x1b && late_cpr_deadline_!=std::chrono::steady_clock::time_point{})late_cpr_+='\x1b';
+        else keys.push_back(byte);
+    }
+    detail::explicitly_erase_bytes(read.bytes.data(),read.bytes.size());
+    read.bytes=std::move(keys);
+}
+
+std::string CallerEncoding::text(std::string_view cp437) const {
+    return utf8() ? qwk_cp437_to_utf8(cp437) : std::string(cp437);
+}
+
+void TerminalDecoder::decode(InteractiveStreamReadResult& read) {
+    std::size_t n=0;
+    for(auto byte:read.bytes){
+        if((byte&0xc0)!=0x80) partial.clear();
+        if(byte<128){read.bytes[n++]=byte;continue;}
+        if(partial.empty() && (byte<0xc2 || byte>0xef)) continue;
+        partial.push_back(static_cast<char>(byte));
+        if(partial.size() == (static_cast<unsigned char>(partial.front())<0xe0 ? 2u : 3u)){
+            if(auto value=qwk_utf8_to_cp437(partial)) read.bytes[n++]=static_cast<std::uint8_t>(value->front());
+            partial.clear();
+        }
+    }
+    std::fill(read.bytes.begin()+static_cast<std::ptrdiff_t>(n),read.bytes.end(),0);
+    read.bytes.resize(n);
+}
+
+InteractiveStreamReadResult DoorTextCodec::read(InteractiveStreamReadResult result) {
+    if(result.outcome==InteractiveStreamOutcome::completed){
+        input_.decode(result);
+        if(result.bytes.empty())result.outcome=InteractiveStreamOutcome::timed_out;
+    }
+    return result;
+}
+
+InteractiveStreamWriteResult DoorTextCodec::write(std::string_view source,
+    const std::function<InteractiveStreamWriteResult(std::string_view)>& send) {
+    if(encoded_.empty()){
+        source_size_=std::min<std::size_t>(source.size(),4096);
+        encoded_=qwk_cp437_to_utf8(source.substr(0,source_size_));
+        offset_=0;
+    }
+    if(source.size()<source_size_)return {};
+    // A CP437 screen can expand to three times its size. The Telnet
+    // gateway accepts at most 4096 wire bytes per write.
+    const auto remaining=std::string_view(encoded_).substr(offset_,4096);
+    const auto out=send(remaining);
+    if(!valid_interactive_stream_write_result(remaining.size(),out))return {};
+    offset_+=out.bytes_written;
+    if(out.outcome!=InteractiveStreamOutcome::completed && out.outcome!=InteractiveStreamOutcome::timed_out)
+        return {out.outcome,0};
+    if(offset_<encoded_.size())return {InteractiveStreamOutcome::timed_out,0};
+    encoded_.clear();
+    return {InteractiveStreamOutcome::completed,source_size_};
+}
+
+TerminalOutcome StreamCallerTerminal::write_all(std::string_view bytes) {
+    if(auto* encoding=options_.encoding){
+        if(!encoding->probed && options_.graphics_picker){
+            encoding->probed=true;
+            // U+2060 occupies zero or one cell in UTF-8 and three in CP437.
+            // Ask before the first prompt. Preserve any keys typed around the CPR.
+            const auto reply=query_terminal_report("\r\x1b[30;40m\xe2\x81\xa0\x1b[6n\r   \r\x1b[0m","\x1b[","R");
+            if(reply){
+                unsigned row{},col{};
+                const auto* begin=reply->data();
+                const auto* end=begin+reply->size();
+                const auto a=std::from_chars(begin,end,row);
+                if(a.ec==std::errc{} && row && row<=9999 && a.ptr!=end && *a.ptr==';'){
+                    const auto b=std::from_chars(a.ptr+1,end,col);
+                    encoding->detected_utf8=b.ec==std::errc{} && b.ptr==end && (col==1 || col==2);
+                }
+            }
+        }
+        if(encoding->utf8())return write_wire(encoding->text(bytes));
+    }
+    return write_wire(bytes);
+}
+
+TerminalOutcome StreamCallerTerminal::write_wire(
     const std::string_view bytes) {
     if (bytes.empty()) return TerminalOutcome::completed;
     std::size_t offset = 0;

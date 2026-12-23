@@ -8,7 +8,7 @@
                         ____      Personal Computers     ____
                            _______________________________
                              ____                    ____
-                               _____    1.0.0b33     ____
+                               _____    1.0.0b34     ____
                                  ___________________
 
 
@@ -19,7 +19,7 @@
                                Sysop Quick Start
                                   MIT License
                                    
-                         Linux AMD64 v1.0.0b33
+                         Linux AMD64 v1.0.0b34
 
           Ubuntu 22.04 LTS is the portable package baseline.
           This package statically links libsodium 1.0.22 and OpenSSL 3.5.9.
@@ -138,8 +138,8 @@ IPv4 only. A host name such as localhost will fail in those fields.
         Linux desktop in your download folder, extract it once, then enter its
         versioned folder. For this release:
 
-            tar -xzf spitfire-x-1.0.0b33-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b33-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b34-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b34-linux-x86_64
             python3 install.py
 
              Keep two folders separate. The extracted versioned folder is
@@ -309,7 +309,7 @@ IPv4 only. A host name such as localhost will fail in those fields.
              Download the new single .tar.gz and compare its checksum with
         the SHA-256 published with the release:
 
-            sha256sum spitfire-x-1.0.0b33-linux-x86_64.tar.gz
+            sha256sum spitfire-x-1.0.0b34-linux-x86_64.tar.gz
 
              The installer takes its own verified snapshot of the board
         (see 5.3), but a second copy costs little. In the Control Panel,
@@ -334,8 +334,8 @@ IPv4 only. A host name such as localhost will fail in those fields.
         inside your board. Ask the new installer what it would do. --check
         reads your board and changes nothing:
 
-            tar -xzf spitfire-x-1.0.0b33-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b33-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b34-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b34-linux-x86_64
             python3 install.py --prefix "$HOME/sfx" --check
 
              The report shows the installed and new versions, how many

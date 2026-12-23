@@ -10,8 +10,8 @@ namespace sfx::apps::runtime::web {
 namespace {
 namespace app=application;using Json=nlohmann::json;
 void require(bool yes){if(!yes)throw std::runtime_error("door_request_invalid");}
-void keys(const Json& value,std::initializer_list<const char*> names,const char* optional=nullptr){
-    require(value.is_object()&&value.size()==names.size()+(optional&&value.contains(optional)?1:0));
+void keys(const Json& value,std::initializer_list<const char*> names,const char* optional=nullptr,const char* second=nullptr){
+    require(value.is_object()&&value.size()==names.size()+(optional&&value.contains(optional)?1:0)+(second&&value.contains(second)?1:0));
     for(const auto* name:names)require(value.contains(name));
 }
 unsigned number(const Json& value,unsigned low,unsigned high){require(value.is_number_integer()&&value>=Json(low)&&value<=Json(high));return value.get<unsigned>();}
@@ -41,7 +41,7 @@ static Json door_editor_fields(const app::DoorDefinition& d, unsigned id) {
     const auto& p=d.program;const auto& r=d.rlogin;
     const auto command=d.kind==app::DoorExecutionKind::local?p.command_line:d.kind==app::DoorExecutionKind::telnet?sfx::config_ui::format_door_command(d.telnet):sfx::config_ui::format_door_command(r);
     Json entry={{"id",id},{"name",d.name},{"code",d.code},{"enabled",d.enabled},{"access",requirements(app::DoorRequirements{d.security_mode,d.security_level,d.sysop_only})},{"execution",requirements(d.execution)},
-        {"command",command},{"startup_directory",p.startup_directory},{"cleanup_command",p.cleanup_command},{"program_type",static_cast<unsigned>(p.type)},{"io",static_cast<unsigned>(p.io)},{"command_shell",p.command_shell},{"binary_io",p.binary_io},{"drop_file",static_cast<unsigned>(p.drop_file)},{"drop_location",static_cast<unsigned>(p.drop_location)},{"doordrop_utf8",p.doordrop_utf8},
+        {"command",command},{"startup_directory",p.startup_directory},{"cleanup_command",p.cleanup_command},{"program_type",static_cast<unsigned>(p.type)},{"io",static_cast<unsigned>(p.io)},{"command_shell",p.command_shell},{"binary_io",p.binary_io},{"translate_charset",d.translation_selected()},{"drop_file",static_cast<unsigned>(p.drop_file)},{"drop_location",static_cast<unsigned>(p.drop_location)},{"doordrop_utf8",p.doordrop_utf8},
         {"allow_multiple",d.allow_multiple},{"automatic_event",static_cast<unsigned>(d.automatic_event)},{"event_only",d.event_only},{"authentication",static_cast<unsigned>(r.authentication)},{"caller_password",r.prompt_credential},{"salt",r.salt},{"banner",r.banner},{"password",""},{"pepper",""},{"clear_password",false},{"clear_pepper",false}};
     return entry;
 }
@@ -116,7 +116,7 @@ app::DoorConfigurationChange door_catalog_update(Json& value,const app::DoorCata
     struct Wipe{Json& v;~Wipe(){wipe_secrets(v);}}wipe{value};
     keys(value,{"revision","operation","action","entry"});app::DoorConfigurationChange change;change.expected_revision=revision(value.at("revision"));require(change.expected_revision==catalog.revision);change.operation=operation(value.at("operation"));const auto action=text(value.at("action"),32);const auto& e=value.at("entry");
     if(action=="door"||action=="import_door"){
-        keys(e,{"id","name","code","enabled","access","execution","command","startup_directory","cleanup_command","program_type","io","command_shell","drop_file","drop_location","doordrop_utf8","allow_multiple","automatic_event","event_only","authentication","caller_password","salt","banner","password","pepper","clear_password","clear_pepper"},"binary_io");
+        keys(e,{"id","name","code","enabled","access","execution","command","startup_directory","cleanup_command","program_type","io","command_shell","drop_file","drop_location","doordrop_utf8","allow_multiple","automatic_event","event_only","authentication","caller_password","salt","banner","password","pepper","clear_password","clear_pepper"},"binary_io","translate_charset");
         const auto id=number(e.at("id"),0,999);change.action=app::DoorConfigurationAction::save_door;change.create_only=id==0;auto& d=change.door;
         if(id){const auto* saved=app::find_door(catalog,static_cast<app::DoorId>(id));require(saved!=nullptr);d=*saved;}else{const auto next=app::next_unused_door_id(catalog);require(next.has_value());d.id=*next;}
         d.name=text(e.at("name"),64);d.code=text(e.at("code"),16,true);if(d.code.empty())d.code=app::suggest_door_code(catalog,d.name,d.id);d.code=app::effective_door_code(d);d.enabled=flag(e.at("enabled"));
@@ -137,6 +137,10 @@ app::DoorConfigurationChange door_catalog_update(Json& value,const app::DoorCata
             if(clear_pepper||r.authentication!=app::RloginAuthentication::synchronet_caller_hash)r.protected_pepper.clear();
             const auto seal=[&](const auto& secret,auto& destination){if(secret.empty())return;require(bool(protect));const auto sealed=protect(secret);require(sealed.has_value()&&!sealed->empty());destination=*sealed;};seal(password,r.protected_credential);seal(pepper,r.protected_pepper);
         }else{d.kind=app::DoorExecutionKind::local;p.command_line=trimmed.empty()?std::string{}:command;require(password.empty()&&pepper.empty()&&!clear_password&&!clear_pepper);}
+        if(d.kind!=app::DoorExecutionKind::local){
+            if(e.contains("translate_charset"))d.translate_remote=flag(e.at("translate_charset"));
+            else if(!id)d.translate_remote=true;
+        }else if(e.contains("translate_charset"))p.translate_charset=flag(e.at("translate_charset"));
     }else if(action=="menu"){
         keys(e,{"id","name","access","execution"});const auto id=number(e.at("id"),0,1000);change.action=app::DoorConfigurationAction::save_menu;change.create_only=id==1000;
         if(change.create_only){const auto next=app::next_unused_door_menu_id(catalog);require(next.has_value());change.menu.id=*next;}else{require(app::find_door_menu(catalog,static_cast<app::DoorMenuId>(id))!=nullptr);change.menu.id=static_cast<app::DoorMenuId>(id);}

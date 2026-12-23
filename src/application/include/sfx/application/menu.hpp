@@ -15,7 +15,7 @@ enum class MenuId : std::uint8_t {
     door_bulletins, chat, settings, file_groups, file_areas, batch_transfer, qwk
 };
 enum class MenuAction : std::uint8_t {
-    open, help, goodbye, unavailable, online, password, graphics, hotkey, color, transfer_preference,
+    open, help, goodbye, unavailable, online, password, graphics, hotkey, encoding, color, transfer_preference,
     caller_profile, caller_directory, locate_caller, other_boards, system_information, quick_goodbye,
     message_change, message_read, message_browse, message_addressed, message_enter,
     message_personal, message_settings, message_search, message_draft, editor_settings, comment_sysop,
@@ -99,6 +99,7 @@ struct MenuPreferences {
     std::uint8_t color{0};
     bool hotkey{false};
     bool lightbar{true};
+    std::uint8_t encoding{}; // 0 Auto, 1 CP437, 2 UTF-8
 };
 struct MenuColor { std::uint8_t value; std::string_view name; };
 const std::array<MenuColor,16>& menu_colors() noexcept;

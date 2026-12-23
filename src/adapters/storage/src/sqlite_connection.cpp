@@ -116,9 +116,9 @@ void require_sqlite(sqlite3* database, const int code, const std::string& operat
 }
 
 bool has_exact_sfx_plan(const std::vector<SqliteMigration>& migrations) {
-    if (migrations.size()<3U || migrations.size()>35U) return false;
-    const std::array<const SqliteMigration*, 35> expected{
-        &sfx_initial_baseline_migration(), &sfx_caller_journal_migration(), &sfx_menu_preferences_migration(), &sfx_caller_utilities_migration(), &sfx_classic_information_migration(), &sfx_classic_delete_migration(), &sfx_other_board_text_migration(), &sfx_local_message_migration(), &sfx_message_admin_migration(), &sfx_message_group_migration(), &sfx_message_delete_migration(), &sfx_message_source_migration(), &sfx_message_maintenance_migration(),&sfx_qwk_migration(),&sfx_file_migration(),&sfx_door_migration(),&sfx_door_security_migration(),&sfx_door_program_migration(),&sfx_chat_migration(),&sfx_private_chat_migration(),&sfx_ftn_migration(),&sfx_ftn_mail_migration(),&sfx_optional_subject_migration(), &sfx_file_group_deletion_migration(),&sfx_ftn_wire_body_migration(),&sfx_ftn_subject_migration(),&sfx_message_location_migration(),&sfx_ftn_external_migration(),&sfx_ftn_recovery_migration(),&sfx_door_bulletin_migration(),&sfx_message_list_delete_migration(),&sfx_editor_migration(),&sfx_file_removal_migration(), &sfx_expanded_journal_migration(), &sfx_attention_migration()};
+    if (migrations.size()<3U || migrations.size()>36U) return false;
+    const std::array<const SqliteMigration*, 36> expected{
+        &sfx_initial_baseline_migration(), &sfx_caller_journal_migration(), &sfx_menu_preferences_migration(), &sfx_caller_utilities_migration(), &sfx_classic_information_migration(), &sfx_classic_delete_migration(), &sfx_other_board_text_migration(), &sfx_local_message_migration(), &sfx_message_admin_migration(), &sfx_message_group_migration(), &sfx_message_delete_migration(), &sfx_message_source_migration(), &sfx_message_maintenance_migration(),&sfx_qwk_migration(),&sfx_file_migration(),&sfx_door_migration(),&sfx_door_security_migration(),&sfx_door_program_migration(),&sfx_chat_migration(),&sfx_private_chat_migration(),&sfx_ftn_migration(),&sfx_ftn_mail_migration(),&sfx_optional_subject_migration(), &sfx_file_group_deletion_migration(),&sfx_ftn_wire_body_migration(),&sfx_ftn_subject_migration(),&sfx_message_location_migration(),&sfx_ftn_external_migration(),&sfx_ftn_recovery_migration(),&sfx_door_bulletin_migration(),&sfx_message_list_delete_migration(),&sfx_editor_migration(),&sfx_file_removal_migration(), &sfx_expanded_journal_migration(), &sfx_attention_migration(), &sfx_encoding_migration()};
     for (std::size_t i = 0; i < migrations.size(); ++i) {
         if (migrations[i].version != expected[i]->version || migrations[i].name != expected[i]->name ||
             migrations[i].content_sha256 != expected[i]->content_sha256 || migrations[i].sql != expected[i]->sql)
@@ -931,6 +931,38 @@ void migrate_attention(SqliteConnection& connection, const std::function<std::in
     run_bootstrap_boundary(hook,"after-attention-migration-commit");
 }
 
+void migrate_encoding(SqliteConnection& connection, const std::function<std::int64_t()>& utc_now,
+    const std::function<application::StorageStatus(std::string_view)>& hook) {
+    if (connection.scalar_int64("PRAGMA user_version","read caller encoding schema") >= 36) return;
+    auto* database = connection.get();
+    connection.exec("BEGIN IMMEDIATE","begin caller encoding migration");
+    try {
+        if (connection.scalar_int64("PRAGMA user_version","verify caller encoding predecessor") != 35 ||
+            !validate_sfx_shipping_database(database,true))
+            fail_migration_history("require exact v35 before caller encoding upgrade");
+        run_bootstrap_boundary(hook,"before-encoding-migration");
+        const auto& migration = sfx_encoding_migration();
+        { MigrationSqlGuard guard(database); connection.exec(migration.sql,"apply caller encoding migration"); }
+        sqlite3_stmt* raw{};
+        require_sqlite(database,sqlite3_prepare_v2(database,"INSERT INTO sfx_schema_migrations VALUES(36,?1,?2,?3)",
+            -1,&raw,nullptr),"prepare caller encoding ledger");
+        std::unique_ptr<sqlite3_stmt,decltype(&sqlite3_finalize)> ledger(raw,sqlite3_finalize);
+        require_sqlite(database,sqlite3_bind_text(raw,1,migration.name.c_str(),-1,SQLITE_TRANSIENT),"bind migration name");
+        require_sqlite(database,sqlite3_bind_text(raw,2,migration.content_sha256.c_str(),-1,SQLITE_TRANSIENT),"bind migration hash");
+        require_sqlite(database,sqlite3_bind_int64(raw,3,utc_now()),"bind migration time");
+        require_sqlite(database,sqlite3_step(raw),"record caller encoding migration");
+        ledger.reset();
+        connection.exec("PRAGMA user_version=36","publish caller encoding schema");
+        if (!validate_sfx_shipping_database(database,true)) fail_migration_history("verify caller encoding migration");
+        run_bootstrap_boundary(hook,"before-encoding-migration-commit");
+        connection.exec("COMMIT","commit caller encoding migration");
+    } catch (...) {
+        if (!sqlite3_get_autocommit(database)) sqlite3_exec(database,"ROLLBACK",nullptr,nullptr,nullptr);
+        throw;
+    }
+    run_bootstrap_boundary(hook,"after-encoding-migration-commit");
+}
+
 void migrate_ftn_subject(SqliteConnection& connection,const std::function<std::int64_t()>& utc_now,
     const std::function<application::StorageStatus(std::string_view)>& hook){
     if(connection.scalar_int64("PRAGMA user_version","read FTN subject schema version")>=26)return;
@@ -1405,6 +1437,7 @@ void bootstrap_and_migrate(
         if(migrations.size()>=33) migrate_file_removal(connection,utc_now,bootstrap_boundary_hook);
         if(migrations.size()>=34) migrate_expanded_journal(connection,utc_now,bootstrap_boundary_hook);
         if(migrations.size()>=35) migrate_attention(connection,utc_now,bootstrap_boundary_hook);
+        if(migrations.size()>=36) migrate_encoding(connection,utc_now,bootstrap_boundary_hook);
         return;
     }
 
@@ -1487,6 +1520,7 @@ void bootstrap_and_migrate(
         if(migrations.size()>=33) migrate_file_removal(connection,utc_now,bootstrap_boundary_hook);
         if(migrations.size()>=34) migrate_expanded_journal(connection,utc_now,bootstrap_boundary_hook);
         if(migrations.size()>=35) migrate_attention(connection,utc_now,bootstrap_boundary_hook);
+        if(migrations.size()>=36) migrate_encoding(connection,utc_now,bootstrap_boundary_hook);
 }
 
 application::StorageStatus verify_database_file(

@@ -76,6 +76,7 @@
 {static_cast<int>(MenuId::settings), 'S', "Scan Preferences", "Choose your File Scan Areas, logon New File Scan, earlier scan date, and File light-bar preference. To select conferences for message scans, use Message Menu A."},
 {static_cast<int>(MenuId::settings), 'C', "Change Color", "Choose the color used for your ordinary BBS text, or use the BBS default. Authored ANSI artwork and fixed warning colors are not recolored."},
 {static_cast<int>(MenuId::settings), 'W', "Fullscreen Editor", "Choose the look and controls for your fullscreen message editor. Each choice saves immediately and takes effect the next time you open the editor."},
+{static_cast<int>(MenuId::settings), 'U', "Terminal Encoding", "Press U to cycle through Auto, CP437 and UTF-8. Each choice saves immediately. Auto checks your terminal each call and uses CP437 if there is no clear reply. Match your terminal if the lines or shaded blocks look wrong. This does not change your terminal settings."},
 {static_cast<int>(MenuId::settings), 'N', "Node Chat Availability", "Choose whether other callers can request a private node chat with you."},
 {static_cast<int>(MenuId::settings), 'L', "Logon / Logoff Notices", "Choose whether you receive notices when other callers arrive or leave."},
 {static_cast<int>(MenuId::settings), 'E', "Edit Caller Profile", "View your account information and edit the profile fields this BBS allows you to change. You can also review your own call history."},

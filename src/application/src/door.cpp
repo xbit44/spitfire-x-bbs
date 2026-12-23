@@ -324,6 +324,14 @@ struct Reader {
 void put_requirements(Writer& w,const DoorRequirements& p){w.number(static_cast<unsigned>(p.mode));w.number(p.level);w.number(p.sysop_only);}
 DoorRequirements get_requirements(Reader& r){return {static_cast<DoorSecurityMode>(r.small(2)),r.small(),r.flag()};}
 unsigned door_definition_version(const DoorDefinition& d) {
+    // Only an explicit remote opt-in needs a v8 record. The local flag in
+    // a v7 catalog was never authoritative for a gateway.
+    if(d.kind!=DoorExecutionKind::local && d.translate_remote)return 8;
+    // Older records imply raw native sockets and translated DOS/stdio.
+    // Use v7 for either override, including an explicit DOS opt-out.
+    const bool native_socket=d.program.type==DoorProgramType::native && d.program.io==DoorIo::socket;
+    const bool legacy_translation=!native_socket;
+    if(d.kind==DoorExecutionKind::local && d.program.translate_charset!=legacy_translation)return 7;
     if(d.program.binary_io)return 6;
     if(d.kind==DoorExecutionKind::telnet||!d.telnet.host.empty())return 5;
     return d.program.drop_file==DoorDropFile::doordrop_ini||d.program.doordrop_utf8?4:3;
@@ -340,6 +348,8 @@ void put(Writer& w,const DoorDefinition& d,std::uint64_t version){
     if (version >= 4) w.number(p.doordrop_utf8);
     if(version>=5){w.text(d.telnet.host);w.number(d.telnet.port);w.text(d.telnet.terminal_type);w.number(d.telnet.connection_timeout_seconds);}
     if(version>=6)w.number(p.binary_io);
+    if(version>=7)w.number(p.translate_charset);
+    if(version>=8 && d.kind!=DoorExecutionKind::local)w.number(d.translate_remote);
 }
 DoorDefinition get(Reader& r,std::uint64_t version){
     DoorDefinition d;d.id=r.small();d.name=r.text(64);d.enabled=r.flag();d.security_mode=static_cast<DoorSecurityMode>(r.small(2));d.security_level=r.small();d.sysop_only=r.flag();
@@ -355,6 +365,10 @@ DoorDefinition get(Reader& r,std::uint64_t version){
         if (version >= 4) p.doordrop_utf8 = r.flag();
         if(version>=5){d.telnet.host=r.text(253);d.telnet.port=r.small(65535);d.telnet.terminal_type=r.text(127);d.telnet.connection_timeout_seconds=r.small(120);}
         if(version>=6)p.binary_io=r.flag();
+        // Older native sockets sent bytes verbatim. Never opt them in on upgrade.
+        p.translate_charset=version>=7?r.flag():!(d.kind==DoorExecutionKind::local &&
+            p.type==DoorProgramType::native && p.io==DoorIo::socket);
+        if(version>=8 && d.kind!=DoorExecutionKind::local)d.translate_remote=r.flag();
     }else d.code=effective_door_code(d);
     return d;
 }
@@ -366,7 +380,7 @@ std::vector<std::uint8_t> encode_door_definition(const DoorDefinition& d){
 }
 std::optional<DoorDefinition> decode_door_definition(const std::vector<std::uint8_t>& b){
     if(b.size()>32768)return std::nullopt;
-    Reader r{b};const auto version=r.number();if(version<1||version>6)return std::nullopt;auto d=get(r,version);
+    Reader r{b};const auto version=r.number();if(version<1||version>8)return std::nullopt;auto d=get(r,version);
     return r.ok&&r.p==b.size()&&valid_door_definition(d)?std::optional<DoorDefinition>(std::move(d)):std::nullopt;
 }
 std::vector<std::uint8_t> encode_door_catalog(const DoorCatalog& c){
@@ -378,7 +392,7 @@ std::vector<std::uint8_t> encode_door_catalog(const DoorCatalog& c){
 }
 std::optional<DoorCatalog> decode_door_catalog(const std::vector<std::uint8_t>& b){
     if(b.size()>48U*1024U*1024U)return std::nullopt;
-    Reader r{b};const auto version=r.number();if(version<1||version>6)return std::nullopt;DoorCatalog c;c.menus.clear();auto rev=r.number();
+    Reader r{b};const auto version=r.number();if(version<1||version>8)return std::nullopt;DoorCatalog c;c.menus.clear();auto rev=r.number();
     if(rev>static_cast<std::uint64_t>(INT64_MAX))return std::nullopt;
     c.revision=static_cast<std::int64_t>(rev);
     auto n=r.number();if(n>999)return std::nullopt;for(std::uint64_t i=0;i<n&&r.ok;++i)c.doors.push_back(get(r,version));
