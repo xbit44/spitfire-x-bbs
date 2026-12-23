@@ -336,6 +336,11 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
             request.authenticated_security_level=state->access.security_level; request.context=state->context;
             const auto artwork=ports.artwork(request);
             const bool message_art_fits=(location!=MenuId::messages && location!=MenuId::qwk) || state->columns>=78;
+            if(location==MenuId::settings && !confirming_logoff) {
+                const auto at=std::find_if(rows.begin(),rows.end(),[](const auto& row){return row.role==MenuTextRole::prompt || row.role==MenuTextRole::status;});
+                const auto code=state->preferences.preferences.encoding;
+                rows.insert(at,{MenuTextRole::status,std::string("[U] Terminal encoding: ")+(code==2?"UTF-8":code==1?"CP437":"Auto"),true});
+            }
             if(ports.notifications){
                 const auto notices=ports.notifications();
                 if(!notices.empty()) {
@@ -562,6 +567,13 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
                 if(ports.transfer_preference && ports.save_transfer_preference) transfer_picker=true;
                 else event="Default transfer preference is unavailable. Nothing changed.";
                 break;
+            case MenuAction::encoding: {
+                auto preferences=current->preferences.preferences;
+                preferences.encoding=static_cast<std::uint8_t>((preferences.encoding+1)%3);
+                event=ports.save_preferences({current->preferences.account_id,current->preferences.revision,preferences,ports.utc_now()})
+                    ? "Saved. Match the encoding in your terminal." : "Not saved. Please try again.";
+                break;
+            }
             case MenuAction::hotkey: {
                 auto preferences=current->preferences.preferences;preferences.hotkey=!preferences.hotkey;
                 event=ports.save_preferences({current->preferences.account_id,current->preferences.revision,preferences,ports.utc_now()})

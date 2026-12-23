@@ -123,6 +123,7 @@ const SqliteMigration& sfx_editor_migration();
 const SqliteMigration& sfx_file_removal_migration();
 const SqliteMigration& sfx_expanded_journal_migration();
 const SqliteMigration& sfx_attention_migration();
+const SqliteMigration& sfx_encoding_migration();
 const SqliteMigration& sfx_door_migration();
 const SqliteMigration& sfx_door_security_migration();
 const SqliteMigration& sfx_door_program_migration();

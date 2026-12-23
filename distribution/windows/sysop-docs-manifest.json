@@ -6,7 +6,7 @@
     },
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "DA952F452CD347713E2303CA8DDC03BAFE138DDF30E5A31602C0B9F4D36CB10B"
+      "sha256": "CD0DCD4A2CB1078B54720A9082229F661AA42F67D769EEF4CFC3D1F755AAAFAC"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/sysop/callers-chat.html",
-      "sha256": "B5C0E3A88A482D604645CAE9AC79D2AE98890AE2004883566B9920DEDC73146C"
+      "sha256": "CC4F87E1D979CCE8CED8B4EF3C6E94418B62B3E9DEBD34CF63484F682DCB4308"
     },
     {
       "path": "docs/sysop/custom-display-checks.html",
@@ -34,7 +34,7 @@
     },
     {
       "path": "docs/sysop/doors.html",
-      "sha256": "5C9718D31D9D2B35076ED7163AAE4E8C23BEBABB115B6115DFC0182C7B0F008C"
+      "sha256": "F41B0DF90D183534BE848B28B1E610E1E1CEE6EA09089BA71279CE57684E031E"
     },
     {
       "path": "docs/sysop/external-binkd-profile.html",

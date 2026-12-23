@@ -3,8 +3,11 @@
 #include "sfx/application/terminal.hpp"
 
 #include <cstddef>
+#include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <functional>
 #include <string_view>
 #include <vector>
 
@@ -40,6 +43,31 @@ enum class SecretInputEchoMode : std::uint8_t {
     masked
 };
 
+// One per connection. The preference is applied only after authentication.
+struct CallerEncoding {
+    bool probed{}, detected_utf8{};
+    std::uint8_t preference{};
+    bool utf8() const noexcept { return preference==2 || (!preference && detected_utf8); }
+    std::string text(std::string_view cp437) const;
+};
+
+struct TerminalDecoder {
+    std::string partial;
+    void decode(InteractiveStreamReadResult&);
+};
+
+// The door pump retries unconsumed CP437 bytes after a short socket write.
+class DoorTextCodec {
+    TerminalDecoder input_;
+    std::string encoded_;
+    std::size_t offset_{}, source_size_{};
+public:
+    void discard_output() noexcept { encoded_.clear(); offset_=source_size_=0; }
+    InteractiveStreamReadResult read(InteractiveStreamReadResult);
+    InteractiveStreamWriteResult write(std::string_view,
+        const std::function<InteractiveStreamWriteResult(std::string_view)>&);
+};
+
 struct StreamCallerTerminalOptions {
     SecretInputEchoMode secret_input_echo{SecretInputEchoMode::hidden};
     std::uint8_t text_color{7};
@@ -55,6 +83,7 @@ struct StreamCallerTerminalOptions {
     std::function<void(bool)> apc_choice{};
     std::function<GraphicsPickerOptions()> graphics_picker{};
     std::function<GraphicsHelpDocument()> graphics_help{};
+    CallerEncoding* encoding{};
 };
 
 bool valid_interactive_stream_read_result(
@@ -185,6 +214,11 @@ private:
     TerminalOutcome write_prompt(std::string_view text);
     TerminalOutcome system_style(bool caller_color = false);
     TerminalOutcome write_system_text(std::string_view text);
+    TerminalDecoder decoder_;
+    std::chrono::steady_clock::time_point late_cpr_deadline_{};
+    std::string late_cpr_;
+    void discard_late_report(InteractiveStreamReadResult&);
+    TerminalOutcome write_wire(std::string_view bytes);
     TerminalOutcome write_all(std::string_view bytes);
     std::optional<std::string> query_terminal_report(std::string_view command,
         std::string_view marker, std::string_view terminator);

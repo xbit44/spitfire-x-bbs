@@ -78,6 +78,22 @@ const char* rlogin_result_code(RloginEnd e) noexcept {
     }
     return "invalid";
 }
+void translate_gateway_text(RloginBridgePorts& ports, DoorTextCodec& codec,
+    std::vector<std::uint8_t>& prefix) {
+    // This also retains a partial UTF-8 key across the door launch boundary.
+    if(!prefix.empty())
+        prefix=codec.read({InteractiveStreamOutcome::completed,std::move(prefix)}).bytes;
+    ports.caller_read=[&codec,read=ports.caller_read](std::size_t maximum){
+        return codec.read(read(maximum));
+    };
+    ports.caller_write=[&codec,send=ports.caller_write](std::string_view text){
+        return codec.write(text,send);
+    };
+    ports.caller_discard=[&codec,discard=ports.caller_discard]{
+        codec.discard_output();
+        return !discard || discard();
+    };
+}
 RloginBridgeResult run_rlogin_bridge(const RloginBridgePorts& p,std::vector<std::uint8_t> prefix,bool delimiter,
     const TelgateLocalPorts* local){
     RloginBridgeResult result;

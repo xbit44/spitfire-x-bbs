@@ -68,6 +68,10 @@ struct DoorProgram {
     DoorDropLocation drop_location{DoorDropLocation::node};
     bool doordrop_utf8{};
     bool binary_io{};
+    bool translate_charset{true};
+    bool translates_text() const noexcept {
+        return !binary_io && translate_charset;
+    }
 };
 struct DoorDefinition {
     DoorId id{};
@@ -85,6 +89,11 @@ struct DoorDefinition {
     bool allow_multiple{true};
     DoorAutomaticEvent automatic_event{DoorAutomaticEvent::none};
     bool event_only{};
+    // Old gateway records passed bytes through, even in mixed v7 catalogs.
+    bool translate_remote{};
+    bool translation_selected() const noexcept {
+        return kind==DoorExecutionKind::local ? program.translate_charset : translate_remote;
+    }
 };
 struct DoorMenuDefinition {
     DoorMenuId id{}; std::string name;

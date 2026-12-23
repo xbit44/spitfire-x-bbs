@@ -99,10 +99,17 @@ void door_drop_encoding_visibility(const DoorEditorState& d) {
     ShowWindow(d.drop_encoding_label,visible?SW_SHOW:SW_HIDE);
     ShowWindow(d.drop_encoding,visible?SW_SHOW:SW_HIDE);
     const auto io_row=SendMessageW(d.io,CB_GETCURSEL,0,0);
-    const bool binary=d.editing() && d.selected_tab==0 && !door_remote_options(d) &&
+    const bool local=d.editing() && d.selected_tab==0 && !door_remote_options(d);
+    const bool binary=local &&
         SendMessageW(d.program_type,CB_GETCURSEL,0,0)==1 && io_row!=CB_ERR &&
         SendMessageW(d.io,CB_GETITEMDATA,io_row,0)==static_cast<unsigned>(app::DoorIo::socket);
     ShowWindow(d.binary_io,binary?SW_SHOW:SW_HIDE);
+    const bool locked=binary&&door_checked(d.binary_io);
+    const bool show_translation=d.editing() && d.selected_tab==0 && !locked;
+    ShowWindow(d.translate_charset,show_translation?SW_SHOW:SW_HIDE);
+    ShowWindow(d.binary_notice,binary&&locked?SW_SHOW:SW_HIDE);
+    EnableWindow(d.binary_notice,FALSE);
+    EnableWindow(d.translate_charset,show_translation&&!d.pending&&!d.conflict);
 }
 std::optional<app::DoorCatalog> load_door_catalog(State& s){
 #ifdef SFX_ALPHA_TEST_AUTOMATION
@@ -268,6 +275,7 @@ void load_door_fields(State& s,const app::DoorDefinition* imported=nullptr){
     door_set(d.startup,item.program.startup_directory);SendMessageW(d.program_type,CB_SETCURSEL,static_cast<unsigned>(item.program.type),0);door_io_choices(d,item.program.io);
     door_check(d.shell,item.program.command_shell);door_drop_choices(d,item.program.drop_file);SendMessageW(d.drop_location,CB_SETCURSEL,static_cast<unsigned>(item.program.drop_location),0);
     door_check(d.binary_io,item.program.binary_io);
+    door_check(d.translate_charset,d.new_door && !imported ? true : item.translation_selected());
     SendMessageW(d.drop_encoding,CB_SETCURSEL,item.program.doordrop_utf8?1:0,0);
     door_check(d.multiple,item.allow_multiple);door_set(d.cleanup,item.program.cleanup_command);SendMessageW(d.automatic_event,CB_SETCURSEL,static_cast<unsigned>(item.automatic_event),0);door_check(d.event_only,item.event_only);
     d.selected_tab=0;d.suggest_code=false;TabCtrl_SetCurSel(d.tabs,0);
@@ -545,6 +553,8 @@ bool save_door_configuration_page(State& s){
     item.program.type=static_cast<app::DoorProgramType>(SendMessageW(d.program_type,CB_GETCURSEL,0,0));
     item.program.io=static_cast<app::DoorIo>(SendMessageW(d.io,CB_GETITEMDATA,SendMessageW(d.io,CB_GETCURSEL,0,0),0));
     item.program.command_shell=door_checked(d.shell);
+    if(door_remote_options(d))item.translate_remote=door_checked(d.translate_charset);
+    else item.program.translate_charset=door_checked(d.translate_charset);
     item.program.binary_io=!door_remote_options(d)&&item.program.type==app::DoorProgramType::native&&
         item.program.io==app::DoorIo::socket&&door_checked(d.binary_io);
     const auto drop_value=door_drop_value(d);
@@ -681,6 +691,7 @@ bool door_configuration_command(State& s,UINT id,UINT notification){
     if(id==IDC_DOOR_NAME&&notification==EN_KILLFOCUS&&d.suggest_code&&d.catalog){const auto previous=d.populating;d.populating=true;door_set(d.code,app::suggest_door_code(*d.catalog,door_text(d.name),d.door));d.populating=previous;return true;}
     if(id==IDC_DOOR_COMMAND_LINE&&notification==EN_CHANGE){d.telnet_helper_dirty=false;SetWindowTextW(d.advanced_button,door_telnet_options(d)?L"Telnet Options":L"RLogin Options");ShowWindow(d.advanced_button,d.editing()&&door_remote_options(d)?SW_SHOW:SW_HIDE);return true;}
     if(id==IDC_DOOR_COMMAND_LINE&&notification==EN_KILLFOCUS){door_access_controls(s);if(d.advanced&&!door_remote_options(d)){d.advanced=false;door_show_view(s,d.view);}return true;}
+    if(id==IDC_DOOR_BINARY_IO&&notification==BN_CLICKED){door_drop_encoding_visibility(d);return true;}
     if(id==IDC_DOOR_PROGRAM_TYPE&&notification==CBN_SELCHANGE){door_io_choices(d,app::DoorIo::fossil_or_uart);door_drop_encoding_visibility(d);return true;}
     if((id==IDC_DOOR_IO||id==IDC_DOOR_DROP_FILE)&&notification==CBN_SELCHANGE){door_drop_encoding_visibility(d);return true;}
     if(id==IDC_DOOR_OPEN){door_open_category(s);return true;}
@@ -807,7 +818,9 @@ void create_door_configuration_page(State& s){
     d.drop_encoding_label=d.controls[static_cast<unsigned>(basic)][encoding_label];
     SendMessageW(d.drop_encoding,CB_SETCURSEL,0,0);
     d.drop_location=combo(basic,L"Place Drop File In",12,556,494,IDC_DOOR_DROP_LOCATION,{L"Node Directory",L"Start-up Directory",L"Temporary Directory"});
-    label_d(basic,L"Use a program command, rlogin host or telnet host[:port]. Blank keeps an unfinished slot.",12,612,494,36);
+    d.translate_charset=check(basic,L"Translate Character Set",12,612,240,IDC_DOOR_TRANSLATE);
+    d.binary_notice=check(basic,L"Translate Character Set: No (Binary I/O)",12,612,310,-1);
+    label_d(basic,L"Blank command keeps an unfinished slot.",326,608,180,40);
     tab_end(0,begin);
     d.local_controls={d.startup,d.program_type,d.io,d.shell,d.binary_io,d.drop_file,d.drop_location,d.drop_encoding};
     begin=tab_begin();

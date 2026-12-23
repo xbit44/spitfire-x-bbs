@@ -53,6 +53,8 @@ struct RloginBridgePorts {
     std::function<bool()> caller_discard; // Synchronize any native framing carry
                                         // before an urgent output flush.
 };
+// Wrap the caller side only. The codec lives through the synchronous bridge.
+void translate_gateway_text(RloginBridgePorts&, DoorTextCodec&, std::vector<std::uint8_t>& prefix);
 struct RloginBridgeResult {
     RloginEnd end{RloginEnd::transport_failed};
     std::uint64_t caller_bytes{}, remote_bytes{};

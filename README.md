@@ -20,6 +20,9 @@ Use the matching source archive and the pinned inputs in the [Windows and Linux 
 
 ## Features
 
+- **CP437 and UTF-8 callers** — SFX checks the terminal at login. Use **Y** then **U** to choose Auto, CP437 or UTF-8. [Caller settings](docs/sysop/callers-chat.html#terminal-encoding)
+- **Door translation** — Keep classic ANSI artwork readable on UTF-8 calls. Enable **Translate Character Set** for CP437 games, including those reached over RLogin or outbound Telnet. Leave it off for a Door that handles its own encoding or sends binary files. [Translation guide](docs/sysop/doors.html#translate-character-set)
+
 - **Caller graphics** — Choose ANSI, ASCII, IGS, BIG, or APC. Enter at login selects ANSI. On all three platforms, use the number shown for your format. [Display formats and artwork](docs/sysop/customization-reference.html#files)
 - **Library Vault** — Browse text, BIG, IGS, and image artwork. Compatible terminals can open JPEG XL directly. [Library Vault guide](docs/sysop/customization-reference.html#library-vault)
 - **Door games** — Run native and DOS Doors, and import setup settings for supported DOS games. The bundled SFX Guess r2 offers ANSI, BIG, and 256-color DDO F/X with sound, themes, and mouse controls on compatible terminals. [Door setup](docs/sysop/doors.html)

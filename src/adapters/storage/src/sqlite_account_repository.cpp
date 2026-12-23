@@ -3313,7 +3313,8 @@ SqliteAccountRepository::menu_preferences(const AccountId account_id) {
     return impl_->readers_.read<application::MenuPreferenceRecord>(
         "load menu preferences", [account_id](sqlite3* database) {
             SqliteStatement statement(database,
-                "SELECT p.color,p.hotkey,p.lightbar,p.revision,p.modified_utc_seconds "
+                "SELECT p.color,p.hotkey,p.lightbar,p.revision,p.modified_utc_seconds, "
+                "COALESCE((SELECT preference FROM sfx_terminal_encoding WHERE account_id=p.account_id),0) "
                 "FROM sfx_account_menu_preferences p JOIN sfx_accounts a ON a.account_id=p.account_id "
                 "WHERE p.account_id=?1 AND a.account_state<>'tombstoned'", "load menu preferences");
             statement.bind(1,account_id);
@@ -3324,7 +3325,7 @@ SqliteAccountRepository::menu_preferences(const AccountId account_id) {
                 statement.int64(3)<1 || !application::valid_utc_seconds(statement.int64(4)))
                 throw StorageFailure(StorageErrorCode::corrupt,"decode menu preferences",SQLITE_CORRUPT);
             return application::MenuPreferenceRecord{account_id,
-                {static_cast<std::uint8_t>(color),hotkey!=0,lightbar!=0}, statement.int64(3),statement.int64(4)};
+                {static_cast<std::uint8_t>(color),hotkey!=0,lightbar!=0,static_cast<std::uint8_t>(statement.int64(5))}, statement.int64(3),statement.int64(4)};
         });
 }
 
@@ -3347,6 +3348,13 @@ MutationResult SqliteAccountRepository::update_menu_preferences(
         update.bind(4,request.modified_utc_seconds); update.bind(5,request.account_id);
         update.bind(6,request.expected_revision); update.step();
         if (sqlite3_changes(database)!=1) return SQLITE_ABORT;
+        SqliteStatement encoding(database,
+            "INSERT INTO sfx_terminal_encoding(account_id, preference) VALUES(?1,?2) "
+            "ON CONFLICT(account_id) DO UPDATE SET preference=excluded.preference",
+            "save terminal encoding");
+        encoding.bind(1,request.account_id);
+        encoding.bind(2,static_cast<std::int64_t>(request.preferences.encoding));
+        encoding.step();
         output.account_id=request.account_id; output.revision=request.expected_revision+1;
         return SQLITE_OK;
     });

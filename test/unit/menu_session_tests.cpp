@@ -1,6 +1,7 @@
 #include "sfx/application/menu_session.hpp"
 #include "sfx/application/caller_help.hpp"
 #include <iostream>
+#include "sfx/application/terminal_stream.hpp"
 #include <stdexcept>
 #include <tuple>
 
@@ -177,6 +178,26 @@ int main(){try {
         check(app::run_menu_session(conflict.ports,app::MenuId::messages) && scans==scan && launches==door,
             "Configured Y Door and Your Message Scan both stay reachable, with Enter defaulting to scan");
     }
+    {
+        using Outcome=app::InteractiveStreamOutcome;
+        app::CallerEncoding caller;
+        check(!caller.utf8(),"default CP437 fallback");
+        caller.detected_utf8=true;
+        check(caller.text("\xc4")=="\xe2\x94\x80","UTF-8 box drawing");
+        caller.preference=1;
+        check(!caller.utf8() && caller.text("\xc4")=="\xc4","CP437 override");
+        caller.preference=2;caller.detected_utf8=false;
+        check(caller.utf8(),"UTF-8 override");
+        app::DoorTextCodec codec;
+        check(codec.read({Outcome::completed,{0xe2,0x94}}).outcome==Outcome::timed_out,"incomplete UTF-8");
+        check(codec.read({Outcome::completed,{0x80,0xff,'X'}}).bytes==std::vector<std::uint8_t>{0xc4,'X'},"decode fragmented input");
+        std::string wire;
+        const auto emit=[&](std::string_view bytes){
+            wire+=bytes.front();return app::InteractiveStreamWriteResult{Outcome::completed,1};};
+        check(!codec.write("\xc4",emit).bytes_written && !codec.write("\xc4!",emit).bytes_written &&
+            codec.write("\xc4!",emit).bytes_written==1 && codec.write("!",emit).bytes_written==1 &&
+            wire=="\xe2\x94\x80!","short writes preserve suffix and byte accounting");
+    }
     unsigned topics=0;
     for(const auto retired:{3,4}){Fixture closed("");check(!app::run_menu_session(closed.ports,static_cast<app::MenuId>(retired)),"retired menu IDs rejected without throwing");}
     for(unsigned id=0;id<=static_cast<unsigned>(app::MenuId::qwk);++id){
@@ -199,7 +220,7 @@ int main(){try {
                 check(row.text.size()<=40,"help wraps at terminal width");
         }
     }
-    check(topics==89,"Help includes Fullscreen Editor and Review Draft");
+    check(topics==90,"Help includes Terminal Encoding, Fullscreen Editor and Review Draft");
     Fixture chat_settings("Y\rN\rL\rQ\r/G\r",true);check(app::run_menu_session(chat_settings.ports)&&chat_settings.actions==2,"DND and notice keys dispatch their operations");
     Fixture page_sysop("P\r/G\r",true);check(app::run_menu_session(page_sysop.ports)&&page_sysop.actions==1,"Page Sysop key reaches its action handler");
     Fixture help_ack("?\rMZ\r/G\r",true);

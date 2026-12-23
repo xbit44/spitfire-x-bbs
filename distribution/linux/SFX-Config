@@ -697,9 +697,13 @@ def doors_screen(api, loc, title):
         remote = re.match(r"^\s*(rlogin|telnet)(?:\s|$)",door.get("command",""))
         if remote:
             page.item("Connection", "RLogin" if remote[1]=="rlogin" else "Telnet")
+            page.item("Translate Character Set", "Yes" if door.get("translate_charset") else "No")
         else:
             page.item("Type", {0:"DOS",1:"Native"}.get(door.get("program_type"),"Unknown"))
             page.item("I/O", {0:"Standard",1:"FOSSIL or UART",2:"UART",3:"FOSSIL",4:"Socket"}.get(door.get("io"),"Unknown"))
+            if door.get("program_type")==1 and door.get("io")==4:
+                page.item("Binary I/O", "Yes" if door.get("binary_io") else "No")
+            page.item("Translate Character Set", "No (Binary I/O)" if door.get("binary_io") else "Yes" if door.get("translate_charset") else "No")
             page.item("Drop file", DROP.get(door.get("drop_file"), "Legacy"))
             page.item("Drop location", {0:"Node",1:"Startup",2:"Temporary"}.get(door.get("drop_location"),"Unknown"))
             if door.get("drop_file")==14:

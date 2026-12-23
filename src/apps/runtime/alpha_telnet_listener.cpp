@@ -941,6 +941,7 @@ public:
         const std::shared_ptr<AlphaDurableJournal> durable;
         AlphaTrustedDisplays alpha_displays;
         std::uint8_t caller_text_color{0};
+        application::CallerEncoding caller_encoding;
         application::TerminalTextStyle login_text_style{application::TerminalTextStyle::plain};
         std::unique_ptr<core::Session> caller_session;
         application::Phase3aExistingCallerRequest request;
@@ -1074,7 +1075,7 @@ public:
                     post_login_inactivity=std::make_unique<application::CallerInactivity>(menu_started,minutes,
                         caller && caller.value && caller.value->security_level && *caller.value->security_level>=afk_policy.value->sysop_threshold);
                     const auto saved=owner.storage.menu_preferences(account);
-                    if(saved && saved.value) caller_text_color=saved.value->preferences.color;
+                    if(saved && saved.value){caller_text_color=saved.value->preferences.color;caller_encoding.preference=saved.value->preferences.encoding;}
                 } catch(...) {state->cleanup_health->failed.store(true);state->cancel();}
                 log(application::OperationalKind::session_persisted);
             } else {
@@ -1543,6 +1544,7 @@ public:
             MenuModalStream modal_stream(stream,modal_tick,[&]{inactivity.keyboard(GetTickCount64());dismiss_notifications();});
             StreamCallerTerminalOptions menu_terminal_options{
                 SecretInputEchoMode::masked,7,11,&caller_text_color};
+            menu_terminal_options.encoding=&caller_encoding;
             menu_terminal_options.igs_choice=[&](bool requested){igs_stream->choose(requested);};
             menu_terminal_options.big_choice=[&]{igs_stream->choose_big();};
             menu_terminal_options.apc_choice=[&](bool supported){igs_stream->choose_apc(supported);};
@@ -1558,13 +1560,13 @@ public:
 #include "chat_runtime_session.inc"
             const auto message_date=[&](std::int64_t utc){std::shared_ptr<TimeContext> local;{std::lock_guard<std::mutex> lock(owner.state_mutex);local=owner.time_context;}const auto text=local && local->local?local->local->format_utc_seconds(utc):std::nullopt;return text.value_or("Unavailable");};
             MessageQuestionTerminal message_terminal(terminal,[&]{return ready->graphics==GraphicsMode::ansi;},
-                [&](std::string_view text){return modal_tick() && write_all(modal_stream,text);},
+                [&](std::string_view text){return modal_tick() && write_all(modal_stream,caller_encoding.text(text));},
                 [&]{return state->snapshot().terminal_columns;},
                 [&]{return state->snapshot().terminal_rows;});
             MessageComposePorts compose{owner.storage,message_terminal,message_actor,[&]{return owner.identifiers.generate();},[&]{const auto node=state->snapshot();return MessageEditorDimensions{ready->graphics==GraphicsMode::ansi,node.terminal_columns,node.terminal_rows};},[&]{
                 struct Restore {MenuModalStream& stream;~Restore(){stream.preserve_poll_timeouts(false);}} restore{modal_stream};
                 modal_stream.preserve_poll_timeouts(true);return terminal.read_editor_byte();
-            },[&](std::string_view text){return modal_tick() && write_all(modal_stream,text);},[&]() -> std::optional<std::pair<MessageTarget,std::string>>{
+            },[&](std::string_view text){return modal_tick() && write_all(modal_stream,caller_encoding.text(text));},[&]() -> std::optional<std::pair<MessageTarget,std::string>>{
                 const auto actor=message_actor();if(!actor)return {};const auto target=owner.storage.system_sysop_target(*actor);if(!target || !target.value)return {};
                 const auto recipient=owner.storage.resolve_message_recipient(*actor,std::to_string(*target.value->recipient));if(!recipient || !recipient.value || recipient.value->entries.size()!=1)return {};return std::make_pair(*target.value,recipient.value->entries.front().name);
             }};
@@ -1756,6 +1758,7 @@ public:
                 result.selected_background=configuration.menus.selected_background;
                 result.compact_footer=configuration.menus.compact_footer;
                 caller_text_color=result.preferences.preferences.color;
+                caller_encoding.preference=result.preferences.preferences.encoding;
                 (void)terminal.set_colors(result.default_color,result.input_color);
                 (void)terminal.set_text_style(ready->graphics==GraphicsMode::ansi?TerminalTextStyle::ogsf_ansi:TerminalTextStyle::plain);
                 auto& context=result.context;
@@ -1828,7 +1831,7 @@ public:
                 if(!reader) return TrustedDisplaySelectionResult{TrustedDisplaySelectionCode::unavailable,std::nullopt};
                 TrustedDisplaySelector selector(*reader);return selector.select(request);
             };
-            ports.write=[&](std::string_view bytes) {return refresh() && write_all(stream,bytes);};
+            ports.write=[&](std::string_view bytes) {return refresh() && write_all(stream,caller_encoding.text(bytes));};
             ports.show_igs_menu=[&](const auto& request,const auto& rows)->std::optional<bool>{
                 if (!igs_stream || !igs_stream->artwork_preferred())return {};
                 if(!refresh())return false;
@@ -2219,6 +2222,7 @@ public:
                 application::StreamCallerTerminalOptions terminal_options;
                 terminal_options.secret_input_echo=application::SecretInputEchoMode::masked;
                 terminal_options.caller_text_color=&caller_text_color;
+                terminal_options.encoding=&caller_encoding;
                 terminal_options.effective_style=&login_text_style;
                 terminal_options.igs_choice=[&](bool requested){igs_stream->choose(requested);};
                 terminal_options.big_choice=[&]{igs_stream->choose_big();};

@@ -2,6 +2,24 @@
 namespace {
 void local_door_model_checks(){
     auto d=door();d.kind=app::DoorExecutionKind::local;d.rlogin.host.clear();d.code="OUTPOST";d.program.command_line="otrader /dd%N";d.program.startup_directory="Doors/Outpost";d.program.drop_file=app::DoorDropFile::door_sys52;
+    for(const auto io:{app::DoorIo::fossil_only,app::DoorIo::fossil_or_uart,app::DoorIo::uart_only,app::DoorIo::standard}){
+        for(const auto type:{app::DoorProgramType::dos,app::DoorProgramType::native}){
+            if(type==app::DoorProgramType::native && io!=app::DoorIo::standard)continue;
+            auto legacy=d;
+            legacy.program.type=type;
+            legacy.program.io=io;
+            const auto before=app::encode_door_definition(legacy);
+            const auto upgraded=app::decode_door_definition(before);
+            check(!before.empty()&&before.front()==3&&upgraded&&upgraded->program.translates_text(),
+                "DOS and native standard I/O translate older door records by default");
+            legacy.program.translate_charset=false;
+            const auto raw=app::decode_door_definition(app::encode_door_definition(legacy));
+            check(raw&&!raw->program.translates_text()&&raw->program.drop_file==app::DoorDropFile::door_sys52&&
+                raw->program.command_line==legacy.program.command_line,"legacy door opt-out survives save with unchanged launch settings");
+            legacy.program.translate_charset=true;
+            check(app::encode_door_definition(legacy)==before,"re-enabling translation restores original door record");
+        }
+    }
     check(app::door_accessible(d,{10,90}),"local Door visibility uses its local command");
     app::DoorCatalog catalog;catalog.doors={d};catalog.entries={{0,1,app::DoorEntryKind::door,1,"Outpost",""}};
     catalog.doors[0].event_only=true;check(app::visible_door_entries(catalog,0,{10,90}).empty(),"event-only Door hidden from caller menu");catalog.doors[0].event_only=false;
@@ -12,15 +30,24 @@ void local_door_model_checks(){
     const auto read=app::decode_door_definition(encoded);check(read&&app::encode_door_definition(*read)==encoded,"complete local settings and protected remote data round trip");
     for(std::size_t n=0;n<encoded.size();n+=23){auto bad=encoded;bad.resize(n);check(!app::decode_door_definition(bad),"truncated v3 local record refused");}
     d.program.type=app::DoorProgramType::native;check(!app::valid_door_definition(d),"Native FOSSIL combination refused");d.program.io=app::DoorIo::socket;check(app::valid_door_definition(d),"Native Socket combination accepted");
+    check(d.program.translates_text(),"New native socket doors translate by default");
+    d.program.translate_charset=false;
     const auto default_socket=app::encode_door_definition(d);
     const auto decoded_default=app::decode_door_definition(default_socket);
     check(!default_socket.empty() && default_socket.front()==3 && decoded_default && !decoded_default->program.binary_io,
         "existing Native Socket settings stay in the old format with Binary I/O off");
+    check(!decoded_default->program.translates_text(),"pre-b34 socket records keep exact bytes");
     d.program.binary_io=true;
     const auto binary_socket=app::encode_door_definition(d);
     const auto decoded_socket=app::decode_door_definition(binary_socket);
     check(!binary_socket.empty() && binary_socket.front()==6 && decoded_socket && decoded_socket->program.binary_io,
         "binary Native Socket settings survive a definition round-trip");
+    check(!decoded_socket->program.translate_charset,"old binary doors retain pass-through");
+    d.program.translate_charset=true;
+    auto saved=app::decode_door_definition(app::encode_door_definition(d));
+    check(saved && saved->program.translate_charset && !saved->program.translates_text(),"binary masks saved translation");
+    saved->program.binary_io=false;
+    check(saved->program.translates_text(),"translation returns after binary is switched off");
     catalog.doors[0]=d;
     const auto decoded_catalog=app::decode_door_catalog(app::encode_door_catalog(catalog));
     check(decoded_catalog && decoded_catalog->doors[0].program.binary_io && !decoded_catalog->doors[1].program.binary_io,
