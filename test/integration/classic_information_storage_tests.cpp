@@ -22,6 +22,16 @@ db::SqliteStorageSettings options(const std::filesystem::path& root) {
 std::vector<db::SqliteMigration> legacy_plan() {
     auto plan=db::sfx_storage_migrations();plan.resize(6);return plan;
 }
+// This migration fixture stops at schema 6, before the terminal encoding
+// table exists. Inspect the saved row in that schema, then exercise the
+// current preference API after all migrations have run.
+void check_v6_choices(const std::filesystem::path& root) {
+    internal::SqliteConnection saved(root/"SFX.DB",SQLITE_OPEN_READONLY,std::chrono::milliseconds(100),false);
+    check(saved.scalar_int64("PRAGMA user_version","legacy choices version")==6,"read choices at schema 6");
+    check(saved.scalar_int64("SELECT count(*) FROM sfx_account_menu_preferences "
+        "WHERE account_id=1 AND color=5 AND hotkey=0 AND lightbar=0","legacy menu choices")==1,
+        "schema 6 preserves caller color, hotkeys and lightbar");
+}
 void legacy(const std::filesystem::path& root) {
     std::filesystem::create_directories(root);
     internal::SqliteConnection c(root/"SFX.DB",SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE,std::chrono::milliseconds(100),true);
@@ -89,7 +99,10 @@ void text_transition(const std::filesystem::path& root,sfx::test::FakeStoragePat
         check(current.start().succeeded() && current.health().schema_version==sfx::test::shipping_schema_version,"v7 retirement retries through current shipping schema");
         check(current.other_boards(0).value->entries.empty(),"no import of old test catalog");
         check(current.opening_date().value->configured_date=="1984-05-12" && current.opening_date().value->initialization_utc==1700000000,"configured and original dates preserved");
-        check(current.menu_preferences(1).value->preferences.color==5 && !current.menu_preferences(1).value->preferences.hotkey,"account choices preserved");
+        const auto saved=current.menu_preferences(1);
+        check(saved && saved.value && saved.value->preferences.color==5 && !saved.value->preferences.hotkey &&
+            !saved.value->preferences.lightbar && saved.value->preferences.encoding==0,
+            "shipping schema preserves caller choices and defaults terminal encoding to Auto");
         app::ClassicInformationChange add;add.values={"Text Board","text.example:23",""};
         app::ClassicInformationActor caller{false,1,1,1791150000,identifier(801)};
         check(current.change_classic_information(add,caller).succeeded() && text->rows.size()==1,"current add uses text backend");
@@ -168,7 +181,7 @@ int main(int argc,char** argv) {try {
     auto upgraded=options(root/"upgrade");legacy(upgraded.data_directory);db::SqliteStorage old(upgraded,policy,legacy_plan());
     check(old.start().succeeded() && old.health().schema_version==6,"v4 upgrade additive exact schema");
     check(old.opening_date().value->initialization_utc==1700000000,"upgrade default retained INITIALIZATION date, not current migration");
-    const auto preference=old.menu_preferences(1);check(preference.value->preferences.color==5 && !preference.value->preferences.hotkey && !preference.value->preferences.lightbar,"existing caller choices preserved");
+    check_v6_choices(upgraded.data_directory);
     app::ClassicInformationActor caller{false,1,1,clock.unix_seconds(),identifier(60)};
     check(old.change_classic_information(add,caller).succeeded(),"active authoritative caller can add immediately");
     const auto own=old.other_boards(0).value->entries.front();
@@ -183,8 +196,7 @@ int main(int argc,char** argv) {try {
     check(upgrade5.other_boards(0).value->entries.front().values.name=="Retained Caller Board" &&
         upgrade5.opening_date().value->configured_date=="1984-05-12" && upgrade5.opening_date().value->initialization_utc==1700000000,
         "v5 catalog and historical/initialization dates retained");
-    check(upgrade5.menu_preferences(1).value->preferences.color==5 && !upgrade5.menu_preferences(1).value->preferences.hotkey,
-        "v5 saved account choices survive6");
+    check_v6_choices(root/"v5-upgrade");
     check(upgrade5.shutdown().succeeded() && upgrade5.validate_backup(v5backup).succeeded() && upgrade5.restore_backup(v5backup).succeeded(),
         "normal offline recovery accepts exact v5 backup after upgrade");
     check(upgrade5.start().succeeded() && upgrade5.health().schema_version==6 && upgrade5.other_boards(0).value->entries.front().id==1,
