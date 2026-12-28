@@ -48,6 +48,9 @@ def main():
     package = case / 'package'; package.mkdir(mode=0o700)
     stock_speed_settings = b'; Set a full ANSI path and playback rate below.\n[PlaybackBps]\n'
     names = {'bin/sfxweb': (b'program-r1', 'always', '0755'), 'spitfire-x': (b'launcher-r1', 'always', '0755'),
+             # Upgrades ask the packaged runtime for NewsWire-X directories.
+             'bin/sfxruntime': (b'#!/bin/sh\n[ "$1" = --newswire-locations ] && [ -f "$2/data/sfx.db" ] || exit 1\n'
+                                b'echo custom-news\n', 'always', '0755'),
              'prepare-sfx': (b'prepare-r1', 'always', '0755'), 'readme.txt': (b'readme-r1', 'always', '0644'),
              'config/linux-layout.v1': (module.LAYOUT_BYTES, 'fresh', '0600'),
              'config/ansi-speed.ini': (stock_speed_settings, 'fresh', '0600'),
@@ -230,6 +233,8 @@ def main():
     names['bin/sfxweb'] = (b'program-r2', 'always', '0755'); payload('test-r2')
     module.install(package, root, True)
     check((root / 'bin/sfxweb').read_bytes() == b'program-r2', 'upgrade replaces program')
+    check('custom-news' in module.news_folders(package, root, json.loads(manifest_path.read_text())),
+          'upgrade discovers custom NewsWire-X folders through the packaged reader')
     check(all(p.read_bytes() == data for p, data in keep.items()), 'upgrade preserves database, key, artwork and Door settings')
     check((root / 'docs/sysop/doors.html').read_bytes() == b'owner help edit' and
           (root / 'docs/sysop/unknown.html').read_bytes() == b'owner unrecognized help',

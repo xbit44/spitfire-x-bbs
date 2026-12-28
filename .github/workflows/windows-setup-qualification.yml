@@ -57,7 +57,7 @@ jobs:
           # The b7 source bundle supplies the other qualified companion files.
           # Overlay the current file helper before the normal CMake checks.
           $fileHelper = Join-Path $source 'third_party/sfx_file_transfer/20261108/windows-x86-qualified-inputs.zip'
-          if ((Get-FileHash -LiteralPath $fileHelper -Algorithm SHA256).Hash -ne 'E25EE2434F0E7DE69C62513D7D4C317C536508296FC30C3C102BF432F93B370D') {
+          if ((Get-FileHash -LiteralPath $fileHelper -Algorithm SHA256).Hash -ne '3543E7F90C8DEE03C7C874F35F009686AD7A8D3B9838075FC7F7EAE73BBBCD3E') {
             throw 'Windows file helper overlay checksum mismatch'
           }
           Expand-Archive -LiteralPath $fileHelper -DestinationPath $source -Force
