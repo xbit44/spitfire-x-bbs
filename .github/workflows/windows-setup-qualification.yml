@@ -8,6 +8,8 @@ on:
       - 'docs/sysop/**'
       - 'distribution/windows/**'
       - 'src/apps/setup/**'
+      - 'cmake/GenerateStarterDoors.cmake'
+      - 'doors/door-workshop/outputs/newswire-x-rss/**'
       - 'cmake/GenerateSysopDocs.cmake'
       - 'cmake/GenerateSetupPayload.cmake'
       - 'third_party/sfx_file_transfer/20261108/windows-x86-qualified-inputs.zip'
