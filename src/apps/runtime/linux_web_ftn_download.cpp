@@ -6,6 +6,7 @@
 #include "sfx/application/ftn.hpp"
 #include "botgate_ca.hpp"
 #include <curl/curl.h>
+#include "../../adapters/http/download_privacy.hpp"
 #include <memory>
 
 namespace sfx::apps::runtime::web {
@@ -67,7 +68,9 @@ FtnEchoListDownload download_ftn_echo_list(std::string url,const std::atomic<boo
         // The pinned SfxBotGateTLS build compiles proxy, HTTP auth and netrc out.
         // Their disabled options return UNKNOWN_OPTION, even when asked to turn
         // them off; keep that dependency policy rather than enabling features.
-        if(!set(CURLOPT_URL,url.c_str())||!set(CURLOPT_PROTOCOLS_STR,https?"https":"http,https")||
+        if(!sfx::adapters::http::private_download(easy.get())||
+           !set(CURLOPT_HTTP_VERSION,long(CURL_HTTP_VERSION_1_1))||
+           !set(CURLOPT_URL,url.c_str())||!set(CURLOPT_PROTOCOLS_STR,https?"https":"http,https")||
            !set(CURLOPT_FOLLOWLOCATION,0L)||!set(CURLOPT_MAXREDIRS,0L)||
            !set(CURLOPT_SSL_VERIFYPEER,1L)||!set(CURLOPT_SSL_VERIFYHOST,2L)||
            !set(CURLOPT_SSLVERSION,long(CURL_SSLVERSION_TLSv1_2))||!set(CURLOPT_CAINFO,static_cast<const char*>(nullptr))||

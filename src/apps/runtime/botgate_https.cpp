@@ -2,6 +2,7 @@
 #include "../product_version.h"
 #include "botgate_ca.hpp"
 #include <curl/curl.h>
+#include "../../adapters/http/download_privacy.hpp"
 #include <openssl/x509_vfy.h>
 #include <memory>
 #include <string_view>
@@ -86,7 +87,7 @@ Result get_on_this_thread(const char* url,const std::atomic<bool>& stop,
     if(!initialized()) return result;
     Transfer transfer{stop,notify,limits.maximum_bytes,{}};
     std::unique_ptr<CURL,decltype(&curl_easy_cleanup)> request(curl_easy_init(),curl_easy_cleanup);
-    if(!request) return result;
+    if(!sfx::adapters::http::private_download(request.get())) return result;
     curl_blob ca{const_cast<void*>(static_cast<const void*>(sfx_botgate_ca)),sizeof(sfx_botgate_ca),CURL_BLOB_COPY};
     if(fixture_ca) { ca.data=const_cast<char*>(fixture_ca->data());ca.len=fixture_ca->size(); }
     auto set=[&](CURLoption key,auto value){ return curl_easy_setopt(request.get(),key,value)==CURLE_OK; };
@@ -126,6 +127,7 @@ Result get_on_this_thread(const char* url,const std::atomic<bool>& stop,
     if(code!=CURLE_OK) {
         if(stop.load() || code==CURLE_OPERATION_TIMEDOUT || code==CURLE_ABORTED_BY_CALLBACK)
             result.error="feed_cancelled_or_timed_out";
+        else if(code==CURLE_LOGIN_DENIED) result.error="feed_https_url_credentials_refused";
         else if(transfer.too_large || code==CURLE_FILESIZE_EXCEEDED) result.error="feed_download_too_large";
         else if(transfer.callback_failed) result.error="feed_download_callback_failed";
         else if(code==CURLE_PEER_FAILED_VERIFICATION) {

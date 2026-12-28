@@ -3,6 +3,8 @@
 #include "sfx/application/external_events.hpp"
 #include "sfx/application/external_event_files.hpp"
 #include <cerrno>
+#include <chrono>
+#include <thread>
 #include <fcntl.h>
 #include <sys/stat.h>
 
@@ -40,7 +42,15 @@ template<class T,class Serialize,class Reader> app::StorageStatus publish(const 
     try {
         auto directory=open_owned_directory(root/(configuration?"config":"data"));
         publish_private_file(directory.get(),name,{text.begin(),text.end()},true);
-        const auto saved=reader(root,value.job_id);
+        auto saved=reader(root,value.job_id);
+        // On a busy volume a read can race a metadata update just after
+        // rename. Only retry the verification, never publish or start twice.
+        // Parsed mismatches, missing files and failed writes still fail closed.
+        if(saved.state==SchedulerFileState::invalid && !configuration &&
+            saved.diagnostic_code=="scheduler_state_unreadable_or_insecure"){
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            saved=reader(root,value.job_id);
+        }
         if(saved.state!=SchedulerFileState::loaded||!saved.value||serialize(*saved.value)!=text)
             return {app::StorageErrorCode::io,"scheduler_publication_readback_failed"};
         return {};

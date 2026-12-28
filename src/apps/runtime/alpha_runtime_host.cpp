@@ -1,4 +1,5 @@
 #include "alpha_runtime_host.hpp"
+#include "sfx/platform/win32/file_manager.hpp"
 #include "system_log.hpp"
 #include "binkp_activity.hpp"
 #include "../product_version.h"
@@ -21,6 +22,7 @@
 #include "alpha_hostname_lookup.hpp"
 #include "alpha_ssh_stream.hpp"
 #include "alpha_durable_journal.hpp"
+#include "sfx/platform/win32/durable_journal_files.hpp"
 #include "alpha_local_door.hpp"
 
 #include "sfx/platform/win32/bbs_time_zone_provider.hpp"
@@ -346,7 +348,7 @@ AlphaRuntimeHost::execute_scheduler_backup(
             return {application::ScheduledJobResult::failed,
                     "scheduler_snapshot_destination_exists"};
         }
-        const auto database_backup = storage_->create_backup(snapshot);
+        const auto database_backup = storage_->create_backup(snapshot, [this] { return scheduler_cancel_.load(); });
         if (!database_backup.status) {
             return {application::ScheduledJobResult::failed,
                     bounded_scheduler_detail(database_backup.status.operation)};
@@ -789,6 +791,7 @@ bool AlphaRuntimeHost::start_listener_locked(const bool fault_on_failure) {
             owner_sid_, configuration_->bbs_time_zone, journal_);
         if (!candidate->configure_logging(configuration_->logging)) return reject("caller_journal_logging_configuration_invalid");
         if (!candidate->start()) return reject("caller_journal_authoritative_recovery_failed");
+        if (!storage_->recover_file_intake({true,{}})) return reject("interrupted_upload_recovery_failed");
         durable_journal_ = std::move(candidate);
         journal_->attention_sink([weak=std::weak_ptr<AlphaDurableJournal>(durable_journal_)](application::AttentionRecord record) {
             if (const auto durable=weak.lock()) durable->attention(std::move(record));
@@ -1533,8 +1536,13 @@ application::FileManagementJobStatus AlphaRuntimeHost::start_file_management(con
     try{if(!file_administration_)file_administration_=std::make_shared<platform::win32::WindowsFileAdministration>(*storage_,installation_root_,owner_sid_,application::LocalAccountAuthority::installation_owner,platform::win32::WindowsFileManager::Boundary{},platform::win32::WindowsFileAdministration::IdleClock{},storage_.get());return file_administration_->start(task);}catch(...){return {};}
 }
 application::FileManagementReadSnapshot AlphaRuntimeHost::query_file_management(const application::FileManagementReadRequest& query){
-    std::lock_guard<std::mutex> lock(mutex_);if(!storage_||presentation_state_!=AlphaRuntimePresentationState::ready)return {};
-    try{return application::LocalFileManagementQueries(*storage_,application::LocalAccountAuthority::installation_owner,storage_.get()).snapshot(query);}catch(...){return {};}
+    application::HeldUploadReview review;
+    std::unique_lock<std::mutex> lock(mutex_);if(!storage_||presentation_state_!=AlphaRuntimePresentationState::ready)return {};
+    try{auto page=application::LocalFileManagementQueries(*storage_,application::LocalAccountAuthority::installation_owner,storage_.get()).snapshot(query,&review);
+    const auto sid=owner_sid_;const auto path=installation_root_;
+    lock.unlock();
+    platform::win32::describe_held_uploads(path,sid,review,page);
+    return page;}catch(...){return {};}
 }
 application::FileManagementJobStatus AlphaRuntimeHost::file_management_status(application::Identifier128 id){
     std::lock_guard<std::mutex> lock(mutex_);if(!storage_||presentation_state_!=AlphaRuntimePresentationState::ready)return {};
@@ -2097,6 +2105,7 @@ AlphaControlResponse AlphaRuntimeHost::command_lifecycle(
             return {LocalControlResponseCode::invalid_request, "drain_no_longer_cancellable"};
         if (!telnet_listener_->set_draining(false)) return fail_recovery_locked("caller_cleanup_failed");
         (void)lifecycle_.cancel_shutdown();
+        if (external_events_) external_events_->pause(false);
         scheduler_paused_.store(false);
         scheduler_wake_.notify_all();
         presentation_state_ = AlphaRuntimePresentationState::ready;
@@ -2115,10 +2124,11 @@ AlphaControlResponse AlphaRuntimeHost::command_lifecycle(
         std::lock_guard<std::mutex> scheduler_lock(scheduler_mutex_);
         scheduler_paused_.store(true);
     }
+    if (external_events_) external_events_->pause(true);
     application::ShutdownRequest shutdown;
     shutdown.disposition = application::ShutdownDisposition::graceful_drain;
     shutdown.active_work.caller_sessions = telnet_listener_->status().active_connections;
-    shutdown.active_work.supervised_processes = scheduler_has_work() ? 1 : 0;
+    shutdown.active_work.supervised_processes = (scheduler_has_work() || (external_events_ && external_events_->busy())) ? 1 : 0;
     shutdown.drain_deadline = {deadline};
     if (!lifecycle_.request_shutdown(shutdown, GetTickCount64()))
         return fail_recovery_locked("drain_transition_failed");
@@ -2140,7 +2150,7 @@ void AlphaRuntimeHost::lifecycle_loop() noexcept {
             if(file_administration_)file_administration_->expire_idle_views();
             if(presentation_state_!=AlphaRuntimePresentationState::draining)continue;
             const auto callers = telnet_listener_ ? telnet_listener_->status().active_connections : 0;
-            const bool jobs = scheduler_has_work();
+            const bool jobs = scheduler_has_work() || (external_events_ && external_events_->busy());
             if (lifecycle_.state() == application::RuntimeState::draining)
                 (void)lifecycle_.observe_active_work({static_cast<std::uint16_t>(callers),
                     static_cast<std::uint16_t>(jobs ? 1 : 0)}, GetTickCount64());
@@ -2206,6 +2216,9 @@ AlphaControlResponse AlphaRuntimeHost::shutdown() {
         caller_cleanup_failed = stopped.diagnostic_code == "caller_cleanup_failed";
     }
     if (botgate_feed_) botgate_feed_->stop();
+    // Every producer has stopped. Finish the durable queue while the
+    // reader pool and writer still exist, outside the control lock.
+    if (durable_journal_) durable_journal_->stop();
     if (journal_) (void)journal_->flush();
     lock.lock();
     if (!stopped_logs.empty()) retained_logs_ = std::move(stopped_logs);
@@ -2219,13 +2232,27 @@ AlphaControlResponse AlphaRuntimeHost::shutdown() {
     // Every producer has stopped before capturing the copy-recovery namespace.
     // An incomplete capture retains its prior usable generation and warns; it
     // never manufactures job completion or changes a durable SQL receipt.
-    if(!caller_cleanup_failed&&!storage_cleanup_failed){
+    const bool clean=!caller_cleanup_failed && !storage_cleanup_failed;
+    bool warn=!clean;
+    if(clean) {
         const auto snapshot=platform::win32::refresh_portable_file_snapshot(installation_root_,owner_sid_);
-        if((!snapshot.published||snapshot.deferred)&&journal_)
-            journal_->problem(application::AttentionKind::work_preserved,"Portable file identity snapshot","stopped_file_snapshot_incomplete_preserved");
-    }else if(journal_)journal_->problem(application::AttentionKind::work_preserved,"Stopped Runtime work","stopped_work_not_fully_confirmed_preserved");
+        warn=!snapshot.published || snapshot.deferred;
+    }
+    if(warn) {
+        const bool saved=platform::win32::WindowsDurableJournalFiles::retain_stop_notice(installation_root_,owner_sid_,clean);
+        if(journal_) {
+            application::OperationalContext context;
+            context.resource_id=1;
+            context.diagnostic_code=clean?"stopped_file_snapshot_incomplete_preserved":"stopped_work_not_fully_confirmed_preserved";
+            context.resource_name=clean?"File identity snapshot incomplete. ":"Runtime cleanup incomplete. ";
+            context.resource_name+=saved?"Notice retained for next start. Run BBS Health Check.":
+                "Notice not saved. Review SFXRuntime.log and BBS Health Check.";
+            if(!saved)journal_->mark_durable_journal_failed("stop_notice_retention");
+            journal_->emit({application::OperationalKind::file_maintenance_problem,
+                application::OperationalOutcome::unavailable,std::move(context)});
+        }
+    }
     if(journal_)(void)journal_->flush();
-    if(durable_journal_)durable_journal_->stop();
     file_administration_.reset();
     // A storage failure must not skip draining the remaining shared worker service.
     kdf_.shutdown();

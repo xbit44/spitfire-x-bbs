@@ -178,7 +178,7 @@ FileContentRestoreResult FileContentRestore::execute(const app::FileConfiguratio
                 const auto streamed=archive::stream_zip_member(source,f.member,f.bytes,[&](const auto* data,std::size_t count){output.append(data,count);return true;},cancel);
                 confirmed_cancel_before_publication=streamed.error==archive::Error::cancelled;
                 require(streamed.ok(),"file_restore_member_read_failed");const auto identity=output.identity([&](auto,auto){return !cancelled(cancel);});
-                require(identity.bytes==f.bytes&&digest(identity)==f.sha256,"file_restore_member_hash_failed");output.rename_to(destination,f.name);++result.restored;
+                require(identity.bytes==f.bytes&&digest(identity)==f.sha256,"file_restore_member_hash_failed");output.rename_to(destination,f.name,true);++result.restored;
             }catch(...){
                 // No async child remains here. Only a positively requested,
                 // completed cancellation permits exact owned scratch cleanup.

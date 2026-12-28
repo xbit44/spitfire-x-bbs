@@ -1,6 +1,15 @@
 'use strict';
 module.exports=async({assert,sandbox,evaluate,elements,drafts,response})=>{
-  evaluate("showRecoveryNotice({recovery_required:true,diagnostic:'linux_file_map_prepare_required'})");assert.match(elements.get('notice').textContent,/Recovery required/);evaluate('showRecoveryNotice({recovery_required:false})');assert.equal(elements.get('notice').textContent,'','completed prepare clears stale recovery banner');evaluate("notice('Keep unrelated notice');showRecoveryNotice({recovery_required:false})");assert.equal(elements.get('notice').textContent,'Keep unrelated notice');
+  evaluate("showRecoveryNotice({recovery_required:true,diagnostic:'linux_file_map_device_changed'})");
+  const changedDevice=elements.get('notice').textContent;
+  assert.match(changedDevice,/FreeBSD.*device number.*reboot.*Verify the disk and folder.*leave the BBS stopped.*Prepare Copied Files/);
+  assert.doesNotMatch(changedDevice,/linux_file_map|\/home\//);
+  evaluate("showRecoveryNotice({recovery_required:false})");
+  assert.equal(elements.get('notice').textContent,'');
+  evaluate("showRecoveryNotice({recovery_required:true,diagnostic:'linux_file_map_prepare_required'})");
+  assert.doesNotMatch(elements.get('notice').textContent,/device number/);
+  assert.match(elements.get('notice').textContent,/BBS Health Check.*Prepare Copied Files/);
+  assert.match(elements.get('notice').textContent,/Recovery required/);evaluate('showRecoveryNotice({recovery_required:false})');assert.equal(elements.get('notice').textContent,'','completed prepare clears stale recovery banner');evaluate("notice('Keep unrelated notice');showRecoveryNotice({recovery_required:false})");assert.equal(elements.get('notice').textContent,'Keep unrelated notice');
   const handle='1234567890abcdef1234567890abcdef',operation='fedcba0987654321fedcba0987654321';
   const draft={draft:handle,revision:'2',edit_revision:'3',state:'editing',operation:'0'.repeat(32)};
   const view={...draft,section:'links',network:'TEST',network_name:'Test Network',record:'HUB',offset:0,total:1,next:false,rows:[{id:'HUB',label:'Hub'}],values:{name:'Hub',enabled:true}};

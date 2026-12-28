@@ -1527,9 +1527,16 @@ application::StorageStatus verify_database_file(
     const std::filesystem::path& database_file,
     const std::chrono::milliseconds busy_timeout,
     const std::vector<SqliteMigration>& approved_migrations,
-    std::int32_t* const schema_version) {
+    std::int32_t* const schema_version,
+    const std::function<bool()>& cancelled) {
     try {
         SqliteConnection connection(database_file, SQLITE_OPEN_READONLY, busy_timeout, false);
+        if (cancelled) {
+            sqlite3_progress_handler(connection.get(), 10000, [](void* arg) noexcept -> int {
+                try { return (*static_cast<const std::function<bool()>*>(arg))() ? 1 : 0; }
+                catch (...) { return 1; }
+            }, const_cast<std::function<bool()>*>(&cancelled));
+        }
         if (connection.scalar_text("PRAGMA integrity_check", "verify full backup integrity") != "ok") {
             return {application::StorageErrorCode::corrupt, "verify full backup integrity"};
         }
@@ -1551,7 +1558,8 @@ InternalBackupResult backup_database(
     sqlite3* const source,
     const std::filesystem::path& destination_file,
     const std::chrono::milliseconds busy_timeout,
-    const std::vector<SqliteMigration>& approved_migrations) {
+    const std::vector<SqliteMigration>& approved_migrations,
+    const std::function<bool()>& cancelled, const bool release_snapshot) {
     InternalBackupResult result;
     try {
         std::error_code file_error;
@@ -1573,20 +1581,40 @@ InternalBackupResult backup_database(
                 sqlite3_errmsg(destination.get()));
         }
 
+        using Clock = std::chrono::steady_clock;
+        const auto deadline = Clock::now() + std::chrono::minutes(15);
+        auto progress = Clock::now();
+        int remaining = -1;
         int step_code = SQLITE_OK;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        do {
+        const char* stopped = nullptr;
+        for (;;) {
+            try {
+                if (cancelled && cancelled()) stopped = "database backup cancelled";
+            } catch (...) { stopped = "database backup cancellation check failed"; }
+            if (!stopped && Clock::now() >= deadline) stopped = "database backup reached time limit";
+            if (!stopped && Clock::now() - progress >= std::chrono::seconds(10))
+                stopped = "database backup stalled waiting for storage";
+            if (stopped) break;
             step_code = sqlite3_backup_step(backup, 128);
-            if (step_code == SQLITE_BUSY || step_code == SQLITE_LOCKED) {
+            if (step_code == SQLITE_OK) {
+                const int pages = sqlite3_backup_remaining(backup);
+                if (remaining < 0 || pages < remaining) {
+                    progress = Clock::now();
+                    remaining = pages;
+                }
+            } else if (step_code == SQLITE_BUSY || step_code == SQLITE_LOCKED) {
                 sqlite3_sleep(10);
-            }
-        } while ((step_code == SQLITE_OK || step_code == SQLITE_BUSY || step_code == SQLITE_LOCKED) &&
-                 std::chrono::steady_clock::now() < deadline);
+            } else break;
+        }
         const int finish_code = sqlite3_backup_finish(backup);
-        if (step_code != SQLITE_DONE) {
-            require_sqlite(destination.get(), step_code, "copy SQLite backup");
+        if (stopped || step_code != SQLITE_DONE) {
+            if (stopped) throw StorageFailure(application::StorageErrorCode::busy, stopped, SQLITE_BUSY);
+            throw StorageFailure(map_sqlite_error(step_code), "copy SQLite backup", step_code);
         }
         require_sqlite(destination.get(), finish_code, "finish SQLite backup");
+        // Never hold the live WAL read mark through verification of the copy.
+        if (release_snapshot)
+            require_sqlite(source, sqlite3_exec(source, "ROLLBACK", nullptr, nullptr, nullptr), "release backup snapshot");
         // The standalone backup is one file, not a live WAL database. Convert
         // only this completed destination before closing it, so read-only
         // validation cannot leave orphan WAL/SHM files in the backup work area.
@@ -1596,7 +1624,10 @@ InternalBackupResult backup_database(
         }
         destination.close();
 
-        result.status = verify_database_file(destination_file, busy_timeout, approved_migrations, &result.schema_version);
+        result.status = verify_database_file(destination_file, busy_timeout, approved_migrations,
+                                             &result.schema_version, cancelled);
+        if (cancelled && cancelled())
+            result.status = {application::StorageErrorCode::busy, "database backup cancelled"};
         if (!result.status) {
             std::filesystem::remove(destination_file, file_error);
             return result;

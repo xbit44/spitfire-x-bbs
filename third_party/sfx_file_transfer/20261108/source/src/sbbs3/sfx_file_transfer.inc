@@ -236,10 +236,10 @@ static int sfx_file_transfer_main(int argc,char** argv,BOOL sending)
     strict.max_window_size=32768;strict.target_window_size=0;
     /* A finite receive frame lets senders respect the bounded decoded/SSH
        pipeline instead of interpreting transient SSH window pressure as EOF.
-       8 KiB payload remains below half the 64 KiB SSH window even with every
-       octet escaped. This is standard ZRINIT credit, not a larger host buffer.
-       Send behavior and all receipt/size/cancellation checks are unchanged. */
-    if(!sending)strict.recv_bufsize=8192;
+       SFX 2026-12-27: 16 KiB of data expands to at most 32 KiB before
+       framing, leaving room in the 64 KiB SSH window. Only ZRINIT changes.
+       Host queues, send windows and receipt checks keep their own limits. */
+    if(!sending&&protocol=='Z')strict.recv_bufsize=16384;
     for(i=0;i<job.count;++i)if(job.slot[i].cap>strict.sfx_file_cap)strict.sfx_file_cap=job.slot[i].cap;
     if(protocol!='Z'){
         batch=sending?sfx_xy_send_job(&channel,&job,protocol):sfx_xy_receive_job(&channel,&job,protocol);

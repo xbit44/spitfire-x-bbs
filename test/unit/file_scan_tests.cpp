@@ -1,4 +1,5 @@
 #include "sfx/application/file_scan.hpp"
+#include "sfx/application/file_management.hpp"
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
@@ -17,6 +18,38 @@ app::FileScanResult parse(std::string_view out, unsigned exit = 0, std::string_v
 }
 }
 int main() { try {
+    {
+        struct Probe {
+            int kind;
+            bool absent(const std::string&) const {return kind==0;}
+            Probe read(const std::string&) const {if(kind==3)throw std::runtime_error("locked");return *this;}
+            app::FileObjectIdentity object_identity()const {return {"1",kind==2?"3":"2"};}
+            std::uint64_t observed_bytes()const {return kind==4?2:1;}
+        };
+        app::HeldUploadReview review;
+        app::FileIntake record;
+        record.staged_object=app::FileObjectIdentity{"1","2"};
+        record.transfer_complete=true;record.payload.bytes=1;
+        review.records.push_back(record);
+        auto observe=[&](int staged,int placed){
+            app::FileManagementReadSnapshot page;
+            page.kind=app::FileManagementQueryKind::intake;page.code=app::LocalAccountResultCode::ok;
+            page.pending.emplace_back();page.pending.front().detail="Recorded 1 bytes. Original";
+            review.describe(page,[&]{return Probe{staged};},[&](const auto&,auto){return Probe{placed};});
+            return page.pending.front().detail;
+        };
+        check(observe(0,0)=="Missing | Recorded 1 bytes. Original","missing keeps prior reason");
+        check(observe(1,0).find("Present |")==0,"present");
+        check(observe(2,0).find("Changed |")==0,"replacement");
+        check(observe(3,0).find("Cannot verify |")==0,"locked");
+        check(observe(4,0).find("Changed |")==0,"length changed");
+        review.records.front().placed_object=record.staged_object;review.records.front().filename="EXAMPLE.TXT";
+        check(observe(0,1).find("Cannot verify |")==0,"missing configuration");
+        review.config.emplace();
+        check(observe(0,1).find("Present |")==0,"placed copy");
+        check(observe(1,2).find("Changed |")==0,"placed replacement");
+        check(observe(1,3).find("Cannot verify |")==0,"placed locked");
+    }
     const auto clean = path + ": OK\r\n" + summary();
     check(parse(clean).verdict == app::FileScanVerdict::clean, "actual pinned clean output grammar");
     check(app::file_scan_report(parse(clean), false, false) == "Scan passed - not added", "pass is not acceptance");

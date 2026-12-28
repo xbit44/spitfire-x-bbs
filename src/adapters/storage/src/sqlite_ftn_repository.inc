@@ -54,9 +54,12 @@ application::StorageResult<application::FtnConfigurationChangeResult> SqliteAcco
     const auto hash=ftn_detail::fingerprint(bytes);
     // Account for both encoded/typed copies and prospective mapping work. The
     // existing writer rejects over-budget requests; its global limit is intact.
-    const auto budget=bytes.size()*2+65536+c.networks.size()*512+c.message_echoes.size()*512+c.file_echoes.size()*128+c.permissions.size()*128;
+    const auto budget=application::ftn_write_bytes(c,bytes.size());
+    if(budget>application::kConfigurationWriteBytes)
+        return read_failure<Result>({application::StorageErrorCode::backpressure,
+            "FTN settings exceed the save limit. Reduce the total mappings before saving."});
     const auto now=impl_->message_utc_now_();
-    return impl_->write_result<Result>("change authorized FTN configuration",budget+application::kFtnRetentionReviewMaximum*256,[a,token,c,hash,now](sqlite3* db,auto& out){
+    return impl_->write_result<Result>("change authorized FTN configuration",budget,[a,token,c,hash,now](sqlite3* db,auto& out){
         message_detail::config_authority(db,a);
         {SqliteStatement receipt(db,"SELECT request_fingerprint,result_revision FROM sfx_ftn_configuration_receipts WHERE operation_id=?1","reconcile FTN configuration operation");receipt.bind(1,token);
             if(receipt.row()){const auto old_hash=receipt.blob(0);if(!ftn_detail::matches_request_hash(old_hash,hash,c))file_detail::conflict();out=Result{ftn_detail::config(db),receipt.int64(1),true};return SQLITE_OK;}}

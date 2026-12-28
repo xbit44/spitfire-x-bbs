@@ -8,7 +8,7 @@
                         ____      Personal Computers     ____
                            _______________________________
                              ____                    ____
-                               _____    1.0.0b34     ____
+                               _____    1.0.0b35     ____
                                  ___________________
 
 
@@ -19,10 +19,44 @@
                                Sysop Quick Start
                                   MIT License
                                    
-                         Linux AMD64 v1.0.0b34
+                         Linux AMD64 v1.0.0b35
+
+Display/menu changes
+Compared with spitfire-x-1.0.0b34-linux-x86_64.tar.gz
+
+Changed stock screens
+  display/your.ans  ANSI     G now reads Graphics & Encoding.
+  display/your.asc  Text     G now reads Graphics & Encoding.
+No added or retired screens. No security-specific changes.
+
+Setup preserves your artwork. Back up your local files. Compare these
+copies in the update archive with the two files above. Merge the label
+or deliberately replace the local files if you want the stock screens.
+  Display-Updates/display/your.ans
+  Display-Updates/display/your.asc
+
+SFX draws the Graphics & Encoding choices, chat borders and archive viewer.
+From Your Info / Settings use G instead of the old separate U command.
+Choose 6 Auto, 7 CP437 or 8 UTF-8. Match your terminal. Press Q to return.
+An older screen labeled Graphics still works.
+
+NewsWire-X RSS security update
+After updating, open the Door from your menu. Select an HTTPS feed,
+press R to refresh, then open the feed and an article.
+Check the results for your Door folder. Setup checks NewsWire-X-RSS,
+the short newswire folder and saved native paths under Doors. Unix uses
+lowercase paths. Verify wrappers and external locations manually.
+Stop SFX, management and all Doors. Back up the board and run the normal
+upgrade. Setup updates recognized stock NewsWire-X RSS programs and the
+November CA bundle separately. It keeps your feeds and settings. If you
+removed a file, Setup leaves it removed. Review custom programs, custom
+trust files and alternate locations before enabling the Door. Check an
+HTTPS feed and an article. See the Sysop Wiki under Doors for details.
+For manual repairs see optional/newswire-x-rss. The supplied program uses
+Mbed TLS 3.6.8 (CVE-2026-115490). The new CA file is dated 2026-12-03.
 
           Ubuntu 22.04 LTS is the portable package baseline.
-          This package statically links libsodium 1.0.22 and OpenSSL 3.5.9.
+          This package statically links libsodium 1.0.22 and OpenSSL 3.5.10.
 
 
 
@@ -138,8 +172,8 @@ IPv4 only. A host name such as localhost will fail in those fields.
         Linux desktop in your download folder, extract it once, then enter its
         versioned folder. For this release:
 
-            tar -xzf spitfire-x-1.0.0b34-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b34-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b35-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b35-linux-x86_64
             python3 install.py
 
              Keep two folders separate. The extracted versioned folder is
@@ -309,7 +343,7 @@ IPv4 only. A host name such as localhost will fail in those fields.
              Download the new single .tar.gz and compare its checksum with
         the SHA-256 published with the release:
 
-            sha256sum spitfire-x-1.0.0b34-linux-x86_64.tar.gz
+            sha256sum spitfire-x-1.0.0b35-linux-x86_64.tar.gz
 
              The installer takes its own verified snapshot of the board
         (see 5.3), but a second copy costs little. In the Control Panel,
@@ -334,8 +368,8 @@ IPv4 only. A host name such as localhost will fail in those fields.
         inside your board. Ask the new installer what it would do. --check
         reads your board and changes nothing:
 
-            tar -xzf spitfire-x-1.0.0b34-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b34-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b35-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b35-linux-x86_64
             python3 install.py --prefix "$HOME/sfx" --check
 
              The report shows the installed and new versions, how many

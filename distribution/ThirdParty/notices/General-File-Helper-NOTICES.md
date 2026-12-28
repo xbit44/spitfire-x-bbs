@@ -1,5 +1,16 @@
 # Strict helper review source — notices and lineage
 
+## December 28, 2026 general-file ZMODEM
+
+Spitfire-X resets outstanding send bytes on an accepted ZRPOS so a
+receiver can retry a download even when the previous window was full.
+The window limit and ACK checks remain in effect. The upload receiver
+now advertises 16 KiB. The earlier entries below describe older builds.
+This separate helper remains GPL-2.0-or-later. See also Synchronet's
+ZMODEM restart work by the upstream contributors.
+
+https://github.com/SynchronetBBS/sbbs/commit/268d7c2a45831186c61ddfb24a7cb1119b76c2d6
+
 ## December 14, 2026 configurable ZMODEM download window
 
 The Windows general-file sender accepts a bounded window from the SFX job

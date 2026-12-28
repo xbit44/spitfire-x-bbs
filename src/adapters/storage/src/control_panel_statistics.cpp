@@ -13,7 +13,8 @@ namespace {
 using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
 
 bool read_pair(sqlite3* database, const char* sql, const std::int64_t begin,
-    const std::int64_t end, std::uint64_t& today, std::uint64_t& total) {
+    const std::int64_t end, std::uint64_t& today, std::uint64_t& total,
+    std::uint64_t* daily_seconds = nullptr, std::uint64_t* total_seconds = nullptr) {
     sqlite3_stmt* raw = nullptr;
     if (sqlite3_prepare_v2(database, sql, -1, &raw, nullptr) != SQLITE_OK) return false;
     Statement statement(raw, &sqlite3_finalize);
@@ -21,6 +22,13 @@ bool read_pair(sqlite3* database, const char* sql, const std::int64_t begin,
         sqlite3_bind_int64(raw, 2, end) != SQLITE_OK || sqlite3_step(raw) != SQLITE_ROW) return false;
     const sqlite3_int64 today_value = sqlite3_column_int64(raw, 0);
     const sqlite3_int64 total_value = sqlite3_column_int64(raw, 1);
+    if (daily_seconds && total_seconds) {
+        const auto daily = sqlite3_column_int64(raw, 2);
+        const auto lifetime = sqlite3_column_int64(raw, 3);
+        if (daily < 0 || lifetime < 0) return false;
+        *daily_seconds = static_cast<std::uint64_t>(daily);
+        *total_seconds = static_cast<std::uint64_t>(lifetime);
+    }
     if (today_value < 0 || total_value < 0 || sqlite3_step(raw) != SQLITE_DONE) return false;
     today = static_cast<std::uint64_t>(today_value);
     total = static_cast<std::uint64_t>(total_value);
@@ -59,25 +67,21 @@ application::StorageResult<application::AlphaRuntimeStatistics> ControlPanelStat
         if(sqlite3_prepare_v2(raw,"PRAGMA user_version",-1,&version_raw,nullptr)!=SQLITE_OK)return failure();
         Statement version(version_raw,&sqlite3_finalize);if(sqlite3_step(version_raw)!=SQLITE_ROW)return failure();
         const std::string filter=sqlite3_column_int64(version_raw,0)>=19?" WHERE NOT EXISTS(SELECT 1 FROM sfx_chat_usage_exclusions x WHERE x.session_id=sfx_account_sessions.session_id)":"";
-        const std::string logons_sql=
-            "SELECT count(CASE WHEN started_utc_seconds>=?1 AND started_utc_seconds<?2 THEN 1 END),count(*) FROM sfx_account_sessions"+filter;
-        result.successful_logons.available = read_pair(raw,
-            logons_sql.c_str(),
-            today_begin_utc_seconds, tomorrow_begin_utc_seconds,
-            result.successful_logons.today, result.successful_logons.total);
-        if(!result.successful_logons.available)return failure("logons",sqlite3_extended_errcode(raw));
-        // Private deterministic snapshot interlock; production leaves empty.
-        if (first_category_read) first_category_read();
-        const std::string seconds_sql=
-            "SELECT coalesce(sum(CASE WHEN persisted_seconds>0 AND started_utc_seconds<?2 "
+        // Count logons and prorate elapsed time in one pass, using the same
+        // exclusion predicate and the same read snapshot for both totals.
+        const std::string session_sql=
+            "SELECT count(CASE WHEN started_utc_seconds>=?1 AND started_utc_seconds<?2 THEN 1 END),count(*),"
+            "coalesce(sum(CASE WHEN persisted_seconds>0 AND started_utc_seconds<?2 "
             "AND started_utc_seconds+persisted_seconds>?1 THEN "
             "min(started_utc_seconds+persisted_seconds,?2)-max(started_utc_seconds,?1) "
             "ELSE 0 END),0),coalesce(sum(persisted_seconds),0) "
             "FROM sfx_account_sessions"+filter;
-        result.caller_seconds.available = read_pair(raw,seconds_sql.c_str(),
-            today_begin_utc_seconds, tomorrow_begin_utc_seconds,
-            result.caller_seconds.today, result.caller_seconds.total);
-        if(!result.caller_seconds.available)return failure("seconds",sqlite3_extended_errcode(raw));
+        if(!read_pair(raw,session_sql.c_str(),today_begin_utc_seconds,tomorrow_begin_utc_seconds,
+            result.successful_logons.today,result.successful_logons.total,
+            &result.caller_seconds.today,&result.caller_seconds.total))
+            return failure("sessions",sqlite3_extended_errcode(raw));
+        result.successful_logons.available = result.caller_seconds.available = true;
+        if (first_category_read) first_category_read();
         result.new_users.available = read_pair(raw,
             "SELECT count(CASE WHEN created_utc_seconds>=?1 AND created_utc_seconds<?2 THEN 1 END),"
             "count(*) FROM sfx_accounts",

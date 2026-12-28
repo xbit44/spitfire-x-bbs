@@ -8,7 +8,10 @@ namespace sfx::application {
 inline constexpr std::size_t kMessageRetentionBatchLimit = 32;
 inline constexpr std::size_t kMessageMaintenanceHistoryLimit = 32;
 inline constexpr std::uint64_t kMessageRetentionSqlBudgetMillis = 50;
-inline constexpr std::uint64_t kMessageIntegritySqlBudgetMillis = 5000;
+// A deep check visits every message under one consistent read snapshot.
+// Cancellation remains active at SQL progress ticks and between records.
+inline constexpr std::uint64_t kMessageIntegritySqlBudgetMillis = 15ULL * 60 * 1000;
+
 enum class MessageMaintenanceKind : std::uint8_t { retention, integrity };
 enum class MessageMaintenanceOutcome : std::uint8_t { running, success, partial, failed, skipped, interrupted };
 enum class MessageMaintenanceReason : std::uint8_t {
@@ -50,6 +53,16 @@ using MessageMaintenanceStop = std::function<bool()>;
 // Implementations own all SQL, current actor checks, stable operation receipts,
 // bounded transactions and actual committed totals. Callers cannot supply limits,
 // eligibility flags, source rows, counts or a different area to a batch retry.
+struct RetentionAttempt {
+    unsigned retry{};
+    const char* step{"queue"};
+    std::size_t candidates{};
+    std::int64_t elapsed_ms{}, wait_ms{};
+    std::size_t limit() const noexcept {
+        return kMessageRetentionBatchLimit >> (retry > 3 ? 3 : retry);
+    }
+};
+
 class IMessageMaintenanceStorage {
 public:
     virtual ~IMessageMaintenanceStorage() = default;
@@ -57,7 +70,7 @@ public:
         const MessageConfigurationActor&, Identifier128 run) = 0;
     virtual StorageResult<MessageRetentionBatch> message_retention_batch(
         const MessageConfigurationActor&, Identifier128 run, std::int64_t expected_sequence,
-        MessageMaintenanceStop stop = {}) = 0;
+        MessageMaintenanceStop stop = {}, RetentionAttempt* attempt = nullptr) = 0;
     virtual StorageResult<MessageMaintenanceRun> finish_message_retention(
         const MessageConfigurationActor&, Identifier128 run, MessageMaintenanceOutcome,
         MessageMaintenanceReason) = 0;
@@ -72,5 +85,21 @@ public:
     virtual StorageStatus recover_interrupted_message_maintenance(
         const MessageConfigurationActor&) = 0;
 };
+
+// Retry only a rolled-back deadline, using the same invocation and
+// sequence. Each attempt keeps the SQL budget and the owning scheduler
+// retains control of cancellation, finalization and permanent errors.
+template<class Next, class Cancelled, class Wait>
+auto run_retention_slice(Next next, Cancelled cancelled, Wait wait) {
+    auto result=next();
+    for (unsigned retry=0; retry<3 && !result &&
+         result.status.operation=="message_maintenance_deadline"; ++retry) {
+        if (cancelled()) break;
+        wait(5U << retry);
+        if (cancelled()) break;
+        result=next();
+    }
+    return result;
+}
 
 } // namespace sfx::application

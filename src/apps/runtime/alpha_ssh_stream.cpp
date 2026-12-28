@@ -184,6 +184,42 @@ struct AlphaSshStream::Impl {
     bool denial_only{false};
     std::atomic<bool> ansi_terminal{false};
 
+#ifdef _WIN32
+    // Send and receive can fail together at teardown. Publish the first socket
+    // result as one record without taking a lock in either transport callback.
+    const std::uint64_t opened_ms = net::monotonic_millis();
+    std::atomic_flag failure_claimed = ATOMIC_FLAG_INIT;
+    std::atomic<const char*> failed_operation{nullptr};
+    int failed_error{};
+    bool failed_stopping{};
+    std::uint64_t failed_elapsed_ms{};
+
+    void socket_failure(const char* operation, int code) noexcept {
+        if (failure_claimed.test_and_set()) return;
+        failed_error = code;
+        failed_stopping = stopping.load();
+        failed_elapsed_ms = net::monotonic_millis() - opened_ms;
+        failed_operation.store(operation, std::memory_order_release);
+    }
+
+    // This callback is the sole socket reader. A quiet caller must not
+    // repeatedly time out a blocking Winsock recv. Rebuild the set per wait.
+    int wait_for_input(std::uint64_t setup, std::uint64_t binary) noexcept {
+        const auto now = net::monotonic_millis();
+        std::uint64_t ms = denial_only ? 200U : (binary ? 100U : 250U);
+        if (setup) ms = std::min(ms, setup > now ? setup - now : 0U);
+        if (binary) ms = std::min(ms, binary > now ? binary - now : 0U);
+        if (!ms) return 0;
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(socket, &readable);
+        timeval wait{0, static_cast<long>(ms * 1000U)};
+        const int result = ::select(0, &readable, nullptr, nullptr, &wait);
+        if (result == SOCKET_ERROR) socket_failure("wait", WSAGetLastError());
+        return result;
+    }
+#endif
+
     Impl(std::shared_ptr<const AlphaSshBackend> backend_value,
         std::uintptr_t socket_value, const std::atomic<bool>& stop,
         std::function<void(std::string_view)> observer,
@@ -215,15 +251,32 @@ struct AlphaSshStream::Impl {
             if (self.stopping.load() || dssh_session_is_terminated(session_value) ||
                 (binary && net::monotonic_millis()>=binary) ||
                 (deadline && net::monotonic_millis() >= deadline)) return DSSH_ERROR_TERMINATED;
+#ifdef _WIN32
+            if (!sending) {
+                const int ready = self.wait_for_input(deadline, binary);
+                if (ready == SOCKET_ERROR) return DSSH_ERROR_TERMINATED;
+                if (!ready) continue; // preserve the partial packet and check deadlines again
+                const auto now = net::monotonic_millis();
+                const auto setup_end = self.setup_deadline.load();
+                const auto transfer_end = self.binary_deadline.load();
+                if (self.stopping.load() || dssh_session_is_terminated(session_value) ||
+                    (setup_end && now >= setup_end) || (transfer_end && now >= transfer_end))
+                    return DSSH_ERROR_TERMINATED;
+            }
+#endif
             const int offered = static_cast<int>(std::min<std::size_t>(
                 count - offset, 16384U));
             const int transferred = sending
                 ? net::send_bytes(self.socket, reinterpret_cast<const char*>(bytes + offset), offered)
                 : net::receive_bytes(self.socket, reinterpret_cast<char*>(bytes + offset), offered);
             if (transferred > 0) { offset += static_cast<std::size_t>(transferred); continue; }
-            if (transferred == net::socket_error) {
-                if (!sending && net::retry_receive_error()) continue;
-            }
+#ifdef _WIN32
+            const int error = transferred == net::socket_error ? WSAGetLastError() : 0;
+            if (!sending && error == WSAEWOULDBLOCK) continue;
+            self.socket_failure(sending ? "send" : (transferred ? "recv" : "eof"), error);
+#else
+            if (transferred == net::socket_error && !sending && net::retry_receive_error()) continue;
+#endif
             return DSSH_ERROR_TERMINATED;
         }
         return 0;
@@ -436,6 +489,32 @@ bool AlphaSshStream::deny_capacity(const std::string_view notice) noexcept {
     } catch (...) { return false; }
 }
 
+void AlphaSshStream::terminal_io_failure(const char* step, long long code) noexcept {
+    if (!terminal_step_) {
+        terminal_step_ = step;
+        terminal_code_ = code;
+    }
+}
+
+std::string AlphaSshStream::terminal_io_status() const {
+    std::string status = "none";
+    if (terminal_step_) {
+        auto code = std::to_string(terminal_code_);
+        if (code.front() == '-') code.front() = 'n';
+        status = std::string(terminal_step_) + code;
+    }
+#ifdef _WIN32
+    if (const auto* op = impl_->failed_operation.load(std::memory_order_acquire)) {
+        status += "_";
+        status += op;
+        status += std::to_string(impl_->failed_error);
+        status += impl_->failed_stopping ? "_s1_t" : "_s0_t";
+        status += std::to_string(impl_->failed_elapsed_ms);
+    }
+#endif
+    return status;
+}
+
 void AlphaSshStream::enable_menu_polling() noexcept { menu_polling_ = true; }
 
 bool AlphaSshStream::prepare_listener_socket(std::uintptr_t socket) noexcept {
@@ -468,14 +547,14 @@ application::InteractiveStreamReadResult AlphaSshStream::read_polled(std::size_t
     std::vector<std::uint8_t> bytes(maximum);
     while (!impl_->stopping.load()) {
         const int ready = impl_->poll(DSSH_POLL_READ,wait_milliseconds);
-        if (ready < 0) return {Outcome::failed, {}};
+        if (ready < 0) { terminal_io_failure("pollr", ready); return {Outcome::failed, {}}; }
         if (!(ready & DSSH_POLL_READ)) {
             if (menu_polling_ || !wait_milliseconds) return {Outcome::timed_out, {}};
             continue;
         }
         const auto read = dssh_chan_read(impl_->channel, 0, bytes.data(), bytes.size());
         if (read == DSSH_ERROR_NOMORE) {if(message_binary_mode_||!wait_milliseconds)return {Outcome::timed_out,{}};continue;}
-        if (read <= 0) return {Outcome::disconnected, {}};
+        if (read <= 0) { terminal_io_failure("read", read); return {Outcome::disconnected, {}}; }
         bytes.resize(static_cast<std::size_t>(read));
         if (impl_->activity) impl_->activity(true); // Channel payload only; no keepalives.
         return {Outcome::completed, std::move(bytes)};
@@ -498,12 +577,12 @@ application::InteractiveStreamWriteResult AlphaSshStream::write_polled(std::stri
     if (!impl_->channel || bytes.empty()) return {Outcome::failed, 0};
     while (!impl_->stopping.load()) {
         const int ready = impl_->poll(DSSH_POLL_WRITE,ready_only?0:100);
-        if (ready < 0) return {Outcome::failed, 0};
+        if (ready < 0) { terminal_io_failure("pollw", ready); return {Outcome::failed, 0}; }
         if (!(ready & DSSH_POLL_WRITE)) {if(message_binary_mode_||ready_only)return {Outcome::timed_out,0};continue;}
         const auto written = dssh_chan_write(impl_->channel, 0,
             reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
         if (written == DSSH_ERROR_NOMORE) {if(message_binary_mode_||ready_only)return {Outcome::timed_out,0};continue;}
-        if (written <= 0) return {Outcome::disconnected, 0};
+        if (written <= 0) { terminal_io_failure("write", written); return {Outcome::disconnected, 0}; }
         const auto count = static_cast<std::size_t>(written);
         if (count > bytes.size()) return {Outcome::failed, 0};
         if (impl_->activity) impl_->activity(false);

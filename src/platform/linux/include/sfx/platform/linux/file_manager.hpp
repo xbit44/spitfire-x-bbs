@@ -8,6 +8,8 @@ namespace sfx::platform::linux_host {
 // This updates custody evidence only; it never completes business operations.
 void append_file_manager_prepare_proofs(application::IFileStorage&,const application::FileConfigurationActor&,
     const application::FileConfiguration&,FileBindingPrepareProofs&,const std::function<bool()>& cancelled={});
+void describe_held_uploads(const std::filesystem::path& installation_,const std::shared_ptr<IFilePayloadBindings>& bindings_,
+    const application::HeldUploadReview& review,application::FileManagementReadSnapshot& page);
 enum class FileManagerBoundary { before_change, destination_created, after_rename, after_copy, after_change, before_commit, after_staging_purge, import_identity_recorded, import_permissions_protected };
 struct NativeFileOperationOutcome {
     bool completed{}, cancelled{}, journal_confirmed{};

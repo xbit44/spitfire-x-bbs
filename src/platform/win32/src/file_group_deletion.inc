@@ -40,6 +40,8 @@ application::LocalFileConfigurationResult WindowsFileConfigurationPaths::group_d
         }
         reply.result={config.policy.catalog_revision,group.id.value,false};reply.area_count=static_cast<std::uint32_t>(areas.size());
         std::vector<FileGroupDeletionItem> plan;
+        std::size_t planned=0;
+        constexpr auto over_limit="Disk deletion exceeds 16,368 items. Reduce the group first or remove from SFX only and keep files on disk.";
         const bool inspect_only=requested.action==FileConfigurationAction::preview_group_delete;
         const bool disk=resuming?group.delete_disk_files:requested.delete_disk_files;
         bool unknown_disk{};
@@ -48,15 +50,22 @@ application::LocalFileConfigurationResult WindowsFileConfigurationPaths::group_d
                 std::set<std::string> registered;FileId after{};FileManagementQuery query;query.area=area.area.id;
                 do{const auto page=storage.managed_file_page(actor,query,after,100);gd_ins::require(page&&page.value,"group_delete_catalog");
                     for(const auto& file:page.value->files)if(!file.purged){++reply.catalog_files;
-                        if(disk&&!inspect_only)plan.push_back({area.area.id,file.file.id,file_managed_payload_name(file),file.payload});
+                        ++planned;
+                        if(disk&&!inspect_only&&planned<=kFileDeletionMaximum)plan.push_back({area.area.id,file.file.id,file_managed_payload_name(file),file.payload});
                         if(file.file.state!=FileCatalogState::removed)registered.insert(*file_case_key(file_managed_payload_name(file)));
                     }after=page.value->next;
                 }while(after.value);
                 try{const auto directory=deletion_directory(root_,owner_,config,area);for(const auto& name:deletion_names(directory)){
                         ++reply.disk_files;gd_ins::require(reply.disk_files<=100000,"group_delete_limit");
-                        if(disk&&!inspect_only&&!registered.count(*file_case_key(name))){auto file=directory.read(name);plan.push_back({area.area.id,{},name,file.identity()});}
+                        const bool extra=!registered.count(*file_case_key(name));
+                        if(extra)++planned;
+                        if(disk&&!inspect_only&&extra&&planned<=kFileDeletionMaximum){auto file=directory.read(name);plan.push_back({area.area.id,{},name,file.identity()});}
                     }}catch(...){if(disk&&!inspect_only)throw;unknown_disk=true;}
             }
+        }
+        if(!resuming && planned>kFileDeletionMaximum){
+            if(inspect_only){reply.code=LocalAccountResultCode::ok;reply.detail=over_limit;return reply;}
+            if(disk)return {LocalAccountResultCode::policy_rejected,{},over_limit};
         }
         if(inspect_only){reply.code=LocalAccountResultCode::ok;if(unknown_disk)reply.detail="Some disk contents could not be inspected. Remove from SFX only can keep those files; disk deletion requires readable flat folders.";return reply;}
         if(!resuming){auto begin=requested;begin.deletion_items=std::move(plan);const auto started=storage.change_file_configuration(actor,begin);if(!started||!started.value){

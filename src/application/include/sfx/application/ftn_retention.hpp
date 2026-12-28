@@ -8,7 +8,6 @@ namespace sfx::platform::win32 { class FtnProcessedExpiry; }
 namespace sfx::platform::linux_host { class FtnProcessedExpiry; }
 namespace sfx::adapters::storage::internal { class SqliteWriterCoordinator; }
 namespace sfx::application {
-inline constexpr std::size_t kFtnRetentionReviewMaximum=4096;
 struct FtnRetentionNetworkReview {
     std::string network,name;
     std::uint32_t due_now{},expire_later{},from_forever{};

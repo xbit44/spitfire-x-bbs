@@ -120,7 +120,12 @@ bool FileCallerSession::information(FileId id){
             added,file.public_uploader,file.descriptions.long_text.empty()?file.descriptions.short_text:file.descriptions.long_text,
             file.bytes,file.downloads,file_area_downloadable(*g,*a,p_.authority()),editable,feedback},dimensions))return false;
         if(!seen){caller_event(CallerActivityKind::file_view,"Details "+file.name);seen=true;}
-        auto allowed=std::vector<char>{'T','R','V','Q'};if(editable)allowed.push_back('E');const auto choice=key("files.info.choice"," ",allowed,'Q');if(!choice)return false;
+        auto allowed=std::vector<char>{'T','Q'};
+        const auto preview=file_area_downloadable(*g,*a,p_.authority())?file_preview(file.name):FilePreview::none;
+        if(preview==FilePreview::text)allowed.push_back('R');
+        if(preview==FilePreview::zip)allowed.push_back('V');
+        if(editable)allowed.push_back('E');
+        const auto choice=key("files.info.choice"," ",allowed,'Q');if(!choice)return false;
         if(*choice=='Q')return true;
         if(*choice=='T'){if(!tag(id,file.revision))return false;
             feedback=std::find(downloads_.items().begin(),downloads_.items().end(),id)!=downloads_.items().end()
@@ -566,13 +571,9 @@ std::optional<FileSessionEffect> FileCallerSession::transfer(bool upload,bool pr
         if(!accepted_upload){
             report.push_back(file.name);
             auto detail=file.detail;
-            for(const std::string_view suffix:{"; retained privately Private copy retained.",
-                                              "; held privately Private copy retained."}){
-                if(detail.size()>=suffix.size()&&detail.compare(detail.size()-suffix.size(),suffix.size(),suffix)==0){
-                    detail.replace(detail.size()-suffix.size(),suffix.size(),". Private copy retained.");
-                    break;
-                }
-            }
+            if(file.held&&(file.scan.verdict==FileScanVerdict::error||
+               file.scan.verdict==FileScanVerdict::timeout||file.scan.verdict==FileScanVerdict::incomplete))
+                detail="Scan could not finish. File not added. Held for Sysop review.";
             report.push_back("  "+detail);
             const auto shown=std::min(signatures_per_file,file.scan.detections.size());
             for(std::size_t i=0;i<shown;++i)report.push_back("  "+sanitize_file_text(file.scan.detections[i],128,false));

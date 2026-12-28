@@ -12,7 +12,16 @@ app::MessageMaintenanceRun run_retention(db::SqliteStorage& store,unsigned token
     const auto begun=store.begin_message_retention({true,{}},id(token));check(bool(begun),"authorized maintenance begins");
     app::MessageRetentionBatch last;std::int64_t sequence=1;
     for(;sequence<500;++sequence){
-        const auto batch=store.message_retention_batch({true,{}},id(token),sequence,{});
+        unsigned attempt=0;
+        const auto batch=app::run_retention_slice(
+            [&]{
+                app::RetentionAttempt info;info.retry=attempt++;
+                return store.message_retention_batch({true,{}},id(token),sequence,{},&info);
+            },
+            []{return false;},[&](unsigned ms){
+                std::cerr<<"retention deadline run="<<token<<" batch="<<sequence<<" retry_ms="<<ms<<'\n';
+                std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+            });
         if(!batch)std::cerr<<"retention run="<<token<<" batch="<<sequence<<" status="<<static_cast<unsigned>(batch.status.code)<<" operation="<<batch.status.operation<<'\n';
         check(bool(batch) && batch.value.has_value(),"bounded retention batch commits");last=*batch.value;
         check(last.removed_public<=32 && last.expired_unread<=32,"actual bounded work per batch");

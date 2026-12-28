@@ -37,6 +37,17 @@ std::string raw_name_fixture(const std::string& name){
 int main(){try{
     const auto good=make({{"FILE_ID.DIZ","\r\n\x1b[31mUseful description\x1b[0m\r\nLong description.\r\n"},{"folder/readme.txt","Preview text"},{"program.exe",std::string("MZ\0binary",9)}});
     const auto original=good;auto view=arc::inspect_file_zip(source(good));check(view.result.ok()&&view.entries.size()==3&&!view.encrypted,"actual bounded ZIP listing");
+    std::uint64_t largest=0,expanded=good.size();
+    for(const auto& e:view.entries)if(!e.directory){if(e.bytes>largest)largest=e.bytes;expanded+=e.bytes;}
+    check(largest>0&&arc::check_file_zip_scan_limits(source(good),largest,expanded).ok(),"exact ZIP budgets");
+    check(arc::check_file_zip_scan_limits(source(good),largest-1,expanded).error==arc::Error::limit_exceeded,"single member over budget");
+    check(arc::check_file_zip_scan_limits(source(good),largest,expanded-1).error==arc::Error::limit_exceeded,"combined budget includes ZIP");
+    check(arc::check_file_zip_scan_limits(source(good),largest,0).error==arc::Error::limit_exceeded,"ZIP budget subtraction guard");
+    check(arc::check_file_zip_scan_limits(source("plain text"),1,1).ok(),"ordinary scanner input");
+    auto stopped=source(good);stopped.cancelled=[](){return true;};
+    check(arc::check_file_zip_scan_limits(stopped,largest,expanded).error==arc::Error::cancelled,"cancel ZIP check");
+    auto short_header_source=source(good);short_header_source.read=[](auto,auto){return std::vector<std::uint8_t>{};};
+    check(arc::check_file_zip_scan_limits(short_header_source,largest,expanded).error==arc::Error::source_io,"short ZIP header");
     auto diz=arc::read_file_diz(source(good));check(diz.result.ok()&&diz.descriptions&&diz.descriptions->short_text=="Useful description"&&diz.descriptions->long_text.find('\x1b')==std::string::npos,"actual deflated DIZ plus safe description conversion");
     auto text=arc::read_file_zip_entry(source(good),1);check(text.result.ok()&&text.bytes=="Preview text","selected member decompression and CRC, no filesystem extraction");
     check(!arc::read_file_zip_entry(source(good),3).result.ok()&&!arc::read_file_zip_entry(source(good),1,4).result.ok(),"bad selection/expanded cap refused");

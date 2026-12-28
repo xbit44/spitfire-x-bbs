@@ -271,6 +271,6 @@ std::string file_scan_report(const FileScanResult& result, bool committed, bool 
     if (committed && result.verdict == FileScanVerdict::not_scanned) return "Added - scanning Off";
     if (result.verdict == FileScanVerdict::clean) return "Scan passed - not added";
     if (result.verdict == FileScanVerdict::not_scanned) return "Not added - scanning Off";
-    return "Held privately - scan not completed: " + sanitize_file_text(result.detail, 256, false);
+    return "Scan could not finish. File not added. Held for Sysop review.";
 }
 } // namespace sfx::application

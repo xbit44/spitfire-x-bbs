@@ -1,5 +1,6 @@
 #include "linux_web_ftn_drafts.hpp"
 #include <algorithm>
+#include "sfx/application/file_storage.hpp"
 
 namespace sfx::apps::runtime::web {
 namespace {
@@ -26,6 +27,9 @@ WebFtnDraft WebFtnDrafts::edit(const std::string& owner,app::FtnTransferToken ha
 }
 WebFtnDraft WebFtnDrafts::prepare(const std::string& owner,app::FtnTransferToken handle,std::uint64_t revision){
     std::lock_guard<std::mutex> lock(mutex_);auto& e=find(owner,handle);writable(e.value,revision);
+    const auto encoded=app::encode_ftn_configuration(e.value.configuration).size();
+    require(app::ftn_write_bytes(e.value.configuration,encoded)<=app::kConfigurationWriteBytes,
+            "ftn_save_limit_reduce_total_mappings_or_permissions");
     e.value.operation=new_token();e.prepared=web_ftn_prepare(exchange_,e.value.operation,e.value.configuration);
     if(e.prepared.code!=Code::ok){app::FtnConfigurationResponse response;response.code=e.prepared.code;e.value.result=response;e.value.operation={};return e.value;}
     e.value.review=e.prepared.review;e.value.result.reset();e.value.state=WebFtnDraftState::review;return e.value;

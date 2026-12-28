@@ -47,7 +47,7 @@ struct GraphicsPicker {
 };
 
 inline GraphicsPicker make_graphics_picker(GraphicsPickerOptions options,
-    std::string_view current = {}) {
+    std::string_view current = {}, unsigned encoding = 0) {
     using Mode = CallerGraphicsChoice;
     GraphicsPicker picker;
     picker.choices = {Mode::ansi, Mode::ascii};
@@ -63,7 +63,7 @@ inline GraphicsPicker make_graphics_picker(GraphicsPickerOptions options,
     picker.request.identity = login ? "prelogin.graphics" : "menu.graphics";
     picker.request.default_key = login ? '1' : 'Q';
     picker.request.prompt = login ? "Do you want " :
-        "\r\nSelected for this call: "+std::string(current)+"\r\n";
+        "\r\nGraphics: "+std::string(current)+"\r\n";
     constexpr std::string_view names[] = {"ANSI","ASCII","IGS","BIG","APC"};
     std::string keys;
     for (std::size_t i=0; i<picker.choices.size(); ++i) {
@@ -84,8 +84,10 @@ inline GraphicsPicker make_graphics_picker(GraphicsPickerOptions options,
         picker.request.prompt += " Graphics?\n\nYour choice ["+keys+
             " or ? for help]\n(Enter = ANSI) > ";
     } else {
-        picker.request.allowed_keys.insert(picker.request.allowed_keys.end(),{'Q','q'});
-        picker.request.prompt += "  [?] Help  [Q] Back\r\nGraphics: ";
+        picker.request.allowed_keys.insert(picker.request.allowed_keys.end(),{'6','7','8','Q','q'});
+        picker.request.prompt += "  [?] Help\r\n\r\nTerminal Encoding: ";
+        picker.request.prompt += encoding==2 ? "UTF-8" : encoding==1 ? "CP437" : "Auto";
+        picker.request.prompt += "\r\n[6] Auto  [7] CP437  [8] UTF-8\r\n\r\n[Q] Back\r\n> ";
     }
     return picker;
 }
@@ -114,6 +116,12 @@ inline TerminalKeyResult read_graphics_options(ICallerTerminal& terminal, const 
         if (outcome == TerminalOutcome::completed) {
             auto document = terminal.graphics_help_document();
             if (document.text.empty()) document.text = builtin_graphics_help;
+            if (request.identity=="menu.graphics") {
+                const auto back=document.text.rfind("Press <ENTER>");
+                document.text.insert(back==std::string::npos ? document.text.size() : back,
+                    "\nTerminal Encoding saves to your account. Match your terminal.\n"
+                    "[6] Auto detects each call, defaulting to CP437. [7] CP437  [8] UTF-8\n");
+            }
             if (document.missing) document.text.insert(document.text.find('\n')+1,
                 "Graphics help file is missing. Please let your Sysop know.");
             outcome = terminal.present({"graphics.help",std::move(document.text)});
@@ -122,6 +130,43 @@ inline TerminalKeyResult read_graphics_options(ICallerTerminal& terminal, const 
         if (outcome == TerminalOutcome::completed)
             outcome = redraw ? redraw() : terminal.clear_screen();
         if (outcome != TerminalOutcome::completed) return {outcome,{}};
+    }
+}
+
+// Only the authenticated Settings screen writes account preferences.
+// The login picker keeps its own key set and default.
+template<class Ports, class Changed>
+bool run_graphics_settings(ICallerTerminal& terminal, GraphicsPickerOptions options,
+    std::string current, const Ports& ports, Changed changed) {
+    std::string feedback;
+    for (;;) {
+        const auto screen=ports.snapshot();
+        if (!screen) return false;
+        const auto& saved=screen->preferences;
+        auto picker=make_graphics_picker(options,current,saved.preferences.encoding);
+        if (!feedback.empty()) picker.request.prompt.insert(0,feedback+"\r\n");
+        if (terminal.clear_screen()!=TerminalOutcome::completed) return false;
+        const auto result=read_graphics_options(terminal,picker.request);
+        if (!valid_terminal_key_result(picker.request,result) || !result.has_key()) return false;
+        const auto key=*result.key;
+        if (key=='Q' || key=='q') return true;
+        if (key>='6' && key<='8') {
+            auto next=saved.preferences;
+            next.encoding=static_cast<std::uint8_t>(key-'6');
+            if (next.encoding==saved.preferences.encoding) {
+                feedback="Already selected.";
+            } else {
+                feedback=ports.save_preferences({saved.account_id,saved.revision,next,ports.utc_now()})
+                    ? "Saved. Match the encoding in your terminal."
+                    : "Not saved. Please try again.";
+            }
+            continue;
+        }
+        const auto mode=picker.selected(key);
+        if (apply_graphics_choice(terminal,mode)!=TerminalOutcome::completed) return false;
+        current=terminal.selected_graphics;
+        changed(mode);
+        feedback="Graphics updated for this call.";
     }
 }
 } // namespace sfx::application

@@ -713,7 +713,7 @@ TerminalOutcome StreamCallerTerminal::present_display(
                             if (paging_input_events != prior_inputs) playback_bps = 0;
                         }
                         if (outcome == TerminalOutcome::completed && stopped) {
-                            return TerminalOutcome::completed;
+                            return request.report_paging_stop ? TerminalOutcome::cancelled : TerminalOutcome::completed;
                         }
                     }
                     break;

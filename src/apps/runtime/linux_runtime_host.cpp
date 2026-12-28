@@ -193,12 +193,20 @@ app::AlphaRuntimeStatus LinuxRuntimeHost::status(){
                 node.activity="External event";node.details="Caller admission paused";
             }
         }
+        const bool held=current.diagnostic=="caller_cleanup_failed";
+        if(held)for(std::size_t i=0;i<value.nodes.size();++i){
+            auto& node=value.nodes[i];const auto& slot=current.pool.slots[i];
+            node.available=false;
+            if(slot.occupied&&slot.cancelled){
+                node.activity="Cleanup held";node.details="Check disk space, then Stop and Start the BBS";
+            }
+        }
         value.telnet_active=current.listening&&current.telnet_port;value.ssh_active=current.listening&&current.ssh_port;
         if(current.telnet_port)value.telnet_port=current.telnet_port;
         if(current.ssh_port)value.ssh_port=current.ssh_port;
         value.lifecycle.active_work.caller_sessions=current.pool.active;
-        value.state=current.listening?(current.draining?app::AlphaRuntimePresentationState::draining:app::AlphaRuntimePresentationState::ready):app::AlphaRuntimePresentationState::recovery_required;
-        value.lifecycle.state=current.listening?(current.draining?app::RuntimeState::draining:app::RuntimeState::online):app::RuntimeState::recovery_required;
+        value.state=current.listening&&!held?(current.draining?app::AlphaRuntimePresentationState::draining:app::AlphaRuntimePresentationState::ready):app::AlphaRuntimePresentationState::recovery_required;
+        value.lifecycle.state=held?app::RuntimeState::draining:current.listening?(current.draining?app::RuntimeState::draining:app::RuntimeState::online):app::RuntimeState::recovery_required;
         value.diagnostic_code=current.diagnostic;}
     if(journal_){value.logs=journal_->snapshot();value.log_health=journal_->health();value.reporting=journal_->reporting();}
     if(jobs_){value.scheduler=jobs_->scheduler_status();if(jobs_->busy())++value.lifecycle.active_work.supervised_processes;}
@@ -318,6 +326,7 @@ bool LinuxRuntimeHost::ensure_journals(){
         if(!durable_){
             auto durable=std::make_shared<AlphaDurableJournal>(*store_.storage(),store_.identifiers(),root_,owner,config.bbs_time_zone,journal_);
             if(!durable->configure_logging(config.logging)||!durable->start())throw std::runtime_error("management_durable_recovery_failed");
+            if(!store_.storage()->recover_file_intake({true,{}}))throw std::runtime_error("interrupted_upload_recovery_failed");
             durable_=std::move(durable);
             journal_->attention_sink([weak=std::weak_ptr<AlphaDurableJournal>(durable_)](app::AttentionRecord record){
                 if(const auto durable=weak.lock())durable->attention(std::move(record));

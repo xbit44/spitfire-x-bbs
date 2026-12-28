@@ -31,8 +31,8 @@ int run(const int argc, wchar_t** argv) {
             return 0;
         }
         if (option == L"-v" || option == L"--version") {
-            std::cout << "SFX ZIP compatibility tool " SFX_PRODUCT_VERSION_SHORT_STRING "; libarchive 3.8.9; "
-                         "zlib 1.3.2; Zip64; UTF-8 paths; no encryption\n";
+            std::cout << "SFX ZIP compatibility tool " SFX_PRODUCT_VERSION_SHORT_STRING "; libarchive 3.8.12; "
+                         "zlib 1.4; Zip64; UTF-8 paths; no encryption\n";
             return 0;
         }
     }

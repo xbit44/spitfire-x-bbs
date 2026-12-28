@@ -156,15 +156,18 @@ public:
                 const int received = net::receive_bytes(socket_, reinterpret_cast<char*>(input.data()),
                     static_cast<int>(std::min(maximum_bytes, input.size())));
                 if (received == 0) {
+                    note_end("eof",0);
                     return {application::InteractiveStreamOutcome::disconnected, {}};
                 }
                 if (received == net::socket_error) {
+                    const auto error=socket_error_code();
                     if (net::retry_receive_error() &&
                         !stopping_.load()) {
                         if (menu_polling_ || gateway_mode_)
                             return {application::InteractiveStreamOutcome::timed_out, {}};
                         continue;
                     }
+                    note_end("recv",error);
                     return {stopping_.load()
                             ? application::InteractiveStreamOutcome::shutdown_requested
                             : application::InteractiveStreamOutcome::disconnected,
@@ -220,6 +223,7 @@ public:
                 const int written = net::send_bytes(socket_,
                     reinterpret_cast<const char*>(encoded.data() + offset), offered);
                 if (written == net::socket_error || written == 0) {
+                    note_end("send",written==0?0:socket_error_code());
                     return {stopping_.load()
                             ? application::InteractiveStreamOutcome::shutdown_requested
                             : application::InteractiveStreamOutcome::disconnected,
@@ -235,7 +239,22 @@ public:
         }
     }
 
+    std::string terminal_io_status() const {
+        return terminal_op_ ? std::string(terminal_op_)+std::to_string(terminal_error_) : "none";
+    }
 private:
+    static int socket_error_code() noexcept {
+#ifdef _WIN32
+        return WSAGetLastError();
+#else
+        return errno;
+#endif
+    }
+    void note_end(const char* operation,int value) noexcept {
+        if(!terminal_op_){terminal_op_=operation;terminal_error_=value;}
+    }
+    const char* terminal_op_{};
+    int terminal_error_{};
     static constexpr std::uint8_t kTelnetIac=255,kTelnetDo=253,kTelnetDont=254,kTelnetWill=251,kTelnetWont=252,
         kTelnetSubnegotiation=250,kTelnetSubnegotiationEnd=240;
     bool binary_mode_{},binary_half_iac_{},gateway_mode_{};

@@ -1,3 +1,4 @@
+#include "sfx/platform/win32/file_manager.hpp"
 #include "sfx/platform/win32/offline_file_administration.hpp"
 #include "sfx/platform/win32/file_administration.hpp"
 #include "sfx/platform/win32/alpha_runtime_platform.hpp"
@@ -74,7 +75,12 @@ std::unique_ptr<OfflineFileAdministration> OfflineFileAdministration::begin(cons
 application::LocalFileConfigurationSnapshot OfflineFileAdministration::configuration(const application::LocalFileConfigurationQuery& q){try{return app::LocalFileAdministration(*impl_->storage,app::LocalAccountAuthority::installation_owner).snapshot(q);}catch(...){return {};}}
 application::StorageResult<application::FileConfiguration> OfflineFileAdministration::configuration_catalog(){return impl_->storage->file_configuration({true,{}});}
 std::optional<application::FtnHatchCatalog> OfflineFileAdministration::ftn_hatch_catalog(){const auto config=impl_->storage->ftn_configuration({true,{}});return config&&config.value?std::optional<app::FtnHatchCatalog>(app::ftn_hatch_catalog(*config.value)):std::nullopt;}
-application::FileManagementReadSnapshot OfflineFileAdministration::query(const application::FileManagementReadRequest& q){return app::LocalFileManagementQueries(*impl_->storage,app::LocalAccountAuthority::installation_owner,impl_->storage.get()).snapshot(q);}
+application::FileManagementReadSnapshot OfflineFileAdministration::query(const application::FileManagementReadRequest& q){
+    app::HeldUploadReview review;
+    auto page=app::LocalFileManagementQueries(*impl_->storage,app::LocalAccountAuthority::installation_owner,impl_->storage.get()).snapshot(q,&review);
+    describe_held_uploads(impl_->root,impl_->owner,review,page);
+    return page;
+}
 application::StorageResult<application::ManagedFilePage> OfflineFileAdministration::page(const application::FileManagementQuery& q,application::FileId after,std::size_t limit){return impl_->storage->managed_file_page({true,{}},q,after,limit);}
 application::StorageResult<application::ManagedFile> OfflineFileAdministration::detail(application::FileId id){return impl_->storage->managed_file({true,{}},id);}
 application::StorageResult<std::vector<application::FileOperation>> OfflineFileAdministration::operations(application::Identifier128 after,std::size_t limit){return impl_->storage->pending_file_operations({true,{}},after,limit);}

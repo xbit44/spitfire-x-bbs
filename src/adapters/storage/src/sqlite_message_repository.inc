@@ -388,13 +388,18 @@ application::StorageResult<application::MessageCommitOutcome> SqliteAccountRepos
 }
 
 application::StorageResult<std::vector<application::MessageGroup>> SqliteAccountRepository::message_groups(const application::MessageActor& caller) {
-    return impl_->readers_.read<std::vector<application::MessageGroup>>("list message groups",[caller](sqlite3* db) {
-        message_detail::ReadSnapshot snapshot(db); const auto a=message_detail::actor(db,caller);
-        SqliteStatement q(db,"SELECT group_id,name,display_order,revision,access_minimum FROM sfx_message_groups WHERE enabled=1 AND access_minimum<=?1 ORDER BY display_order,group_id LIMIT 999", "list eligible message groups");
-        q.bind(1,a.level); std::vector<application::MessageGroup> rows;
-        while(q.row())rows.push_back({{q.int64(0)},q.text(1),q.int64(2),q.int64(3),static_cast<std::uint16_t>(q.int64(4)),true});
-        return rows;
-    });
+    // Empty groups do not consume conference numbers. Walk the same stable
+    // (display order, ID) pages as the browser, with its revision guard.
+    application::MessageCatalogCursor cursor;
+    std::vector<application::MessageGroup> rows;
+    do {
+        auto page = message_group_page(caller, cursor);
+        if (!page || !page.value) return {page.status, {}};
+        for (auto& entry : page.value->entries) rows.emplace_back(std::move(entry));
+        if (!page.value->next) break;
+        cursor = *page.value->next;
+    } while (true);
+    return {application::StorageStatus::success(), std::move(rows)};
 }
 application::StorageResult<std::vector<application::LocalEcho>> SqliteAccountRepository::local_echoes(const application::MessageActor& caller,application::MessageGroupId group) {
     return impl_->readers_.read<std::vector<application::LocalEcho>>("list local echoes",[caller,group](sqlite3* db) {

@@ -37,11 +37,47 @@ std::optional<FileManagementReadRequest> decode_file_management_read_request(con
 std::vector<std::uint8_t> encode_file_management_read_snapshot(const FileManagementReadSnapshot&);
 std::optional<FileManagementReadSnapshot> decode_file_management_read_snapshot(const std::vector<std::uint8_t>&);
 class IFtnMailStorage;
+// Local to an authorized read. Never put custody identifiers or paths on the wire.
+struct HeldUploadReview {
+    std::vector<FileIntake> records;
+    std::optional<FileConfiguration> config;
+    template<class Stage,class Placed>
+    void describe(FileManagementReadSnapshot& page,Stage stage,Placed placed) const {
+        if(page.code!=LocalAccountResultCode::ok||page.kind!=FileManagementQueryKind::intake)return;
+        for(auto& item:page.pending){
+            for(const auto& record:records){
+                if(!(record.operation==item.operation))continue;
+                bool present=false,changed=false,unknown=false;
+                const auto inspect=[&](auto open,const auto& name,const auto& expected){
+                    try{
+                        const auto directory=open();
+                        if(directory.absent(name))return;
+                        if(!expected){unknown=true;return;}
+                        const auto lease=directory.read(name);
+                        const auto id=lease.object_identity();
+                        if(id.volume!=expected->volume||id.file_id!=expected->file_id||
+                           (record.transfer_complete&&lease.observed_bytes()!=record.payload.bytes))changed=true;
+                        else present=true;
+                    }catch(...){unknown=true;}
+                };
+                inspect(stage,record.stage_key,record.staged_object);
+                if(record.placed_object){
+                    const auto& name=file_intake_payload_name(record);
+                    if(!config||!valid_file_name(name))unknown=true;
+                    else inspect([&]{return placed(*config,record.placement_area);},name,record.placed_object);
+                }
+                const std::string status=changed?"Changed":unknown?"Cannot verify":present?"Present":"Missing";
+                item.detail=sanitize_file_text(status+" | "+item.detail,512,false);
+                break;
+            }
+        }
+    }
+};
 class LocalFileManagementQueries final {
 public:
     LocalFileManagementQueries(IFileStorage&,LocalAccountAuthority,IFtnMailStorage* ftn=nullptr);
     LocalFileManagementQueries(IFileStorage&,MessageActor);
-    FileManagementReadSnapshot snapshot(const FileManagementReadRequest&);
+    FileManagementReadSnapshot snapshot(const FileManagementReadRequest&,HeldUploadReview* = nullptr);
 private:
     IFileStorage& storage_;LocalAccountAuthority authority_;IFtnMailStorage* ftn_{};
     std::optional<MessageActor> caller_;

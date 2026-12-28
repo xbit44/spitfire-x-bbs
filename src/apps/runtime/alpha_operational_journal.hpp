@@ -53,9 +53,13 @@ public:
     std::optional<application::OperationalLogPage> page(application::OperationalLogCursor cursor) const;
     std::uint8_t health() const noexcept { return health_.load(); }
     void mark_event_failed() noexcept { health_.fetch_or(application::operational_log_event_rejected); }
-    void mark_durable_journal_failed() noexcept {
-        if (!(health_.fetch_or(application::operational_durable_journal_failed) & application::operational_durable_journal_failed))
-            emit({application::OperationalKind::durable_journal_degraded, {}, {}});
+    void mark_durable_journal_failed(const char* operation="") noexcept {
+        if (health_.fetch_or(application::operational_durable_journal_failed) & application::operational_durable_journal_failed) return;
+        try {
+            application::OperationalContext context;
+            context.diagnostic_code=operation;
+            emit({application::OperationalKind::durable_journal_degraded, {}, std::move(context)});
+        } catch(...) { mark_event_failed(); }
     }
     static std::vector<application::AlphaOperationalLogEntry> read(
         const std::filesystem::path& path, std::uint8_t& health) noexcept;
@@ -86,6 +90,7 @@ private:
     bool flush_attention_{};
     std::uint64_t flood_window_{};
     unsigned flood_emitted_{};
+    bool menu_failure_recorded_{};
     static constexpr std::size_t kinds=static_cast<std::size_t>(application::OperationalKind::external_event_problem)+1;
     std::array<std::uint64_t,kinds> suppressed_{};
     std::array<std::string,kinds> samples_{};

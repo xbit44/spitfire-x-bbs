@@ -660,7 +660,7 @@ public:
     application::StorageResult<T> write_result(
         const char* operation,
         const std::size_t estimated_bytes,
-        Function function) {
+        Function function, bool isolated = false) {
         auto output = std::make_shared<std::optional<T>>();
         auto future = writer_->submit({
             operation,
@@ -668,7 +668,7 @@ public:
             WriteDurability::durable,
             [output, function = std::move(function)](sqlite3* database) mutable noexcept {
                 return guarded_write([&] { return function(database, *output); });
-            }});
+            }, isolated});
         const StorageStatus status = future.get();
         if (!status) return {status, std::nullopt};
         if (!output->has_value()) {

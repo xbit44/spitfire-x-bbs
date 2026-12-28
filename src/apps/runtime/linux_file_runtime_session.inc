@@ -17,11 +17,12 @@ viewer_ports.authority=file_authority;
 viewer_ports.display=[&](const app::TerminalDisplayProgram& program,const std::function<bool()>& guard){
     struct Restore{MenuModalStream& stream;std::function<bool()> previous;~Restore(){stream.replace_guard(std::move(previous));}}restore{guarded,guarded.replace_guard(guard)};
     const auto rows=assignment->snapshot().terminal_rows;
-    return terminal.present_display({"files.viewer.content",&program,{true,static_cast<std::uint16_t>(std::clamp<unsigned>(rows>1?rows-1:24,10,24))}});
+    return sfx::application::present_file_preview(terminal,program,rows);
 };
 LinuxFileViewer file_viewer(std::move(viewer_ports));
 std::unique_ptr<LinuxCallerFileTransfers> native_files;
 bool file_scan_announced{},file_zmodem{};
+const char* scan_phase=nullptr;
 app::FileSessionPorts file_ports{database(),file_list};file_ports.actor=message_actor;file_ports.authority=file_authority;
 file_ports.transfer_logoff=[&]{return app::file_transfer_logoff_countdown(file_list);};
 file_ports.operation=[&]{return store.identifiers().generate();};file_ports.date=message_date;file_ports.caller_name=own_name;
@@ -93,7 +94,7 @@ transfer_ports.observer=[&](std::string_view phase,std::uint32_t,std::uint32_t,s
 transfer_ports.work_problem=[&](std::string resource,std::string diagnostic){journal->problem(app::AttentionKind::work_preserved,std::move(resource),std::move(diagnostic));};
 transfer_ports.scan_notice=[&](const app::FileUploadItem& item,const host::NativeFileIntakeOutcome& result){
     const auto verdict=result.scan.verdict;const bool complete=verdict==app::FileScanVerdict::clean||verdict==app::FileScanVerdict::detected;
-    journal->clamav_health(true,complete,complete,verdict==app::FileScanVerdict::timeout?"clamav_scan_timeout":verdict==app::FileScanVerdict::incomplete?"clamav_scan_incomplete":"clamav_scan_unavailable");
+    journal->clamav_health(true,complete,complete,verdict==app::FileScanVerdict::timeout?"clamav_scan_timeout":verdict==app::FileScanVerdict::incomplete?"clamav_scan_incomplete":scan_phase?scan_phase:"clamav_scan_unavailable");
     if(verdict!=app::FileScanVerdict::detected)return;
     app::AttentionRecord notice;notice.kind=app::AttentionKind::clamav_finding;notice.utc_seconds=clock.unix_seconds();notice.node=assignment->identity().node;
     notice.transport=ssh?"SSH":"Telnet";notice.identity=app::AttentionIdentity::verified;notice.account_name=own_name();notice.filename=item.name;
@@ -101,12 +102,21 @@ transfer_ports.scan_notice=[&](const app::FileUploadItem& item,const host::Nativ
     journal->clamav_finding(std::move(notice));
 };
 transfer_ports.scan=[&](host::FilePayloadLease& input,std::uint64_t maximum){
+    scan_phase="clamav_preparation";
     if(!file_live())return app::FileScanResult{app::FileScanVerdict::incomplete,{},"Scan cancelled before start"};
     if(!store.clamav_scan_ready().load())return app::FileScanResult{app::FileScanVerdict::error,{},"Waiting for a verified ClamAV definition check"};
     if(!file_scan_announced){if(!write_all(guarded,"\r\nScanning upload(s) for malware...\r\n\r\n"))return app::FileScanResult{app::FileScanVerdict::incomplete,{},"Scan output unavailable"};file_scan_announced=true;}
     bool output_ok=write_all(guarded,app::file_scan_activity(0));host::LinuxFileScanner scanner(root);
     const auto result=scanner.scan(input,maximum,[&]{return !output_ok||!file_live()||!store.clamav_scan_ready().load();},
         [&](std::uint64_t elapsed){if(output_ok)output_ok=write_all(guarded,"\r"+app::file_scan_activity(elapsed));});
+    // Only local fixed phase codes may enter the operational journal.
+    if(result.diagnostic=="scan_child_exit_unconfirmed")scan_phase="clamav_child_exit";
+    else if(result.diagnostic=="scan_create_suspended"||result.diagnostic=="scan_job_assignment"||result.diagnostic=="scan_fork")scan_phase="clamav_launch";
+    else if(result.diagnostic=="scan_native_failure")scan_phase="clamav_native_failure";
+    else if(result.diagnostic=="scan_host_unavailable")scan_phase="clamav_host_unavailable";
+    else if(result.diagnostic=="scan_zip_limit")scan_phase="clamav_zip_limit";
+    else if(result.diagnostic.empty())scan_phase="clamav_result";
+    else scan_phase="clamav_scan_failed";
     if(output_ok)output_ok=write_all(guarded,"\r                        \r");
     return output_ok?result.result:app::FileScanResult{app::FileScanVerdict::incomplete,{},"Scan output unavailable"};
 };

@@ -83,7 +83,40 @@ application::StorageResult<application::MessageLoginScanSummary> SqliteAccountRe
         // Summary candidates: readable To-you-enabled public areas plus own
         // received inbox and own sent mail. A self-addressed item counts once.
         // All Callers posts contribute only to review totals, never login opens.
-        SqliteStatement q(db,message_detail::active_message_sql(db,"SELECT count(*),coalesce(sum(m.recipient_account_id=?1 AND coalesce(r.inbox_removed,0)=0 AND (m.kind<>0 OR coalesce(p.to_you_enabled,1)=1) AND r.opened=0),0),coalesce(sum(m.recipient_account_id=?1 AND coalesce(r.inbox_removed,0)=0 AND (m.kind<>0 OR coalesce(p.to_you_enabled,1)=1) AND r.opened=1),0),coalesce(sum(m.author_account_id=?1),0) FROM sfx_active_local_messages m LEFT JOIN sfx_message_recipient_state r ON r.message_id=m.message_id LEFT JOIN sfx_local_echoes e ON e.echo_id=m.echo_id LEFT JOIN sfx_message_groups g ON g.group_id=e.group_id LEFT JOIN sfx_caller_echo_state p ON p.echo_id=m.echo_id AND p.account_id=?1 WHERE m.arrival_ordinal<=?3 AND ((m.kind IN(1,2) AND (m.author_account_id=?1 OR (m.kind=1 AND m.recipient_account_id=?1 AND r.inbox_removed=0))) OR (m.kind=0 AND e.enabled=1 AND g.enabled=1 AND e.access_minimum<=?2 AND e.reading_minimum<=?2 AND g.access_minimum<=?2 AND (coalesce(p.to_you_enabled,1)=1 OR (?4=1 AND m.author_account_id=?1))))").c_str(),"count caller-visible scan candidates");
+        // Count public traffic once per authorized area. Join recipient state
+        // only for this caller's mail. Keep both aggregates and the fences in
+        // this same snapshot, including predecessor databases without the view.
+        const auto sql=message_detail::active_message_sql(db,R"sql(
+            WITH allowed AS MATERIALIZED (
+              SELECT e.echo_id,coalesce(p.to_you_enabled,1) AS enabled
+              FROM sfx_local_echoes e JOIN sfx_message_groups g ON g.group_id=e.group_id
+              LEFT JOIN sfx_caller_echo_state p ON p.echo_id=e.echo_id AND p.account_id=?1
+              WHERE e.enabled=1 AND g.enabled=1 AND e.access_minimum<=?2
+                    AND e.reading_minimum<=?2 AND g.access_minimum<=?2
+            ), sent AS (
+              SELECT count(*) AS authored,
+                     count(CASE WHEN m.kind<>0 OR a.enabled=0 THEN 1 END) AS extra
+              FROM sfx_active_local_messages m LEFT JOIN allowed a ON m.echo_id=a.echo_id
+              WHERE m.author_account_id=?1 AND m.arrival_ordinal<=?3
+                AND (m.kind IN(1,2) OR (m.kind=0 AND (a.enabled=1 OR (?4=1 AND a.enabled=0))))
+            ), received AS (
+              SELECT count(CASE WHEN m.kind=1 AND m.author_account_id IS NOT ?1 THEN 1 END) AS extra,
+                     count(CASE WHEN r.opened=0 THEN 1 END) AS unread,
+                     count(CASE WHEN r.opened=1 THEN 1 END) AS opened
+              FROM sfx_active_local_messages m
+              LEFT JOIN sfx_message_recipient_state r ON r.message_id=m.message_id
+              LEFT JOIN allowed a ON a.echo_id=m.echo_id
+              WHERE m.recipient_account_id=?1 AND m.arrival_ordinal<=?3
+                AND ((m.kind=1 AND r.inbox_removed=0) OR
+                     (m.kind=0 AND a.enabled=1 AND coalesce(r.inbox_removed,0)=0))
+            )
+            SELECT coalesce((SELECT sum((SELECT count(*) FROM sfx_active_local_messages m
+                     WHERE m.kind=0 AND m.echo_id=a.echo_id AND m.arrival_ordinal<=?3))
+                     FROM allowed a WHERE a.enabled=1),0)+sent.extra+received.extra,
+                   received.unread,received.opened,sent.authored
+            FROM sent CROSS JOIN received
+        )sql");
+        SqliteStatement q(db,sql.c_str(),"count caller-visible scan candidates");
         q.bind(1,caller.account);q.bind(2,a.level);q.bind(3,result.query.arrival_fence);q.bind(4,static_cast<std::int64_t>(include_authored_echoes));if(!q.row())message_detail::unavailable();
         result.scanned=q.int64(0);result.unread_to_you=q.int64(1);result.read_to_you=q.int64(2);result.from_you=q.int64(3);return result;
     });

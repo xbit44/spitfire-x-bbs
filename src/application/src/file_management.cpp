@@ -57,7 +57,8 @@ bool valid_file_management_read_snapshot(const FileManagementReadSnapshot& s) no
 }
 LocalFileManagementQueries::LocalFileManagementQueries(IFileStorage& storage,LocalAccountAuthority authority,IFtnMailStorage* ftn):storage_(storage),authority_(authority),ftn_(ftn){}
 LocalFileManagementQueries::LocalFileManagementQueries(IFileStorage& storage,MessageActor actor):storage_(storage),authority_(LocalAccountAuthority::none),caller_(std::move(actor)){}
-FileManagementReadSnapshot LocalFileManagementQueries::snapshot(const FileManagementReadRequest& q){
+FileManagementReadSnapshot LocalFileManagementQueries::snapshot(const FileManagementReadRequest& q,HeldUploadReview* review){
+    if(review)*review={};
     FileManagementReadSnapshot result;if(q.kind<=FileManagementQueryKind::hatches)result.kind=q.kind;
     if(authority_!=LocalAccountAuthority::installation_owner&&!caller_){result.code=LocalAccountResultCode::unauthorized;return result;}
     if(caller_&&q.kind!=FileManagementQueryKind::records&&q.kind!=FileManagementQueryKind::detail){result.code=LocalAccountResultCode::unauthorized;return result;}
@@ -76,8 +77,20 @@ FileManagementReadSnapshot LocalFileManagementQueries::snapshot(const FileManage
                 if(result.pending.size()==kFileManagementPendingPage){result.pending_next=result.pending.back().operation;break;}
                 auto detail=row.scan.detail;
                 if(row.state==FileIntakeState::held){
+                    if(review){
+                        review->records.push_back(row);
+                        if(row.placed_object&&!review->config){
+                            const auto config=storage_.file_configuration(owner);
+                            if(config&&config.value)review->config=*config.value;
+                        }
+                    }
+                    // Older holds recorded a retention claim at scan time.
+                    for(const std::string_view suffix:{"; retained privately","; held privately"}){
+                        const auto pos=detail.find(suffix);
+                        if(pos!=std::string::npos)detail.erase(pos,suffix.size());
+                    }
                     if(detail.empty())detail="Held for Sysop review";
-                    if(row.transfer_complete)detail=std::to_string(row.payload.bytes)+" bytes. "+detail;
+                    if(row.transfer_complete)detail="Recorded "+std::to_string(row.payload.bytes)+" bytes. "+detail;
                 }
                 result.pending.push_back({row.operation,row.accepted_file,row.area,static_cast<std::uint8_t>(row.state),0,row.filename,sanitize_file_text(detail,512,false)});
             }

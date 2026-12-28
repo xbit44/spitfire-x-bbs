@@ -1,6 +1,6 @@
 SPITFIRE-X BBS WINDOWS SOFTWARE CREDITS AND SOURCE
 
-This is the Spitfire-X BBS 1.0.0b34 Windows x86 beta. The Windows
+This is the Spitfire-X BBS 1.0.0b35 Windows x86 beta. The Windows
 programs are unsigned. Check the supplied archive SHA-256 before running Setup.
 
 Original SFX source is under the MIT license in SFX-LICENSE.txt beside this
@@ -94,3 +94,33 @@ implementation of JPEG XL constitutes direct or contributory patent
 infringement, or inducement of patent infringement, then any patent
 rights granted to you under this License for this implementation of JPEG XL
 shall terminate as of the date such litigation is filed.
+
+Wuffs bulletin image decoders (MIT)
+Snapshot copyright 2017 The Wuffs Authors.
+Upstream revision 1580465ff7ccf53d93b80b363f02b5425df48fad
+
+Copyright 2023 The Wuffs Authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

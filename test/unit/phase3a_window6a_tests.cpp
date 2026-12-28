@@ -930,6 +930,17 @@ void graphics_help_redraw() {
         const app::GraphicsPickerOptions options{(mask&1)!=0,(mask&2)!=0,(mask&4)!=0};
         const auto login=app::make_graphics_picker(options);
         const auto settings=app::make_graphics_picker(options,"ANSI");
+        const auto utf=app::make_graphics_picker(options,"ASCII",2);
+        require(utf.request.prompt.find("Graphics: ASCII")!=std::string::npos &&
+            utf.request.prompt.find("Terminal Encoding: UTF-8")!=std::string::npos &&
+            utf.request.prompt.find("[6] Auto  [7] CP437  [8] UTF-8")!=std::string::npos &&
+            utf.request.default_key=='Q',"Settings groups graphics and saved encoding");
+        for (char key : {'6','7','8'}) {
+            const auto& a=settings.request.allowed_keys;
+            const auto& b=login.request.allowed_keys;
+            require(std::find(a.begin(),a.end(),key)!=a.end() && std::find(b.begin(),b.end(),key)==b.end(),
+                "Fixed encoding keys only available in Settings");
+        }
         require(login.choices==settings.choices,"Both pickers contain the same graphics choices");
         require(login.selected(mask?'1':'Y')==Mode::ansi && login.selected(mask?'2':'N')==Mode::ascii,
             "ANSI and ASCII are always selectable");

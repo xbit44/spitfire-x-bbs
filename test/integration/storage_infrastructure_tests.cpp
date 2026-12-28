@@ -168,7 +168,7 @@ void test_lifecycle_migration_backup_restore(const std::filesystem::path& root) 
     const app::StorageHealth ready = database.health();
     require(ready.state == app::StorageRuntimeState::ready, "storage reports ready");
     require(ready.schema_version == sfx::test::shipping_schema_version, "Section14 current shipping migration version published");
-    require(ready.engine_version == "3.53.4", "health reports pinned engine");
+    require(ready.engine_version == "3.55.0", "health reports pinned engine");
     require(database.database_path().filename() == "SFX.DB", "single physical database name");
     require(database.checkpoint().succeeded(), "manual passive checkpoint");
 

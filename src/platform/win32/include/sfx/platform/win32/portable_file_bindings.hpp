@@ -39,6 +39,15 @@ std::filesystem::path portable_logical_owned_path(const std::filesystem::path& c
 // Optional output is a new host-owned Work snapshot for a managed backup override.
 PortableFileBindingResult refresh_portable_file_snapshot(const std::filesystem::path&,const std::wstring& owner,bool allow_initialize=false,
     const std::filesystem::path& output={},const std::function<bool()>& cancelled={});
+// Called under the offline restore guard only for new, verified files.
+// Preserve catalog identities without touching other files in the snapshot.
+struct RestoredFileProof {
+    std::filesystem::path path;
+    application::FileObjectIdentity physical;
+    application::FilePayloadIdentity content;
+};
+void bind_restored_files(const std::filesystem::path&,const std::wstring&,
+    const std::vector<RestoredFileProof>&);
 // Explicit copied-board preparation: verify bytes using held current handles,
 // rebind only proven entries, preserve/flag affected unknown or changed work.
 PortableFileBindingResult prepare_copied_file_bindings(const std::filesystem::path&,const std::wstring& owner,

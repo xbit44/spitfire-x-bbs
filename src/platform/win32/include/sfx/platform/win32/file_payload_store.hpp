@@ -103,6 +103,7 @@ public:
     // Receiving is only allowed before the first byte of a new unsealed file.
     installation::Handle duplicate_transfer_handle(bool receiving) const;
     // Flushes/seals new writes and hashes the same locked native object.
+    std::uint64_t observed_bytes() const;
     application::FileObjectIdentity object_identity() const;
     // Current OS identity for native child handles and same-volume decisions.
     // Durable journals use object_identity(), which survives a verified copy.

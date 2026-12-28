@@ -54,10 +54,13 @@ std::array<std::uint8_t,32> change_fingerprint(const application::FileConfigurat
 } // namespace file_detail
 application::StorageResult<application::FileChangeOutcome> SqliteAccountRepository::change_file_configuration(const application::FileConfigurationActor& a,const application::FileConfigurationChange& r) {
     if(!file_detail::valid_change(r))return read_failure<application::FileChangeOutcome>(invalid("validate file configuration"));
+    if(r.deletion_items.size()>application::kFileDeletionMaximum)
+        return read_failure<application::FileChangeOutcome>({application::StorageErrorCode::backpressure,
+            "file deletion plan exceeds the 16368 item limit"});
     const auto fingerprint=file_detail::change_fingerprint(a,r);
     const auto now=impl_->message_utc_now_();
     if(!application::valid_utc_seconds(now))return read_failure<application::FileChangeOutcome>(invalid("validate file configuration clock"));
-    return impl_->write_result<application::FileChangeOutcome>("change authorized file configuration",8192+r.deletion_items.size()*512,[a,r,fingerprint,now](sqlite3* db,auto& output){
+    return impl_->write_result<application::FileChangeOutcome>("change authorized file configuration",application::file_change_bytes(r.deletion_items.size()),[a,r,fingerprint,now](sqlite3* db,auto& output){
         message_detail::config_authority(db,a);
         if(auto previous=file_detail::receipt(db,a,r.operation,fingerprint)){output=*previous;return SQLITE_OK;}
         const auto prior=file_detail::policy(db);if(prior.catalog_revision!=r.expected_catalog_revision)return SQLITE_ABORT;

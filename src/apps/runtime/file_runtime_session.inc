@@ -12,13 +12,14 @@
             file_list.selection_colors=[&]{std::lock_guard<std::mutex> lock(owner.state_mutex);return std::make_pair(owner.configuration.menus.selected_foreground,owner.configuration.menus.selected_background);};
             std::unique_ptr<AlphaCallerFileTransfers> native_files;
             bool file_scan_announced{},file_zmodem{};
+            const char* scan_phase=nullptr;
             const auto file_verified_uploader=own_name();
             CallerFileViewerPorts viewer_ports{owner.storage,file_installation,owner.installation_owner_sid,message_actor,file_list};
             viewer_ports.authority=file_authority;
             viewer_ports.display=[&](const TerminalDisplayProgram& program,const std::function<bool()>& guard){
                 struct Restore{MenuModalStream& stream;std::function<bool()> previous;~Restore(){stream.replace_guard(std::move(previous));}} restore{modal_stream,modal_stream.replace_guard(guard)};
                 const auto rows=state->snapshot().terminal_rows;
-                return terminal.present_display({"files.viewer.content",&program,{true,static_cast<std::uint16_t>(std::clamp<unsigned>(rows>1?rows-1:24,10,24))}});
+                return sfx::application::present_file_preview(terminal,program,rows);
             };
             AlphaFileViewer file_viewer(std::move(viewer_ports));
             FileSessionPorts file_ports{owner.storage,file_list};file_ports.actor=message_actor;
@@ -111,13 +112,14 @@
             transfer_ports.scan_notice=[&](const FileUploadItem& item,const platform::win32::NativeFileIntakeOutcome& result){
                 if(!platform::win32::clamav_available())return;
                 const auto verdict=result.scan.verdict;const bool complete=verdict==FileScanVerdict::clean||verdict==FileScanVerdict::detected;
-                owner.journal->clamav_health(true,complete,complete,verdict==FileScanVerdict::timeout?"clamav_scan_timeout":verdict==FileScanVerdict::incomplete?"clamav_scan_incomplete":"clamav_scan_unavailable");
+                owner.journal->clamav_health(true,complete,complete,verdict==FileScanVerdict::timeout?"clamav_scan_timeout":verdict==FileScanVerdict::incomplete?"clamav_scan_incomplete":scan_phase?scan_phase:"clamav_scan_unavailable");
                 if(verdict!=FileScanVerdict::detected)return;
                 AttentionRecord notice;notice.kind=AttentionKind::clamav_finding;notice.utc_seconds=owner.clock.unix_seconds();notice.node=log_context.node;notice.transport=ssh?"SSH":"Telnet";
                 notice.identity=AttentionIdentity::verified;notice.account_name=file_verified_uploader;notice.filename=item.name;notice.signatures=result.scan.detections;notice.deletion_confirmed=result.deletion_confirmed;notice.deletion_journal_confirmed=result.journal_confirmed;
                 owner.journal->clamav_finding(std::move(notice));
             };
             transfer_ports.scan=[&](platform::win32::FilePayloadLease& input,std::uint64_t maximum){
+                scan_phase="clamav_preparation";
                 namespace ins=platform::win32::installation;
                 std::unique_ptr<platform::win32::ClamAvScratch> job;
                 const auto cleanup=[&]()noexcept{
@@ -150,9 +152,17 @@
                     const auto result=scanner.scan(input,definitions,scratch,maximum,
                         [&]{return !output_ok||!file_live()||(owner.clamav_scan_ready&&!owner.clamav_scan_ready->load());},
                         [&](std::uint64_t elapsed){if(output_ok)output_ok=write_all(modal_stream,"\r"+file_scan_activity(elapsed));});
+                    // Only local fixed phase codes may enter the operational journal.
+                    if(result.diagnostic=="scan_child_exit_unconfirmed")scan_phase="clamav_child_exit";
+                    else if(result.diagnostic=="scan_create_suspended"||result.diagnostic=="scan_job_assignment"||result.diagnostic=="scan_fork")scan_phase="clamav_launch";
+                    else if(result.diagnostic=="scan_native_failure")scan_phase="clamav_native_failure";
+                    else if(result.diagnostic=="scan_host_unavailable")scan_phase="clamav_host_unavailable";
+                    else if(result.diagnostic=="scan_zip_limit")scan_phase="clamav_zip_limit";
+                    else if(result.diagnostic.empty())scan_phase="clamav_result";
+                    else scan_phase="clamav_scan_failed";
                     if(output_ok)output_ok=write_all(modal_stream,"\r                        \r");
                     // Only the committed batch result may announce file added.
                     return output_ok?result.result:FileScanResult{FileScanVerdict::incomplete,{},"Scan output unavailable"};
-                }catch(...){return FileScanResult{FileScanVerdict::error,{},"Scanner unavailable; held privately"};}
+                }catch(...){return FileScanResult{FileScanVerdict::error,{},"Scanner unavailable"};}
             };
             native_files=std::make_unique<AlphaCallerFileTransfers>(std::move(transfer_ports));

@@ -21,12 +21,21 @@ WindowsFileManager::WindowsFileManager(app::IFileStorage& db,app::FileConfigurat
     removed_(FilePayloadDirectory::private_store(installation_/L"Data"/L"FileRemoved",owner_)),boundary_(std::move(boundary)){
     ins::require(storage_.file_configuration(actor_).succeeded(),"file_manager_authority_required");
 }
-FilePayloadDirectory WindowsFileManager::area(const app::FileConfiguration& config,app::FileAreaId id)const{
+static FilePayloadDirectory manager_area(const std::filesystem::path& installation_,const std::wstring& owner_,
+    const app::FileConfiguration& config,app::FileAreaId id){
     const auto found=std::find_if(config.areas.begin(),config.areas.end(),[id](const auto& a){return a.area.id==id;});
     ins::require(found!=config.areas.end(),"file_manager_area_unavailable");
     std::vector<std::filesystem::path> others;for(const auto& a:config.areas)if(!(a.area.id==id))others.push_back(std::filesystem::u8path(a.storage_path));
     return FilePayloadDirectory::area(installation_,std::filesystem::u8path(found->storage_path),others,
         {L"Bin",L"Config",L"Data",L"Display",L"Backup",L"Logs",L"Work",L"Doors",L"BotGate"},owner_);
+}
+FilePayloadDirectory WindowsFileManager::area(const app::FileConfiguration& config,app::FileAreaId id)const{
+    return manager_area(installation_,owner_,config,id);
+}
+void describe_held_uploads(const std::filesystem::path& installation_,const std::wstring& owner_,
+    const application::HeldUploadReview& review,application::FileManagementReadSnapshot& page){
+    review.describe(page,[&]{return FilePayloadDirectory::private_store(installation_/L"Data"/L"FileIntake",owner_);},
+        [&](const auto& config,auto id){return manager_area(installation_,owner_,config,id);});
 }
 struct FileUnregisteredScan::Impl {
     app::IFileStorage& storage;

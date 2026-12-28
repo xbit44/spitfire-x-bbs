@@ -1,3 +1,6 @@
+#include <thread>
+#include <future>
+#include <atomic>
 #include "sfx/adapters/storage/sqlite_storage.hpp"
 #include "sfx/test/shipping_schema.hpp"
 #include "sfx/test/storage_fakes.hpp"

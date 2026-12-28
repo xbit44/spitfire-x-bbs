@@ -16,9 +16,7 @@ struct QueueItem final {
     WriteRequest write;
     std::shared_ptr<application::FtnRetentionRemoval> expiry;
     bool truncate_checkpoint{false};
-    std::filesystem::path backup_file;
     std::promise<application::StorageStatus> status_promise;
-    std::promise<InternalBackupResult> backup_promise;
     std::size_t estimated_bytes{1};
 };
 
@@ -117,16 +115,14 @@ public:
         auto item=std::make_shared<QueueItem>();item->kind=QueueItemKind::ftn_retention_expiry;item->estimated_bytes=8192;item->expiry=std::move(removal);auto future=item->status_promise.get_future();const auto accepted=enqueue(item);if(!accepted)item->status_promise.set_value(accepted);return future;
     }
 
-    InternalBackupResult backup_to(const std::filesystem::path& destination_file) {
+    // FIFO barrier. The backup thread pins a WAL snapshot once all earlier
+    // writes have settled. Neither copy nor validation runs on the writer.
+    application::StorageStatus backup_barrier() {
         auto item = std::make_shared<QueueItem>();
         item->kind = QueueItemKind::backup;
-        item->backup_file = destination_file;
-        std::future<InternalBackupResult> future = item->backup_promise.get_future();
-        const application::StorageStatus enqueue_status = enqueue(item);
-        if (!enqueue_status) {
-            return {enqueue_status, 0, 0};
-        }
-        return future.get();
+        auto completed = item->status_promise.get_future();
+        const auto admitted = enqueue(item);
+        return admitted ? completed.get() : admitted;
     }
 
     application::StorageStatus shutdown() {
@@ -265,7 +261,8 @@ private:
                 for (std::size_t index = 0; index < batch.size();) {
                     if (batch[index]->kind == QueueItemKind::write) {
                         std::size_t end = index + 1U;
-                        while (end < batch.size() && batch[end]->kind == QueueItemKind::write) {
+                        while (!batch[index]->write.isolated && end < batch.size() &&
+                               batch[end]->kind == QueueItemKind::write && !batch[end]->write.isolated) {
                             ++end;
                         }
                         const std::vector<application::StorageStatus> statuses =
@@ -385,8 +382,7 @@ private:
             item->status_promise.set_value(perform_checkpoint(connection.get(), item->truncate_checkpoint));
             return;
         }
-        item->backup_promise.set_value(
-            backup_database(connection.get(), item->backup_file, settings_.busy.sqlite_timeout, migrations_));
+        item->status_promise.set_value(application::StorageStatus::success());
     }
 
     void quarantine_expiry(const application::StorageStatus& status){
@@ -511,7 +507,14 @@ private:
                     return results;
                 }
             }
-            (void)exec_code(database, "ROLLBACK");
+            // An interrupted SQLite statement may already have rolled back.
+            if (!sqlite3_get_autocommit(database)) (void)exec_code(database, "ROLLBACK");
+            if (!sqlite3_get_autocommit(database)) {
+                std::fill(results.begin(), results.end(), application::StorageStatus{
+                    application::StorageErrorCode::internal, "rollback_unconfirmed"});
+                record_write_results(results);
+                return results;
+            }
 
             const application::StorageStatus failure = status_for_sqlite(database, code, operation);
             if (failure.code == application::StorageErrorCode::busy &&
@@ -621,11 +624,7 @@ private:
     static void complete_failed_item(
         const std::shared_ptr<QueueItem>& item,
         const application::StorageStatus& failure) noexcept {
-        if (item->kind == QueueItemKind::backup) {
-            item->backup_promise.set_value({failure, 0, 0});
-        } else {
-            item->status_promise.set_value(failure);
-        }
+        item->status_promise.set_value(failure);
     }
 
     void fail_pending(const application::StorageStatus& failure) noexcept {
@@ -680,8 +679,8 @@ application::StorageStatus SqliteWriterCoordinator::checkpoint(const bool trunca
     return impl_->checkpoint(truncate);
 }
 
-InternalBackupResult SqliteWriterCoordinator::backup_to(const std::filesystem::path& destination_file) {
-    return impl_->backup_to(destination_file);
+application::StorageStatus SqliteWriterCoordinator::backup_barrier() {
+    return impl_->backup_barrier();
 }
 
 application::StorageStatus SqliteWriterCoordinator::shutdown() { return impl_->shutdown(); }

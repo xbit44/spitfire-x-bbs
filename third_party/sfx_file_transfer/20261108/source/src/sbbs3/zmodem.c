@@ -1382,7 +1382,7 @@ BOOL zmodem_recv_bin32_header(zmodem_t* zm)
  * variable headers are not implemented.
  */
 
-int zmodem_recv_header_raw(zmodem_t* zm)
+static int recv_header_raw_impl(zmodem_t* zm, BOOL have_pad)
 {
 	int      c;
 	int      type = INVALIDSUBPKT;
@@ -1394,12 +1394,18 @@ int zmodem_recv_header_raw(zmodem_t* zm)
 	zm->rxd_header_len = 0;
 
 	do {
-		do {
-			if ((c = zmodem_recv_raw(zm)) < 0)
-				return c;
-			if (is_cancelled(zm))
-				return ZCAN;
-		} while (STRIPPED_PARITY(c) != ZPAD);
+		/* SFX 2026-12-27: the asynchronous file sender already consumed
+		 * the first pad. A second pad is optional. On resynchronization
+		 * always look for a new pad. CRC and offset checks still apply. */
+		if (!have_pad) {
+			do {
+				if ((c = zmodem_recv_raw(zm)) < 0)
+					return c;
+				if (is_cancelled(zm))
+					return ZCAN;
+			} while (STRIPPED_PARITY(c) != ZPAD);
+		}
+		have_pad = FALSE;
 
 		if ((c = zmodem_recv_raw(zm)) < 0)
 			return c;
@@ -1527,11 +1533,16 @@ int zmodem_recv_header_raw(zmodem_t* zm)
 	return frame_type;
 }
 
-int zmodem_recv_header(zmodem_t* zm)
+int zmodem_recv_header_raw(zmodem_t* zm)
+{
+	return recv_header_raw_impl(zm, FALSE);
+}
+
+static int recv_header_impl(zmodem_t* zm, BOOL have_pad)
 {
 	int ret;
 
-	switch (ret = zmodem_recv_header_raw(zm)) {
+	switch (ret = recv_header_raw_impl(zm, have_pad)) {
 		case TIMEOUT:
 			lprintf(zm, LOG_WARNING, "%s TIMEOUT", __FUNCTION__);
 			break;
@@ -1549,6 +1560,11 @@ int zmodem_recv_header(zmodem_t* zm)
 	}
 
 	return ret;
+}
+
+int zmodem_recv_header(zmodem_t* zm)
+{
+	return recv_header_impl(zm, FALSE);
 }
 
 BOOL zmodem_request_crc(zmodem_t* zm, int32_t length)
@@ -1721,6 +1737,10 @@ BOOL zmodem_handle_zrpos(zmodem_t* zm, uint64_t* pos, unsigned purge_timeout)
 			lprintf(zm, LOG_INFO, "%lu Resuming transfer from offset: %" PRIu64
 			        , (ulong)zm->current_file_pos, *pos);
 		}
+		/* An accepted general-file restart discards the old in-flight data.
+		 * The peer is waiting for ZDATA, even at the last ACK offset. */
+		if (zm->sfx_files)
+			zm->current_window_size = 0;
 		if (zm->sfx_packet_send) zm->sfx_sent_zeof=FALSE;
 		else zmodem_recv_purge(zm, purge_timeout);
 		return TRUE;
@@ -1806,7 +1826,7 @@ int zmodem_send_from(zmodem_t* zm, FILE* fp, uint64_t pos, uint64_t* sent)
 				return c;
 			}
 			if (c == ZPAD) {
-				rx_type = zmodem_recv_header(zm);
+				rx_type = recv_header_impl(zm, zm->sfx_files);
 				lprintf(zm, LOG_DEBUG, "Received back-channel data: %s", chr(rx_type));
 				if (rx_type == ZACK && zmodem_handle_zack(zm, zm->ack_file_pos, (uint32_t)zm->current_file_pos)) {
 					zm->current_window_size = zm->current_file_pos - zm->ack_file_pos;

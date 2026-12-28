@@ -174,13 +174,47 @@ struct LinuxFilePayloadBindings::Impl {
         const auto relative=input.lexically_relative(source);return owned_role(relative)?root/relative:input;
     }
     Native root_identity()const{const auto held=open_owned_directory(root);return native(held.get(),true);}
-    void live()const{require(healthy,"linux_file_map_publication_failed_reopen_required");require(!state.restored_core&&state.root==root.u8string()&&state.physical==root_identity(),"linux_file_map_prepare_required");
-        const auto current=open_owned_directory(root/"config");require(native(current.get(),true)==native(directory.get(),true),"linux_file_map_config_replaced");}
+    void live() const {
+        require(healthy,"linux_file_map_publication_failed_reopen_required");
+        using Reason = FilePreparationRequired::Reason;
+        if (state.restored_core) throw FilePreparationRequired(Reason::restored_core);
+        if (state.root != root.u8string()) throw FilePreparationRequired(Reason::path_changed);
+        const auto current_root = root_identity();
+        if (!(state.physical == current_root)) {
+#if defined(__FreeBSD__)
+            // A UFS device number can change at boot. Matching birth time and
+            // inode narrow the explanation but do not prove volume continuity.
+            auto expected = state.physical;
+            expected.device = current_root.device;
+            if (expected.kind == 1 && expected.seconds > 0 && expected == current_root)
+                throw FilePreparationRequired(Reason::device_changed);
+#endif
+            throw FilePreparationRequired(Reason::directory_changed);
+        }
+        const auto current=open_owned_directory(root/"config");
+        require(native(current.get(),true)==native(directory.get(),true),"linux_file_map_config_replaced");
+    }
     void save(){try{live();const auto text=encode(state,key);struct stat existing{};const bool present=fstatat(directory.get(),leaf,&existing,AT_SYMLINK_NOFOLLOW)==0;require(present||errno==ENOENT,"linux_file_map_presence_failed");publish_private_file(directory.get(),leaf,{text.begin(),text.end()},present);}catch(...){healthy=false;throw;}}
     Record& find(const fs::path& path,int fd,bool held_mutation=false){live();const auto name=relative(path);const auto physical=native(fd);for(auto& record:state.records)if(record.active&&record.path==name){
         require(record.physical==physical||(held_mutation&&record.physical.kind==2&&physical.kind==2&&record.physical.device==physical.device&&record.physical.inode==physical.inode),"linux_file_map_payload_replaced");return record;
         }
         throw std::runtime_error("linux_file_map_unknown_payload_preserved");
+    }
+    Record* restore_match(const fs::path& from,const fs::path& to,const Record& stage,
+                          const app::FileObjectIdentity& id){
+        require(from.parent_path()==to.parent_path()&&from!=to&&from.extension()==".partial"&&
+                from.filename().string().rfind("sfx-restore-",0)==0&&
+                stage.logical.volume==id.volume&&stage.logical.file_id==id.file_id,
+                "file_restore_unproven_stage");
+        const auto target=relative(to);
+        Record* match=nullptr;
+        for(auto& old:state.records){
+            if(old.path!=target||(!old.active&&!old.deferred))continue;
+            require(!match&&old.bytes==stage.bytes&&old.digest==stage.digest,
+                    "file_restore_destination_proof_mismatch");
+            match=&old;
+        }
+        return match;
     }
     app::FileObjectIdentity import_candidate(const fs::path& path,int fd,const std::optional<app::FilePayloadIdentity>& confirmed={}){
         live();struct stat info{};require(fstat(fd,&info)==0&&import_permissions(info),"linux_file_import_permissions_invalid");
@@ -355,6 +389,31 @@ void LinuxFilePayloadBindings::checkpoint(const fs::path& path,int fd,const app:
     require(identity.volume==record.logical.volume&&identity.file_id==record.logical.file_id,"linux_file_map_checkpoint_identity_changed");
     if(record.bytes==identity.bytes&&record.digest==identity.sha256&&record.physical==current)return;
     record.bytes=identity.bytes;record.digest=identity.sha256;record.physical=current;impl_->save();
+}
+void LinuxFilePayloadBindings::check_restore(const fs::path& from,const fs::path& to,int fd,
+                                              const app::FileObjectIdentity& id){
+    std::lock_guard<std::mutex> guard(impl_->mutex);impl_->live();
+    if(!impl_->managed(from))return;
+    (void)impl_->restore_match(from,to,impl_->find(from,fd),id);
+}
+app::FileObjectIdentity LinuxFilePayloadBindings::restored(const fs::path& from,const fs::path& to,
+                                                           int fd,const app::FileObjectIdentity& id){
+    std::lock_guard<std::mutex> guard(impl_->mutex);impl_->live();
+    if(!impl_->managed(from))return id;
+    auto& stage=impl_->find(from,fd,true);
+    auto* match=impl_->restore_match(from,to,stage,id);
+    if(!match){
+        stage.path=impl_->relative(to);
+        stage.physical=native(fd);
+        impl_->save();return stage.logical;
+    }
+    // Rebind the saved object and drop just this newly allocated temporary
+    // identity in the same signed map publication. Never edit the catalog.
+    const auto saved=match->logical;
+    match->physical=native(fd);match->active=true;match->deferred=false;
+    auto& records=impl_->state.records;
+    records.erase(records.begin()+(&stage-records.data()));
+    impl_->save();return saved;
 }
 void LinuxFilePayloadBindings::moved(const fs::path& from,const fs::path& to,int fd,const app::FileObjectIdentity& identity){
     std::lock_guard<std::mutex> guard(impl_->mutex);impl_->live();if(!impl_->managed(from)&&!impl_->managed(to))return;

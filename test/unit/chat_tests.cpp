@@ -1,6 +1,7 @@
 #include "sfx/application/chat.hpp"
 #include "sfx/application/chat_session.hpp"
 #include "sfx/application/chat_notice.hpp"
+#include "sfx/application/terminal_stream.hpp"
 #include <fstream>
 #include <algorithm>
 #include <iostream>
@@ -12,6 +13,18 @@ void check(bool value,const char* name){++checks;if(!value)throw std::runtime_er
 ChatParticipant caller(unsigned node,bool sysop=false){
     ChatParticipant p;p.identity.session.bytes[0]=static_cast<std::uint8_t>(node);p.identity.account=node;p.identity.node=static_cast<std::uint16_t>(node);
     p.level=sysop?500:10;p.sysop_threshold=500;p.sysop=sysop;p.name="Caller "+std::to_string(node);p.activity="Main Menu";p.safe=true;return p;
+}
+void chat_encoding(){
+    CallerEncoding encoding;
+    const std::string frame="\x1b[36m\xc4 Caf\x82\x1b[0m\r\n";
+    const std::string utf8="\x1b[36m\xe2\x94\x80 Caf\xc3\xa9\x1b[0m\r\n";
+    check(encoding.text(frame)==frame,"chat fallback preserves CP437 and ANSI");
+    encoding.detected_utf8=true;
+    check(encoding.text(frame)==utf8,"detected chat encoding");
+    encoding.preference=1;
+    check(encoding.text(frame)==frame,"explicit CP437 chat encoding");
+    encoding.detected_utf8=false;encoding.preference=2;
+    check(encoding.text(frame)==utf8,"explicit UTF-8 chat encoding");
 }
 void routing(){
     ChatHub hub;ChatConfiguration config;config.rooms.push_back({2,"Games",true,{DoorSecurityMode::minimum,10,false}});
@@ -126,4 +139,4 @@ void private_limits(){
 namespace {
 #include "chat_followup_checks.inc"
 }
-int main(){try{routing();formats();private_replies();bounded_invitation_queue();operators();operator_codecs();private_limits();followup_checks();std::cout<<"PASS "<<checks<<" Chat model/session checks\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL "<<checks<<": "<<e.what()<<'\n';return 1;}}
+int main(){try{chat_encoding();routing();formats();private_replies();bounded_invitation_queue();operators();operator_codecs();private_limits();followup_checks();std::cout<<"PASS "<<checks<<" Chat model/session checks\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL "<<checks<<": "<<e.what()<<'\n';return 1;}}

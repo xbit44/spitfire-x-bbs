@@ -113,7 +113,9 @@ AlphaRuntimeHost::MessageJobOutcome AlphaRuntimeHost::execute_scheduler_message(
             const auto checked=storage_->check_message_integrity({true,{}},*operation,[this]{return scheduler_cancel_.load();});
             if(!checked || !checked.value)return {J::failed,"Integrity outcome not confirmed; fresh current check required",true};
             const auto& result=*checked.value;std::int64_t findings{};for(const auto& item:result.findings)findings+=item.count;
-            return {maintenance_job_result(result.run.outcome),"Integrity "+std::string(result.complete?(result.clean?"clean":"findings"):"incomplete")+
+            return {maintenance_job_result(result.run.outcome),"Integrity "+std::string(result.complete?(result.clean?"clean":"findings"):
+                    result.run.reason==application::MessageMaintenanceReason::deadline?"incomplete (time limit reached)":
+                    result.run.reason==application::MessageMaintenanceReason::cancelled?"incomplete (cancelled)":"incomplete")+
                 "; findings="+std::to_string(findings)+"; cleared corruption hold="+(result.cleared_hold?"Yes":"No")+
                 "; reason="+std::to_string(static_cast<unsigned>(result.run.reason)),!result.complete || result.run.replayed};
         }
@@ -126,9 +128,38 @@ AlphaRuntimeHost::MessageJobOutcome AlphaRuntimeHost::execute_scheduler_message(
         if(guarded){outcome=O::skipped;reason=R::incomplete;}
         else for(std::int64_t sequence=1;;++sequence){
             if(scheduler_cancel_.load()){outcome=O::interrupted;reason=R::cancelled;break;}
-            const auto batch=storage_->message_retention_batch({true,{}},*operation,sequence,[this]{return scheduler_cancel_.load();});
+            // A preempted slice can time out even with a short indexed query.
+            // Resubmit only that rolled-back sequence, never the job or a
+            // failed write. The committed sequence receipt makes replay safe.
+            unsigned retry=0;
+            auto next_slice=[&]{
+                application::RetentionAttempt attempt;
+                attempt.retry=retry++;
+                auto result=storage_->message_retention_batch({true,{}},*operation,sequence,
+                    [this]{return scheduler_cancel_.load();},&attempt);
+                // Keep the healthy path quiet. Observe each missed deadline
+                // and the result of its smaller retry without logging content.
+                if(journal_ && (!result || attempt.retry))try {
+                    application::OperationalContext info;
+                    info.resource_id=1;
+                    info.resource_name="Retention seq "+std::to_string(sequence)+
+                        " try "+std::to_string(retry)+" limit "+std::to_string(attempt.limit())+
+                        " rows "+std::to_string(attempt.candidates)+" "+attempt.step+
+                        " "+std::to_string(attempt.elapsed_ms)+"ms wait "+std::to_string(attempt.wait_ms)+"ms";
+                    info.diagnostic_code=result?"retry_committed":
+                        result.status.operation=="message_maintenance_deadline"?"deadline_rolled_back":
+                        result.status.operation=="message_maintenance_cancelled"?"cancelled":
+                        result.status.operation=="rollback_unconfirmed"?"rollback_unconfirmed":"storage_error";
+                    journal_->emit({application::OperationalKind::message_maintenance,{},info});
+                } catch (...) {} // A diagnostic must never change the result.
+                return result;
+            };
+            auto batch=application::run_retention_slice(next_slice,
+                [this]{return scheduler_cancel_.load();},
+                [](unsigned ms){std::this_thread::sleep_for(std::chrono::milliseconds(ms));});
             if(!batch || !batch.value){outcome=O::failed;
-                reason=batch.status.operation=="message_maintenance_cancelled"?R::cancelled:batch.status.operation=="message_maintenance_deadline"?R::deadline:
+                reason=(batch.status.operation=="message_maintenance_cancelled" ||
+                    (batch.status.operation=="message_maintenance_deadline" && scheduler_cancel_.load()))?R::cancelled:batch.status.operation=="message_maintenance_deadline"?R::deadline:
                     batch.status.code==application::StorageErrorCode::busy?R::busy:R::storage_failure;
                 if(reason==R::cancelled)outcome=O::interrupted;break;}
             if(batch.value->complete){reason=batch.value->policy_changed?R::policy_changed:batch.value->run.reason;

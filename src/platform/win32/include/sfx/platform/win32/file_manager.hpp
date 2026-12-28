@@ -3,6 +3,8 @@
 #include "sfx/application/file_management.hpp"
 
 namespace sfx::platform::win32 {
+void describe_held_uploads(const std::filesystem::path& installation_,const std::wstring& owner_,
+    const application::HeldUploadReview& review,application::FileManagementReadSnapshot& page);
 enum class FileManagerBoundary { before_change, destination_created, after_rename, after_copy, after_change, before_commit, after_staging_purge };
 struct NativeFileOperationOutcome {
     bool completed{}, cancelled{}, journal_confirmed{};

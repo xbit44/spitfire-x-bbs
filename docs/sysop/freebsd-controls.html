@@ -61,7 +61,7 @@
  <h3>Open and close management</h3>
 <p>From the board folder, run <code>./spitfire-x</code> to prepare a fresh board or reconnect to <code>bin/sfxweb</code>. First setup leaves the BBS stopped. Use the Login Password to sign in as a caller and the SU Password for privileged actions. If setup reports a field, correct it and enter the passwords again. If the outcome is uncertain, choose <strong>Check Setup Result</strong> before resubmitting.</p>
 <p>Choose a region and city or search by name. Check the clock preview. <strong>Use System Time Zone</strong> selects the detected board host zone when available. <strong>Use UTC</strong> selects Etc/UTC. Upgrades keep the saved board zone.</p>
-<p>Use <code>./spitfire-x --status</code> to read the board path, management PID, port and caller service without opening a new session. Run <code>./spitfire-x --print-url</code> for a private link. After <strong>Stop BBS</strong>, wait for active work to finish. Choose <strong>Shutdown SFX</strong> in local controls and confirm, or run <code>./spitfire-x --stop-management</code>. A service needs its service manager.</p>
+<p>Use <code>./spitfire-x --status</code> to read the board path, management PID, port and caller service without opening a new session. Run <code>./spitfire-x --print-url</code> for a private link. After <strong>Stop BBS</strong>, wait for active work to finish. Choose <strong>Shutdown SFX</strong> in local controls, then choose <strong>Close Management</strong>. Choose <strong>Cancel</strong> or press Escape to keep management open. You can also run <code>./spitfire-x --stop-management</code>. A service needs its service manager.</p>
 <p>Check <code>logs/system.log</code> and <code>logs/web-start.log</code>. Startup checks file creation, flushing, atomic replacement and locking. Local lock tests cannot guarantee shared memory across hosts. Keep the SQLite database local and use a private board folder owned by your regular account.</p>
 <p>When building from source, check the CMake output for curl HTTPS and libarchive ZIP support. For source installation and wrapper examples, see <code>MANUAL-INSTALL.txt</code> in the FreeBSD package.</p>
 <h2 id="terminal-sfxconfig">Use SFXConfig in a terminal</h2>
@@ -81,6 +81,14 @@
 <li><strong>Security</strong> shows protection, connection limits, matching recent login log entries and ClamAV status. Log history does not list current delays. Use the browser for changes. Web Access depends on the host.</li>
 <li><strong>Tools &amp; Maintenance</strong> shows backup job history, built-in schedules and external events. Edit log rotation limits or run BBS Health Check after stopping the BBS. Use the browser for backup, restore, scheduling and recovery.</li>
 </ul>
+<h2 id="device-number">If the device number changes after a reboot</h2>
+<p>FreeBSD can give the same disk a different device number. If the number changes, SFX keeps callers out until you check the board. An exact clone can keep every recorded identifier and start without a warning. After cloning, always check which disk is mounted before you start the BBS.</p>
+<ol>
+<li>Leave the BBS stopped. Open <strong>BBS Health Check</strong> in the browser and read <strong>Copy-recovery file records</strong>.</li>
+<li>Check that FreeBSD mounted the disk you expect at the right board folder. If you are unsure, leave the BBS stopped. If the file identity map is missing or damaged, restore it from a matching board backup.</li>
+<li>Once you have verified the disk and folder, open <strong>Tools &amp; Maintenance &gt; Backup &amp; Restore</strong>. Choose <strong>Prepare Copied Files...</strong> and confirm with <strong>Prepare Files</strong>.</li>
+<li>Check the result. Missing or changed files stay unavailable. Restore the originals and repeat the check for those files. Choose <strong>Start</strong> when ready.</li>
+</ol>
 <h2 id="source">Build and stage from source</h2>
  <p>Open <code>distribution/freebsd/BUILDING.txt</code> in the source tree for the normal CMake build and release inputs. A packager can stage the files under one chosen prefix.</p>
  <pre><code>DESTDIR="$PWD/stage" cmake --install build --prefix /opt/spitfire-x</code></pre>

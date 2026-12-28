@@ -5,6 +5,7 @@
 #include "sfx/platform/linux/installation_layout.hpp"
 #include <algorithm>
 #include <chrono>
+#include <thread>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -52,15 +53,15 @@ LinuxRuntimeJobs::Outcome execute_linux_backup(const std::filesystem::path& root
             require(std::chrono::steady_clock::now()<deadline,"backup_journal_capture_deadline_work_preserved");
         };
         std::string capture_diagnostic;
-        const bool captured=durable->capture_backup_files([&]{
+        // Pin the database while both journal owners are paused. Release
+        // them before streaming the database or validating its contents.
+        const auto copied=storage.create_backup(snapshot,cancelled,[&](const auto& pin){
+          return durable->capture_backup_files([&]{
             return journal->capture_backup_files([&]{
                 capture_check();
                 // The caller publisher is between complete publications here.
                 // Queued/unprepared DB records remain recoverable after restore.
-                const auto copied=storage.create_backup(snapshot);
-                require(bool(copied.status),"scheduler_database_snapshot_failed_preserved");
-                native::secure_new_backup_snapshot(work,database_name);
-                database_cleanup=std::make_unique<native::FileBackupSnapshot>(work,database_name);
+                if(!pin())return false;
                 capture_check();
                 const auto logs=native::FilePayloadDirectory::private_store(root/"logs",bindings);
                 auto log_directory=native::open_owned_directory(root/"logs");
@@ -84,33 +85,60 @@ LinuxRuntimeJobs::Outcome execute_linux_backup(const std::filesystem::path& root
                 require(std::binary_search(names.begin(),names.end(),"callers.log")&&
                     std::binary_search(names.begin(),names.end(),"heysysop.log"),"backup_durable_active_journal_missing");
                 for(const auto& name:names){
-                    capture_check();
-                    try{
-                        auto source=logs.read(name);
-                        require(source.byte_count()<=app::kDurableJournalMaximumFileBytes,"journal_exceeds_existing_limit");
-                        const auto identity=source.identity(capture_progress);
-                        const auto leaf=native::layout::owned_name("journal-"+run.run_id+"-"+std::to_string(journal_snapshots.size())+".snapshot");
-                        require(work.absent(leaf),"journal_snapshot_destination_exists");
-                        {
-                            auto output=work.create(leaf,std::max<std::uint64_t>(1,identity.bytes));
-                            for(std::uint64_t at=0;at<identity.bytes;){
-                                capture_check();const auto bytes=source.read(at);
-                                require(!bytes.empty()&&bytes.size()<=identity.bytes-at,"journal_capture_size_changed");
-                                output.append(bytes.data(),bytes.size());at+=bytes.size();
+                    // Only retry an observed source mutation. Never reuse a
+                    // partial copy or retry an output, custody or storage error.
+                    constexpr unsigned attempts=3;
+                    for(unsigned attempt=1;attempt<=attempts;++attempt){
+                        capture_check();
+                        bool reading=true;
+                        try{
+                            auto source=logs.read(name);
+                            require(source.byte_count()<=app::kDurableJournalMaximumFileBytes,"journal_exceeds_existing_limit");
+                            const auto identity=source.identity(capture_progress);
+                            reading=false;
+                            const auto leaf=native::layout::owned_name("journal-"+run.run_id+"-"+std::to_string(journal_snapshots.size())+".snapshot");
+                            require(work.absent(leaf),"journal_snapshot_destination_exists");
+                            {
+                                auto output=work.create(leaf,std::max<std::uint64_t>(1,identity.bytes));
+                                try{
+                                    for(std::uint64_t at=0;at<identity.bytes;){
+                                        capture_check();reading=true;
+                                        const auto bytes=source.read(at);
+                                        reading=false;
+                                        require(!bytes.empty()&&bytes.size()<=identity.bytes-at,"journal_capture_size_changed");
+                                        output.append(bytes.data(),bytes.size());at+=bytes.size();
+                                    }
+                                }catch(const std::exception& e){
+                                    if(reading&&std::string(e.what())=="file_payload_changed"){
+                                        reading=false;
+                                        output.remove_exact();
+                                        reading=true;
+                                    }
+                                    throw;
+                                }
+                                output.flush();const auto copy=output.identity(capture_progress);
+                                require(copy.bytes==identity.bytes&&copy.sha256==identity.sha256,"journal_capture_mismatch");
                             }
-                            output.flush();const auto copy=output.identity(capture_progress);
-                            require(copy.bytes==identity.bytes&&copy.sha256==identity.sha256,"journal_capture_mismatch");
+                            journal_cleanup.push_back(std::make_unique<native::FileBackupSnapshot>(work,leaf));
+                            journal_snapshots.push_back({native::layout::archive_relative("logs/"+name),work.path()/leaf});
+                            break;
+                        }catch(const std::exception& error){
+                            if(!reading||std::string(error.what())!="file_payload_changed")
+                                throw std::runtime_error("backup_journal_snapshot_failed: logs/"+name+": "+error.what());
+                            capture_check();
+                            if(attempt==attempts)
+                                throw std::runtime_error("Backup stopped. logs/"+name+" kept changing during all 3 attempts. Run Backup Now when activity slows or stop the BBS first. Previous backups are unchanged.");
+                            std::this_thread::sleep_for(std::chrono::milliseconds(75*attempt));
                         }
-                        journal_cleanup.push_back(std::make_unique<native::FileBackupSnapshot>(work,leaf));
-                        journal_snapshots.push_back({native::layout::archive_relative("logs/"+name),work.path()/leaf});
-                    }catch(const std::exception& error){throw std::runtime_error("backup_journal_snapshot_failed: logs/"+name+": "+error.what());}
+                    }
                 }
                 logs.verify();capture_check();return true;
             });
-        },capture_diagnostic);
-        if(!captured)throw std::runtime_error(capture_diagnostic.empty()?"backup_coordinated_capture_failed_work_preserved":capture_diagnostic);
-        require(bool(database_cleanup),"backup_database_capture_missing");
-        require(bool(storage.validate_backup(snapshot)),"scheduler_database_snapshot_validation_failed");
+          },capture_diagnostic);
+        });
+        if(!copied.status)throw std::runtime_error(capture_diagnostic.empty()?copied.status.operation:capture_diagnostic);
+        native::secure_new_backup_snapshot(work,database_name);
+        database_cleanup=std::make_unique<native::FileBackupSnapshot>(work,database_name);
         const auto current=storage.file_configuration({true,{}});require(current&&current.value,"file_backup_configuration_unavailable");
         archive::ManagedBackupRequest request;request.installation_root=root;request.destination_directory=collection.directory;
         request.physical_layout=archive::PhysicalLayout::linux_lowercase_v1;

@@ -29,7 +29,10 @@ struct DetailProgram {
 std::optional<TerminalDisplayProgram> prepare_file_information(const FileDetailView& view,MessageEditorDimensions size){
     const auto width=std::clamp(size.columns,20U,132U)-1;
     const auto height=std::clamp(size.rows,10U,50U);
-    std::vector<std::pair<char,std::string>> commands{{'T',"Tag"},{'R',"Read Text"},{'V',"View Archive"}};
+    std::vector<std::pair<char,std::string>> commands{{'T',"Tag"}};
+    const auto preview=view.downloadable?file_preview(view.filename):FilePreview::none;
+    if(preview==FilePreview::text)commands.push_back({'R',"Read Text"});
+    if(preview==FilePreview::zip)commands.push_back({'V',"View Archive"});
     if(view.editable)commands.push_back({'E',"Edit Description"});
     commands.push_back({'Q',"Return"});
     // Keep whole options together when possible. The final row reserves colon,

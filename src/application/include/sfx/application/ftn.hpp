@@ -123,6 +123,11 @@ std::vector<FtnValidationIssue> validate_ftn_configuration(const FtnConfiguratio
 // Leave space for writer accounting/mappings below the existing 8MiB queue.
 inline constexpr std::size_t kFtnConfigurationMaximumBytes=4*1024*1024;
 std::vector<std::uint8_t> encode_ftn_configuration(const FtnConfiguration&);
+inline constexpr std::size_t kFtnRetentionReviewMaximum=4096;
+inline std::size_t ftn_write_bytes(const FtnConfiguration& c, std::size_t encoded) {
+    return encoded * 2 + 65536 + c.networks.size() * 512 + c.message_echoes.size() * 512
+        + c.file_echoes.size() * 128 + c.permissions.size() * 128 + kFtnRetentionReviewMaximum * 256;
+}
 // Exact older encodings are used only to reconcile already-issued operation
 // fingerprints. A request not representable in that version is refused.
 std::vector<std::uint8_t> encode_ftn_configuration_legacy(const FtnConfiguration&,std::uint8_t version);

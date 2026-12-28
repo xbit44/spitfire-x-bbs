@@ -852,6 +852,12 @@ int main(int argc, char** argv) {
         else std::filesystem::remove_all(root, error);
         require(!error, "clean exact archive test root");
         std::filesystem::create_directories(root);
+#ifdef SFX_EXPECTED_ARCHIVE_ZLIB
+        const char* linked = archive_zlib_version();
+        require(linked && std::string(linked) == SFX_EXPECTED_ARCHIVE_ZLIB,
+                "libarchive reports the pinned zlib at runtime");
+        std::cout << "Linked archive zlib " << linked << std::endl;
+#endif
         test_backup_round_trip(root);
         test_refusals_and_cleanup(root);
         test_generic_zip(root);

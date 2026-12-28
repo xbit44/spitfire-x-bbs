@@ -38,6 +38,8 @@ public:
     bool forget(application::NodeAssignmentIdentity,bool clean);
     bool revoke(const application::SessionRevocationCommand&);
     bool healthy() const;
+    bool holds(const std::shared_ptr<application::CallerAssignment>&,application::AccountId,
+        application::Identifier128);
 private:
     struct Entry {
         std::shared_ptr<application::CallerAssignment> assignment;

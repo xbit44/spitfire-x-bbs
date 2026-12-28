@@ -173,7 +173,7 @@ app::DoorProgramResult run_dos_sequence(const Path& root,const std::wstring& own
     if (use_ini) require(dos_short_directory(paths.node)&&dos_short_directory(paths.drop)&&dos_short_directory(paths.startup),"door_dos_ini_path_not_short");
     const auto expanded=app::expand_door_command(door.program.command_line,paths);require(expanded.has_value(),"door_dos_command_substitution");const auto line=dos_command(*expanded,startup,door.program.command_shell);
     auto context=drop_context(caller,door,node,drop,startup,0);context.node_path=paths.node;context.drop_path=paths.drop;context.startup_path=paths.startup;const auto drops=app::make_door_drop_files(door.program.drop_file,context);require(drops.valid(),"door_dos_drop_format");
-    if(!drops.files.empty())files.create(drop/L"SFXDOOR.LCK","SFX owned drop files\r\n",owner);for(const auto& image:drops.files)files.create(drop/wide(image.name),{reinterpret_cast<const char*>(image.bytes.data()),image.bytes.size()},owner);
+    files.reserve_node(drops.files,owner,door.program.drop_location==app::DoorDropLocation::node);
     const auto drop_path=drops.environment.empty()?std::string{}:dos_short(drop/(use_ini?L"DOORDROP.INI":L"BBSDEV.DRP"));
     bool started=false;auto result=run_dos_command(root,owner,door,caller,startup,node,drop,settings,channel,line.line,drop_path,std::move(prefix),discard_lf,false,&started);
     if(started&&disposable_door_result(result)&&!door.program.cleanup_command.empty()){

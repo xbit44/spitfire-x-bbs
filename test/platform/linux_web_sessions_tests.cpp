@@ -14,6 +14,13 @@ public:std::uint64_t now{};std::int64_t unix_seconds()const noexcept override{re
 int main(){try{
     check(sodium_init()>=0,"randomness available");Clock clock;std::string published;
     web::BrowserSessions sessions(clock,[&](const std::string& token){published=token;});
+    auto sample=published;
+    { const web::ScopedLauncherSecret wipe(sample); }
+    check(sample.empty(),"launcher credential cleared on return");
+    sample=published;
+    try { const web::ScopedLauncherSecret wipe(sample);throw std::runtime_error("test"); }
+    catch (const std::runtime_error&) {}
+    check(sample.empty(),"launcher credential cleared on exception");
     const auto expired=published;clock.now=300000;
     check(!sessions.launch(expired),"five minute token expires");
     check(!sessions.renew(expired),"browser token is not native renewal authority");

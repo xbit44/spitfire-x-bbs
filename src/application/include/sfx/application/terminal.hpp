@@ -126,6 +126,8 @@ struct TerminalDisplayPresentationRequest {
     bool system_ui{false};
     // Returning true stops paced playback on the exact byte completing a viewer command.
     std::function<bool(std::uint8_t)> stop_on_input;
+    // A viewer with its own return prompt must not prompt again after Stop.
+    bool report_paging_stop{false};
 
     TerminalDisplayPresentationRequest(
         std::string request_identity,

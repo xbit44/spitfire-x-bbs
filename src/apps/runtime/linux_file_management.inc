@@ -40,8 +40,13 @@ app::LocalFileConfigurationResult LinuxRuntimeHost::change_file_configuration(co
     return result;
 }
 app::FileManagementReadSnapshot LinuxRuntimeHost::query_file_management(const app::FileManagementReadRequest& query){
-    std::lock_guard<std::recursive_mutex> lock(operations_);if(!store_ready())return {};
-    return app::LocalFileManagementQueries(*store_.storage(),app::LocalAccountAuthority::installation_owner,store_.storage()).snapshot(query);
+    app::HeldUploadReview review;
+    std::unique_lock<std::recursive_mutex> lock(operations_);if(!store_ready())return {};
+    auto page=app::LocalFileManagementQueries(*store_.storage(),app::LocalAccountAuthority::installation_owner,store_.storage()).snapshot(query,&review);
+    const auto bindings=store_.file_bindings();const auto path=root_;
+    lock.unlock();
+    platform::linux_host::describe_held_uploads(path,bindings,review,page);
+    return page;
 }
 app::FileManagementJobStatus LinuxRuntimeHost::start_file_management(const app::FileManagementTask& task){
     std::lock_guard<std::recursive_mutex> lock(operations_);if(!store_ready()||!store_.file_bindings())return {};

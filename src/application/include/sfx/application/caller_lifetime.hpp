@@ -45,6 +45,9 @@ public:
     DurableSessionCleanup& operator=(DurableSessionCleanup&& other) noexcept;
     DurableSessionCleanup(const DurableSessionCleanup&) = delete;
     DurableSessionCleanup& operator=(const DurableSessionCleanup&) = delete;
+    // Only for a joined, retained caller during an explicit owner Stop.
+    // Never clear the failed assignment's sticky quarantine.
+    bool retry_held_finalization(Identifier128 expected) noexcept;
     void confirm_started() noexcept { confirmed_ = true; }
     void commit_failed(StorageErrorCode code) noexcept;
     bool finalize(std::int64_t seconds, SessionOutcomeCode outcome) noexcept;
@@ -57,6 +60,7 @@ private:
     bool confirmed_{false};
     bool attempted_{false};
     bool succeeded_{false};
+    bool retryable_{false};
     std::function<SessionAccountingSnapshot()> accounting_;
 };
 

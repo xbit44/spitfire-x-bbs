@@ -3,7 +3,7 @@
 ## Supported versions
 
 Security fixes target the current public release. During beta, that means the
-latest published beta for Windows and Linux.
+latest published beta for Windows, Linux and FreeBSD.
 
 ## Report a vulnerability
 

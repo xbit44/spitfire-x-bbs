@@ -72,7 +72,7 @@ chat_ports.take_idle_warning=[&]{
     afk_notice=false;
     return pending;
 };
-chat_ports.write=[&](std::string_view text){return write_all(modal_stream,text);};
+chat_ports.write=[&](std::string_view text){return write_all(modal_stream,caller_encoding.text(text));};
 chat_ports.now=[] {return GetTickCount64();};chat_ports.refresh=chat_refresh;
 chat_ports.ansi=[&]{return ready->graphics==GraphicsMode::ansi;};
 chat_ports.text_color=chat_text_color;

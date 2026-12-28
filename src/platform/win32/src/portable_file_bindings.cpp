@@ -260,6 +260,54 @@ PortableFileBindingResult refresh_portable_file_snapshot(const fs::path& root,co
     }catch(const std::exception& error){result.state=PortableFileBindingState::unavailable;result.diagnostics.push_back(error.what());}
     return result;
 }
+void bind_restored_files(const fs::path& root,const std::wstring& owner,
+                         const std::vector<RestoredFileProof>& files){
+    if(files.empty())return;
+    std::lock_guard<std::mutex> guard(publication_mutex);
+    const auto key=load_portable_board_key(root);
+    require(static_cast<bool>(key),"file_restore_board_key_unavailable");
+    auto snapshot=read_snapshot(root,*key.value);
+    if(!snapshot)return; // No portable records exist on an uninitialized board.
+    const auto actual=root_identity(root);
+    require(same(snapshot->root,root)&&snapshot->volume==actual.first&&snapshot->root_id==actual.second,
+            "file_restore_prepare_copy_first");
+    std::map<std::string,std::vector<Record*>> by_path;
+    for(auto& record:snapshot->records)by_path[record.relative].push_back(&record);
+    std::vector<Handle> held;
+    std::vector<std::vector<Handle>> parents;
+    for(const auto& proof:files){
+        if(!inside(proof.path,root))continue;
+        const auto relative=relative_under(proof.path,root);
+        if(!owned_relative(relative))continue;
+        const auto name=relative.generic_u8string();
+        const auto found=by_path.find(name);
+        if(found==by_path.end())continue; // Uncatalogued area content.
+        Record* match=nullptr;
+        for(auto* old:found->second){
+            if(old->bytes!=proof.content.bytes||old->digest!=proof.content.sha256){
+                require(!old->active,"file_restore_other_active_content");
+                continue;
+            }
+            require(!match,"file_restore_ambiguous_identity");
+            match=old;
+        }
+        require(match!=nullptr,"file_restore_no_matching_proof");
+        held.emplace_back();parents.emplace_back();
+        auto current=inspect(root,name,held.back(),{},nullptr,&parents.back());
+        require(current.bytes==proof.content.bytes&&current.digest==proof.content.sha256&&
+                std::to_string(current.volume)==proof.physical.volume&&
+                std::to_string(current.native_id)==proof.physical.file_id,
+                "file_restore_destination_changed");
+        current.logical_volume=match->logical_volume;
+        current.logical_id=match->logical_id;
+        *match=std::move(current);
+    }
+    if(held.empty())return;
+    publish(root,owner,*snapshot,*key.value);
+    require(configure_portable_file_bindings(root).state==PortableFileBindingState::ready,
+            "file_restore_published_context_unavailable");
+}
+
 PortableFileBindingResult prepare_copied_file_bindings(const fs::path& root,const std::wstring& owner,const std::function<bool()>& check){
     std::lock_guard<std::mutex> lock(publication_mutex);PortableFileBindingResult result;
     try{

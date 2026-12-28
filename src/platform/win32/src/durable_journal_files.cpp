@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <chrono>
 
 namespace sfx::platform::win32 {
 namespace {
@@ -198,6 +199,55 @@ public:
 WindowsDurableJournalFiles::WindowsDurableJournalFiles(std::filesystem::path root, std::wstring owner)
     : impl_(std::make_unique<Impl>(std::move(root), std::move(owner))) {}
 WindowsDurableJournalFiles::~WindowsDurableJournalFiles() = default;
+
+namespace {
+const wchar_t* notice_leaf(bool snapshot) {
+    return snapshot ? L"snapshot-warning.pending" : L"shutdown-warning.pending";
+}
+}
+bool WindowsDurableJournalFiles::retain_stop_notice(const std::filesystem::path& root,
+    const std::wstring& owner,bool snapshot) noexcept {
+    try {
+        auto pins=boundary(root,L"Logs",owner);
+        const auto stamp=std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        const auto body=std::string("SFX1 ")+std::to_string(stamp);
+        auto security=install::mutable_descriptor(owner);
+        // CREATE_NEW protects an older unacknowledged notice. A full disk or
+        // collision is reported separately in the operational event.
+        install::create_file(root/L"Logs"/notice_leaf(snapshot),
+            std::vector<std::uint8_t>(body.begin(),body.end()),security.get());
+        return true;
+    } catch(...) {return false;}
+}
+
+bool WindowsDurableJournalFiles::transfer_stop_notices(bool snapshot_first,
+    const std::function<bool(bool,std::int64_t)>& accept) noexcept {
+    try {
+        auto pins=boundary(impl_->root_,L"Logs",impl_->owner_);
+        auto security=install::mutable_descriptor(impl_->owner_);
+        for (bool snapshot : {snapshot_first,!snapshot_first}) {
+            const auto path=impl_->root_/L"Logs"/notice_leaf(snapshot);
+            if(GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES) {
+                if(GetLastError()==ERROR_FILE_NOT_FOUND)continue;
+                return false;
+            }
+            auto handle=install::open_object(path,false,GENERIC_READ|READ_CONTROL|DELETE,0);
+            if(!install::exact_security(handle.get(),security.get()))return false;
+            const auto size=state(handle.get()).bytes;
+            if(size<6 || size>17)return false;
+            const auto body=read_at(handle.get(),0,static_cast<std::size_t>(size));
+            if(body.compare(0,5,"SFX1 ") || body.find_first_not_of("0123456789",5)!=std::string::npos)return false;
+            const auto utc=std::stoll(body.substr(5));
+            if(utc<=0 || !accept(snapshot,utc))return false;
+            // Only the same validated, exclusively held object can be retired,
+            // and only after its SQLite handoff committed.
+            FILE_DISPOSITION_INFO remove{TRUE};
+            if(!SetFileInformationByHandle(handle.get(),FileDispositionInfo,&remove,sizeof(remove)))return false;
+        }
+        return true;
+    } catch(...) {return false;}
+}
 bool WindowsDurableJournalFiles::configure(const app::LoggingConfiguration& value) noexcept {
     if (!app::valid_logging_configuration(value)) return false;
     const std::array<std::size_t,4> next{value.callers.archives,value.attention.archives,value.runtime.archives,10};

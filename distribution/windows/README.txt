@@ -23,6 +23,42 @@ Spitfire-X BBS [VERSION]
                                    
                     Win 7 SP1, Win10, Win11, Linux, FreeBSD
 
+Display/menu changes
+Compared with SFX-1.0.0b34-Windows-x86.zip
+
+Changed stock screens
+  Display/your.ans  ANSI     G now reads Graphics & Encoding.
+  Display/your.asc  Text     G now reads Graphics & Encoding.
+No added or retired screens. No security-specific changes.
+
+Setup preserves your artwork. Back up your local files. Compare these
+copies in the update archive with the two files above. Merge the label
+or deliberately replace the local files if you want the stock screens.
+  Display-Updates/Display/your.ans
+  Display-Updates/Display/your.asc
+
+SFX draws the Graphics & Encoding choices, chat borders and archive viewer.
+From Your Info / Settings use G instead of the old separate U command.
+Choose 6 Auto, 7 CP437 or 8 UTF-8. Match your terminal. Press Q to return.
+An older screen labeled Graphics still works.
+
+Windows Setup omits SFX Guess on new boards. Updates leave the game,
+scores and menu entries in place. Disable an entry if the game is missing.
+
+NEWSWIRE-X RSS SECURITY UPDATE
+After updating, open the Door from your menu. Select an HTTPS feed,
+press R to refresh, then open the feed and an article.
+Check the results for your Door folder. Setup checks NewsWire-X-RSS,
+the short newswire folder and saved native paths under Doors. Unix uses
+lowercase paths. Verify wrappers and external locations manually.
+Stop SFX and all Door sessions. Back up your board and run Setup.
+Setup updates recognized stock programs including November releases
+to Mbed TLS 3.6.8 (CVE-2026-115490). It also refreshes the stock November
+CA file. Removed files stay removed. Setup keeps your feeds and settings.
+Check custom builds, alternate paths and custom trust before use. See
+Optional/NewsWire-X-RSS for manual repair. Test an HTTPS feed and article.
+Leave the Door disabled if the security update fails.
+
 
 
                      ------------------------------------------
@@ -63,7 +99,7 @@ Spitfire-X BBS [VERSION]
         1.0 - GETTING STARTED
         ---------------------
 
-             Run SFX-BBS-Setup.exe from your test package and choose the
+             Run SFX-BBS-Setup.exe from the extracted folder and choose the
         installation folder. A fresh install opens this board's First-Run
         Setup automatically after installation finishes. Choose Finish Later
         in the wizard if you want to configure the board later.

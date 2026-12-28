@@ -68,6 +68,10 @@ struct ExternalEventRunner::Impl {
     std::uint64_t revision{};
     bool reported_configuration_error{};
     std::atomic<bool> stopping{false}, active{false};
+    // Serialize the due/claim/launch boundary with graceful drain. Keep polling
+    // already launched helpers while admission is frozen.
+    std::mutex dispatch_mutex;
+    bool paused{};
     std::mutex wait_mutex;
     mutable std::mutex activity_mutex;
     std::string activity_text;
@@ -172,7 +176,7 @@ struct ExternalEventRunner::Impl {
     }
     void publish_gate() {
         std::int64_t cutoff{};
-        for (const auto& [id, schedule] : schedules) {
+        if (!paused) for (const auto& [id, schedule] : schedules) {
             if (schedule.event.exclusive && schedule.event.end_calls && schedule.next &&
                 (!cutoff || *schedule.next < cutoff)) cutoff = *schedule.next;
         }
@@ -193,7 +197,7 @@ struct ExternalEventRunner::Impl {
         activity_text = std::move(activity);
     }
     void tick(const app::BbsLocalTimeAdapters& zone, std::int64_t now) {
-        for (auto& [id, schedule] : schedules) {
+        if (!paused) for (auto& [id, schedule] : schedules) {
             if (!schedule.next || *schedule.next > now) continue;
             const auto due = app::external_event_slot(schedule.event, zone, now, true).value_or(*schedule.next);
             schedule.next = app::external_event_slot(schedule.event, zone, now);
@@ -216,6 +220,9 @@ struct ExternalEventRunner::Impl {
                         std::to_string(event.warn_minutes) + " minutes", "long_run");
                     run.warned = true;
                 }
+            } else if (paused || stopping.load()) {
+                log(event, Kind::external_event_problem, "cancelled before launch during shutdown", "runtime_stopped");
+                done = true;
             } else {
                 if (!run.cutoff_requested) {
                     gate.disconnect();
@@ -249,15 +256,20 @@ struct ExternalEventRunner::Impl {
                 report_problem("Scheduler", "schedule state is unavailable", "schedule_state_unavailable");
             } else {
                 app::BbsLocalTimeAdapters zone(rules->configuration(), *rules, clock);
-                refresh(zone, clock.unix_seconds(), board_start);
+                bool initialize = true;
                 auto refreshed = clock.monotonic_millis();
                 while (!stopping.load()) {
                     const auto now = clock.unix_seconds();
-                    if (clock.monotonic_millis() - refreshed >= 1000) {
-                        refresh(zone, now, false);
-                        refreshed = clock.monotonic_millis();
+                    {
+                        std::lock_guard<std::mutex> dispatch(dispatch_mutex);
+                        if (stopping.load()) break;
+                        if (!paused && (initialize || clock.monotonic_millis() - refreshed >= 1000)) {
+                            refresh(zone, now, initialize && board_start);
+                            initialize = false;
+                            refreshed = clock.monotonic_millis();
+                        }
+                        tick(zone, now);
                     }
-                    tick(zone, now);
                     std::unique_lock<std::mutex> lock(wait_mutex);
                     wake.wait_for(lock, std::chrono::milliseconds(200), [&] { return stopping.load(); });
                 }
@@ -292,6 +304,10 @@ bool ExternalEventRunner::start(bool board_start) {
         impl_->gate.update(false, 0);
         return false;
     }
+}
+void ExternalEventRunner::pause(bool paused) {
+    std::lock_guard<std::mutex> dispatch(impl_->dispatch_mutex);
+    impl_->paused = paused;
 }
 void ExternalEventRunner::stop() noexcept {
     impl_->stopping.store(true);

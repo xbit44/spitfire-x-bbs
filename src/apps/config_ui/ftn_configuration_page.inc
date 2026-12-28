@@ -39,10 +39,15 @@ bool ftn_commit(State& s,const app::FtnConfiguration& value){
         else if(issue.field=="mailer.tls_port")message=L"Choose different ports for the classic and TLS listeners when both are enabled.";
         set_status(s,L"Not saved. "+message+L" Your edits remain.");return false;
     }
+    const auto encoded_size=app::encode_ftn_configuration(value).size();
+    if(encoded_size&&app::ftn_write_bytes(value,encoded_size)>app::kConfigurationWriteBytes){
+        set_status(s,L"Not saved. FTN settings exceed the save limit. Reduce total mappings or permissions. Your edits remain.");
+        return false;
+    }
     const auto result=apply_ftn(s,value);
     s.ftn.last_save_conflict=result.code==app::FtnConfigurationCode::conflict;
     if(result.cancelled){set_status(s,L"Retention review cancelled. Saved settings and protection dates are unchanged. Your edits remain unsaved.");return false;}
-    if(result.code!=app::FtnConfigurationCode::ok){for(int i=29;i<39;++i)EnableWindow(GetDlgItem(s.pages[i],IDC_FTN_RECONCILE),s.ftn.pending.has_value());set_status(s,result.code==app::FtnConfigurationCode::conflict?L"Settings or message/file areas changed elsewhere. Reload and review before saving. Your edits remain.":result.code==app::FtnConfigurationCode::busy?L"The configuration writer is busy or this import exceeds its available capacity. Your edits remain.":result.code==app::FtnConfigurationCode::invalid?L"Not saved. Check the FTN settings and protected credentials. Your edits remain.":s.ftn.pending?L"Save was not confirmed. Choose Check Save Result before another save or navigation. Your edits remain.":L"The configuration service is unavailable. Your edits remain.");return false;}
+    if(result.code!=app::FtnConfigurationCode::ok){for(int i=29;i<39;++i)EnableWindow(GetDlgItem(s.pages[i],IDC_FTN_RECONCILE),s.ftn.pending.has_value());set_status(s,result.code==app::FtnConfigurationCode::conflict?L"Settings or message/file areas changed elsewhere. Reload and review before saving. Your edits remain.":result.code==app::FtnConfigurationCode::busy?L"The configuration writer is busy. Try saving again. Your edits remain.":result.code==app::FtnConfigurationCode::invalid?L"Not saved. Check the FTN settings and protected credentials. Your edits remain.":s.ftn.pending?L"Save was not confirmed. Choose Check Save Result before another save or navigation. Your edits remain.":L"The configuration service is unavailable. Your edits remain.");return false;}
     if(!result.configuration){set_status(s,L"Save confirmed at revision "+std::to_wstring(result.applied_revision)+L". Reload to view the latest settings.");return false;}
     const auto* old=s.ftn.draft?&*s.ftn.draft:&*s.ftn.config;const auto key=s.ftn.network>=0&&static_cast<std::size_t>(s.ftn.network)<old->networks.size()?old->networks[s.ftn.network].code:std::string{};
     s.ftn.config=result.configuration;s.ftn.draft.reset();s.ftn.draft_changed=false;s.ftn.network=-1;for(std::size_t i=0;i<s.ftn.config->networks.size();++i)if(s.ftn.config->networks[i].code==key)s.ftn.network=static_cast<int>(i);ftn_fill(s);remember_page(s);

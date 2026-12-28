@@ -51,6 +51,11 @@ int main(int argc,char** argv){try{
     check(!runtime::AlphaSshBackend::acquire(root,owner,diagnostic)&&diagnostic=="ssh_host_key_insecure_or_unreadable","FIFO key refused without blocking or regeneration");
     check(fs::is_fifo(key),"refused FIFO identity preserved");
     check(unlink(key.c_str())==0,"remove only added key FIFO");
+    check(!runtime::AlphaSshBackend::acquire(root,owner,diagnostic)&&!fs::exists(key),"no regeneration during management lifetime");
+    {std::ofstream bad(key);bad<<"changed";}
+    check(chmod(key.c_str(),0600)==0&&!runtime::AlphaSshBackend::acquire(root,owner,diagnostic)&&
+        diagnostic=="ssh_host_key_changed_restart_management","changed identity requires management restart");
+    fs::remove(key);
     fs::rename(root/"config/original.pem",key);
     check(host::read_private_file(directory.get(),"ssh_host_ed25519.pem",16384)==original,"all refusals preserved original identity");
     check(!runtime::AlphaSshBackend::acquire(root,L"wrong-owner",diagnostic),"wrong caller owner refused");

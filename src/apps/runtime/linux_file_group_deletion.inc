@@ -1,6 +1,7 @@
 bool LinuxRuntimeHost::confirm_file_group_deletion(std::uint64_t operation,std::string_view token,bool disk){
     std::lock_guard<std::mutex> lock(offline_state_mutex_);
     if(offline_.kind!=LinuxOfflineKind::file_group_deletion||!operation||offline_.operation!=operation||!offline_.active||!offline_.awaiting_confirmation||offline_confirmed_||offline_cancel_.load()||token!=offline_.confirmation||(offline_.file_deletion_resume&&disk!=offline_.file_deletion_change.group.delete_disk_files))return false;
+    if(disk&&!offline_.file_deletion_resume&&!offline_.file_deletion_preview.detail.empty())return false;
     offline_.file_deletion_change.delete_disk_files=disk;offline_confirmed_=true;offline_.awaiting_confirmation=false;offline_.confirmation.clear();offline_confirmation_.notify_all();return true;
 }
 std::uint64_t LinuxRuntimeHost::request_file_group_deletion(app::FileGroupId group,std::int64_t revision,std::int64_t catalog_revision){

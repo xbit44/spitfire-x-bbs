@@ -22,7 +22,6 @@ std::vector<DoorDefinition> fresh_install_starter_doors(StarterDoorPlatform plat
         d.program.drop_file=DoorDropFile::doordrop_ini;
         return d;
     };
-    auto game=local(1,"SFX Guess a Number","SFXGUESS32",native_linux?"doors/sfxguess32":"Doors/SFXGuess32",native_linux?"sfxguess32":"SFXGuess32.exe");
     DoorDefinition gateway; gateway.id=2; gateway.name="X-Gate Game Server";
     gateway.code="XGATE"; gateway.enabled=true; gateway.security_level=10;
     gateway.execution.level=10; gateway.rlogin.host="x-bit.org";
@@ -36,6 +35,9 @@ std::vector<DoorDefinition> fresh_install_starter_doors(StarterDoorPlatform plat
     hq.telnet.host="x-bit.org"; hq.telnet.port=10023;
     if(!local_programs)return {std::move(gateway),std::move(hq)};
     auto news=local(3,"NewsWire-X RSS","NEWSWIRE",native_linux?"doors/newswire-x-rss":"Doors/NewsWire-X-RSS",native_linux?"newswire-x-rss":"NewsWire-X-RSS.exe");
+    // Leave the Main category available for the Sysop. Keep the other IDs stable.
+    if(!native_linux)return {std::move(news),std::move(gateway),std::move(hq)};
+    auto game=local(1,"SFX Guess a Number","SFXGUESS32","doors/sfxguess32","sfxguess32");
     return {std::move(game),std::move(gateway),std::move(news),std::move(hq)};
 }
 std::optional<DoorCatalog> without_door_category(DoorCatalog c,DoorMenuId id) {

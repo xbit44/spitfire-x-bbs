@@ -2,7 +2,7 @@
 SFX_MAINTENANCE_API(application::StorageResult<application::MessageMaintenanceRun>,begin_message_retention,
     (const application::MessageConfigurationActor& a,application::Identifier128 r),(a,r))
 SFX_MAINTENANCE_API(application::StorageResult<application::MessageRetentionBatch>,message_retention_batch,
-    (const application::MessageConfigurationActor& a,application::Identifier128 r,std::int64_t sequence,application::MessageMaintenanceStop stop),(a,r,sequence,std::move(stop)))
+    (const application::MessageConfigurationActor& a,application::Identifier128 r,std::int64_t sequence,application::MessageMaintenanceStop stop,application::RetentionAttempt* attempt),(a,r,sequence,std::move(stop),attempt))
 SFX_MAINTENANCE_API(application::StorageResult<application::MessageMaintenanceRun>,finish_message_retention,
     (const application::MessageConfigurationActor& a,application::Identifier128 r,application::MessageMaintenanceOutcome outcome,application::MessageMaintenanceReason reason),(a,r,outcome,reason))
 SFX_MAINTENANCE_API(application::StorageResult<application::MessageMaintenanceRun>,message_maintenance_run,

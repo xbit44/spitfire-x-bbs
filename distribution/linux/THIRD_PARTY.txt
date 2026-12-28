@@ -1,30 +1,20 @@
-SPITFIRE-X BBS LINUX SOFTWARE CREDITS AND SOURCE
+SPITFIRE-X BBS SOFTWARE CREDITS AND SOURCE
 
-This is the 1.0.0b5 Linux beta.
+Spitfire-X BBS v1.0.0b35 for Linux x86-64 and FreeBSD amd64
+Components vary by platform. The optional ClamAV package described
+below is available on Linux only.
 
 The SFX license is in sfx-license.txt beside this file. Original notice text
-is kept below this folder. SFX wrapper names are lowercase; the upstream
-ClamAV notice tree keeps its required relative spelling. Original terms
-apply; this file does not replace them.
+is kept below this folder. SFX does not include the optional ClamAV
+engine or its source archive in the base installer. The Linux installer
+can fetch the engine separately. See the README for installation and
+the separate source download. Original license terms apply.
 
 SFXFileTransfer and SFXQWKTransfer are separate GPL-2.0-or-later programs
 based on SEXYZ by Rob Swindell and contributors. They do not link with SFX
 libraries. Installed paths from the board root are bin/tools/sfxfiletransfer
-and bin/tools/sfxqwktransfer. The matching complete source companion is:
-
-  SFX-1.0.0b5-Linux-Transfer-Helper-Source.zip
-
-It contains the current helper source, original licenses and credits, Linux
-change notes, the exact build definition and a tested standalone build guide.
-
-ClamAV 1.4.7 binaries are unmodified files from Cisco Talos's signed Linux
-AMD64 RPM. SFX extracts the portable files from that package. Its detached
-signature and SHA-256 hash were checked before use.
-clamav/ contains original notices from the matching signed source archive,
-including its bundled dependencies. The upstream source and signature are
-supplied separately with this package as clamav-1.4.7.tar.gz and
-clamav-1.4.7.tar.gz.sig. The source includes the upstream build instructions
-and vendored Rust dependencies. It is not an SFX source fork.
+and bin/tools/sfxqwktransfer. See the transfer helper notices in the
+notices directory for the upstream sources, revisions and terms.
 
 Other original notices include DeuceSSH/libcrux, OpenSSL, libsodium,
 libarchive, zlib, cpp-httplib, nlohmann JSON, Howard Hinnant date, time-zone
@@ -86,3 +76,33 @@ implementation of JPEG XL constitutes direct or contributory patent
 infringement, or inducement of patent infringement, then any patent
 rights granted to you under this License for this implementation of JPEG XL
 shall terminate as of the date such litigation is filed.
+
+Wuffs bulletin image decoders (MIT)
+Snapshot copyright 2017 The Wuffs Authors.
+Upstream revision 1580465ff7ccf53d93b80b363f02b5425df48fad
+
+Copyright 2023 The Wuffs Authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

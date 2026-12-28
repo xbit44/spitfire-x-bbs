@@ -173,7 +173,7 @@ void AlphaOperationalJournal::emit(app::OperationalEvent event) noexcept {
         }
         sounds_->observe(event,platform::network::monotonic_millis());
         const auto now=platform::network::monotonic_millis()/1000;
-        if (now!=flood_window_) { flood_window_=now; flood_emitted_=0; }
+        if (now!=flood_window_) { flood_window_=now; flood_emitted_=0; menu_failure_recorded_=false; }
         const auto category=app::operational_class(event.kind);
         const bool traffic=event.kind!=app::OperationalKind::flood_aggregate && (category==app::OperationalClass::connection || category==app::OperationalClass::authentication ||
             category==app::OperationalClass::registration || category==app::OperationalClass::activity ||
@@ -195,7 +195,13 @@ void AlphaOperationalJournal::emit(app::OperationalEvent event) noexcept {
             default:break;
         }
         const auto kind=static_cast<std::size_t>(entry.event->kind);
-        if (traffic && ++flood_emitted_>128) {
+        // Preserve the first unexpected menu loss even during a burst of
+        // connection traffic. At most one additional detail record per second.
+        const auto& code=entry.event->context.diagnostic_code;
+        const bool first_loss=!menu_failure_recorded_ && entry.event->kind==app::OperationalKind::connection_ended &&
+            code.rfind("menu_",0)==0 && code.find("_stop0_")!=std::string::npos;
+        if(first_loss) menu_failure_recorded_=true;
+        if (traffic && ++flood_emitted_>128 && !first_loss) {
             // Aggregation changes presentation volume, not truthful counters.
             auto counter=app::OperationalCounter::count;
             switch (entry.event->kind) {

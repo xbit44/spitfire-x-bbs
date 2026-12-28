@@ -143,7 +143,7 @@ LinuxCoreRestoreResult LinuxCoreRestore::execute(std::string_view confirmation,c
                 require(bool(preserved)&&bool(stopped),"restore_ftn_history_publication_failed");
                 result.file_prepare_required=LinuxFilePayloadBindings::mark_restored_core(p.root);
                 try{(void)LinuxFilePayloadBindings::open(p.root);}
-                catch(const std::exception& e){if(std::string_view(e.what())!="linux_file_map_prepare_required")throw;result.file_prepare_required=true;}
+                catch(const std::exception& e){if(!FilePreparationRequired::matches(e.what()))throw;result.file_prepare_required=true;}
                 return gate?gate():archive::Result{};
             }catch(const std::exception& e){return {archive::Error::publication_failed,e.what()};}
         };

@@ -63,6 +63,9 @@ public:
     void logon() noexcept;
     void ending_call(application::Identifier128) noexcept;
     void wake() noexcept;
+#if defined(__linux__) || defined(__FreeBSD__)
+    bool publish_after_join() noexcept;
+#endif
 private:
     class Impl;
     std::unique_ptr<Impl> impl_;

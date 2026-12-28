@@ -61,7 +61,59 @@ public:
         if(stopping)return false;
         return drain(false) && publisher->publish_other_board(value);
     }
+#ifdef _WIN32
+    bool stop_notice_check{true};
+    // Only the single journal publisher enters here, under mutex, before
+    // normal publication. A crash between SQL commit and file retirement
+    // leaves our receipt at the head. Never add a second copy.
+    bool transfer_stop_notices(bool& flush) {
+        const auto first=storage.oldest_alert();
+        if(!first || !first.value)return false;
+        // Process a possibly committed transfer first, even if the last
+        // shutdown left a second, different type of notice to deliver.
+        const auto signature_of_head=*first.value?(**first.value).signature:std::string{};
+        const bool runtime_first=signature_of_head.rfind("runtime-stop/",0)==0;
+        bool committed=runtime_first || signature_of_head.rfind("snapshot-stop/",0)==0;
+        const bool accepted=files.transfer_stop_notices(!runtime_first,[&](bool snapshot,std::int64_t utc) {
+            flush=true;
+            const std::string signature=(snapshot?"snapshot-stop/":"runtime-stop/")+std::to_string(utc);
+            for(unsigned n=0;n<=256;++n) {
+                const auto head=storage.oldest_alert();
+                if(!head || !head.value)return false;
+                if(!*head.value)break;
+                if((**head.value).signature==signature)return true;
+                // Respect any previously claimed HEYSYSOP.LOG offset.
+                if(n==256 || publisher->drain_alert(utc,true)!=app::JournalPublishResult::published)return false;
+            }
+            app::AttentionRecord record;
+            record.kind=app::AttentionKind::work_preserved;
+            record.resource=snapshot?"Portable file identity snapshot":"Stopped Runtime work";
+            record.diagnostic=snapshot?"stopped_file_snapshot_incomplete_preserved":"stopped_work_not_fully_confirmed_preserved";
+            record.utc_seconds=utc;
+            const auto block=app::render_attention_journal(record,[this](std::int64_t when) {
+                return local ? local->format_utc_seconds(when) : std::nullopt;
+            });
+            if(!block)return false;
+            app::PendingAlert pending;
+            pending.block=*block;
+            pending.signature=signature;
+            pending.first_utc=utc;
+            if(!storage.enqueue_alert(pending).succeeded())return false;
+            committed=true;
+            return true;
+        });
+        if(accepted)stop_notice_check=false;
+        // Keep ordinary alerts flowing if an invalid marker was refused
+        // before any handoff. A committed receipt must stay at the head
+        // until the matching marker has been retired.
+        if(!accepted)operational->mark_durable_journal_failed("stop_notice_handoff");
+        return accepted || !committed;
+    }
+#endif
     bool drain(bool flush) {
+#ifdef _WIN32
+        if(stop_notice_check && !transfer_stop_notices(flush))return false;
+#endif
         for(unsigned i=0;i<256;++i) {
             const auto outcome=publisher->drain_alert(static_cast<app::IClock&>(clock).unix_seconds(),flush);
             if(outcome!=app::JournalPublishResult::published)
@@ -278,12 +330,19 @@ public:
                     }
                     notified = false;
                     ending = stopping;
-                    if(!drain(ending)) degraded();
+                    if(!drain(ending)) operational->mark_durable_journal_failed("attention_publish");
                 }
                 if (ending) {
+#ifdef _WIN32
+                    // One full node pool, bounded both by work and elapsed
+                    // time. Keep uncompleted rows for startup replay.
+                    const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+                    for (unsigned i=0;i<128 && std::chrono::steady_clock::now()<until;++i) {
+#else
                     for (unsigned i = 0; i < 4; ++i) {
+#endif
                         const auto last = publish_one_caller();
-                        if (last == app::JournalPublishResult::unavailable) degraded();
+                        if (last == app::JournalPublishResult::unavailable) operational->mark_durable_journal_failed("caller_shutdown_publish");
                         if (last != app::JournalPublishResult::published) break;
                     }
                     return;
@@ -298,7 +357,7 @@ public:
                         retry_wait = false;
                         retry_delay = std::chrono::milliseconds(250);
                     } else {
-                        degraded();
+                        operational->mark_durable_journal_failed("caller_publish");
                         retry_wait = true;
                         retry_delay = std::chrono::milliseconds(
                             std::min<std::int64_t>(retry_delay.count() * 2, 5000));
@@ -368,6 +427,21 @@ bool AlphaDurableJournal::configure_logging(const app::LoggingConfiguration& val
     } catch (...) { return false; }
 }
 #if defined(__linux__) || defined(__FreeBSD__)
+bool AlphaDurableJournal::publish_after_join() noexcept {
+    try {
+        std::lock_guard<std::mutex> lock(impl_->mutex);
+        if(!impl_->started || impl_->stopping) return false;
+        const auto unfinished=impl_->storage.pending_caller_journals(true,1);
+        if(!unfinished || !unfinished.value || !unfinished.value->empty()) return false;
+        // Use the normal single publisher and its durable claim/ack protocol.
+        for(unsigned count=0;count<=1024;++count) {
+            const auto result=impl_->publish_locked();
+            if(result==app::JournalPublishResult::no_record) return true;
+            if(result!=app::JournalPublishResult::published) return false;
+        }
+    } catch(...) {}
+    return false;
+}
 bool AlphaDurableJournal::capture_backup_files(const std::function<bool()>& capture,std::string& diagnostic) noexcept {
     try {
         std::lock_guard<std::mutex> lock(impl_->mutex);

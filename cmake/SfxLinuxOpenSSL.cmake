@@ -12,8 +12,8 @@ if(NOT EXISTS "${SFX_OPENSSL_STAMP}")
     execute_process(
         COMMAND "${CMAKE_COMMAND}" -E env "CC=${SFX_CONFIGURE_CC}"
             "${SFX_OPENSSL_PERL_EXECUTABLE}" "${SFX_OPENSSL_SOURCE}/Configure"
-            linux-x86_64 no-shared no-tests no-module no-legacy
-            "--prefix=${SFX_OPENSSL_BUILD}/sdk" "--openssldir=${SFX_OPENSSL_BUILD}/sdk/ssl"
+            linux-x86_64 no-shared no-tests no-module no-legacy no-dso no-autoload-config no-filenames
+            "--prefix=/usr/local/lib/spitfire-x/openssl" "--openssldir=/etc/spitfire-x/openssl"
         WORKING_DIRECTORY "${SFX_OPENSSL_BUILD}"
         RESULT_VARIABLE SFX_OPENSSL_CONFIGURE_RESULT
         OUTPUT_FILE "${SFX_OPENSSL_BUILD}/configure.log"
@@ -35,7 +35,7 @@ add_custom_command(OUTPUT "${SFX_OPENSSL_BUILD}/libcrypto.a" "${SFX_OPENSSL_BUIL
     COMMAND "${SFX_OPENSSL_MAKE_EXECUTABLE}" -j4 build_libs
     WORKING_DIRECTORY "${SFX_OPENSSL_BUILD}"
     DEPENDS "${SFX_OPENSSL_STAMP}" "${SFX_OPENSSL_ARCHIVE}" "${CMAKE_CURRENT_LIST_FILE}"
-    COMMENT "Building pinned private OpenSSL 3.5.9 for Linux AMD64"
+    COMMENT "Building pinned private OpenSSL 3.5.10 for Linux AMD64"
     VERBATIM)
 add_custom_target(sfx_openssl_crypto_build DEPENDS
     "${SFX_OPENSSL_BUILD}/libcrypto.a" "${SFX_OPENSSL_BUILD}/libssl.a")
