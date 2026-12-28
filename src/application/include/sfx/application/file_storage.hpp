@@ -31,6 +31,16 @@ struct FilePayloadIdentity {
     std::string volume, file_id;
 };
 struct FileObjectIdentity { std::string volume, file_id; };
+// Preview and execution must charge the same writer budget. A plan
+// includes catalog rows and any additional files in managed folders.
+inline constexpr std::size_t kConfigurationWriteBytes = 8U * 1024U * 1024U;
+inline constexpr std::size_t kFileDeletionBaseBytes = 8192;
+inline constexpr std::size_t kFileDeletionItemBytes = 512;
+inline constexpr std::size_t kFileDeletionMaximum =
+    (kConfigurationWriteBytes - kFileDeletionBaseBytes) / kFileDeletionItemBytes;
+inline constexpr std::size_t file_change_bytes(std::size_t items) {
+    return kFileDeletionBaseBytes + items * kFileDeletionItemBytes;
+}
 struct FileGroupDeletionItem {
     FileAreaId area;
     FileId file; // zero for an unregistered on-disk file

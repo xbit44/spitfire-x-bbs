@@ -33,12 +33,12 @@
     {
       "path": "distribution/ThirdParty/notices/DeuceSSH-PROVENANCE.md",
       "destination": "Docs/ThirdParty/notices/DeuceSSH-PROVENANCE.md",
-      "sha256": "475EFEF083A8F3A4CDE3E42995F8FB66A0C8750F836385ED428DD687D71D5FF0"
+      "sha256": "626A38E0F0F4B4BDDBDC7E85CCF75D190F5979365836F16EEC118AAE66D28307"
     },
     {
       "path": "distribution/ThirdParty/notices/General-File-Helper-NOTICES.md",
       "destination": "Docs/ThirdParty/notices/General-File-Helper-NOTICES.md",
-      "sha256": "90CF0C8EDE5B3B5D247C1C88BB1719C3EA27E9D5E8B3BB7BAB7E655CD51B3045"
+      "sha256": "B6D1F2ED65AF588CF951C0A66D4EDFCF9DCF937F159B8940646BE1DB4E3292BC"
     },
     {
       "path": "distribution/ThirdParty/notices/Mozilla-CA-LICENSE.txt",
@@ -48,7 +48,7 @@
     {
       "path": "distribution/ThirdParty/notices/Mozilla-CA-PROVENANCE.md",
       "destination": "Docs/ThirdParty/notices/Mozilla-CA-PROVENANCE.md",
-      "sha256": "FE58DF74EC77618111B4E42B22EEC6D0B42187DF7F5634AA4D2C6A4FA4B712A4"
+      "sha256": "5867ACE14A9AA84963DFC194AF5FE598443824C376E002F2CB4D6FFC4448745F"
     },
     {
       "path": "distribution/ThirdParty/notices/OpenSSL-LICENSE.txt",
@@ -58,7 +58,7 @@
     {
       "path": "distribution/ThirdParty/notices/OpenSSL-TLS-PROVENANCE.md",
       "destination": "Docs/ThirdParty/notices/OpenSSL-TLS-PROVENANCE.md",
-      "sha256": "B29F7672C81D07C7616BC96485C746128A9B975D946F7C4C3E0E507A2BA81A87"
+      "sha256": "3C4521C9115E23AD177B9A4188AF43AA40F5E6C0CEC78B1FDA9A325154E8FAA1"
     },
     {
       "path": "distribution/ThirdParty/notices/SFXEXEC-NOTICE.txt",
@@ -68,7 +68,7 @@
     {
       "path": "distribution/ThirdParty/notices/SQLite-LICENSE.md",
       "destination": "Docs/ThirdParty/notices/SQLite-LICENSE.md",
-      "sha256": "EE6AF51062B30D532991FACE5164136AE6F84E265ECF8ABE89DC69DAC45CA1E7"
+      "sha256": "C9053892D578840A196D588FF68BAA9BC0F5240EB215FB9CF91CD6B0B3209305"
     },
     {
       "path": "distribution/ThirdParty/notices/SecLists-LICENSE.txt",
@@ -98,7 +98,7 @@
     {
       "path": "distribution/ThirdParty/notices/curl-PROVENANCE.md",
       "destination": "Docs/ThirdParty/notices/curl-PROVENANCE.md",
-      "sha256": "78810D9120255A60E84D4FE0D81EED3D4042E8922C51C6C55E37960967AC4F4C"
+      "sha256": "6C6A650F730BDAF52D35CE0E4D183B7A0302B55F6E564E51A447F2A138810A68"
     },
     {
       "path": "distribution/ThirdParty/notices/date-LICENSE.txt",
@@ -108,12 +108,12 @@
     {
       "path": "distribution/ThirdParty/notices/libarchive-LICENSE.txt",
       "destination": "Docs/ThirdParty/notices/libarchive-LICENSE.txt",
-      "sha256": "58A10828AEBF0C3571A3975A4ED744AFB810145241732703D348B34B0DEC7A06"
+      "sha256": "30E556B3959E3985D66EFEFEC5EAAC51D4995053CAA1D3CFFE6EB916F146F229"
     },
     {
       "path": "distribution/ThirdParty/notices/libarchive-PROVENANCE.md",
       "destination": "Docs/ThirdParty/notices/libarchive-PROVENANCE.md",
-      "sha256": "4F5128C2F32F6FA758466BACC1A9AD9872804657C713985FC4F8E85B14BFA35D"
+      "sha256": "9DC8D6E58C95CA30198E5EE6D977A19E5CA278C4D6FDAD113F2EAD2326B1D6F8"
     },
     {
       "path": "distribution/ThirdParty/notices/libsodium-LICENSE.txt",
@@ -138,12 +138,12 @@
     {
       "path": "distribution/ThirdParty/notices/zlib-PROVENANCE.md",
       "destination": "Docs/ThirdParty/notices/zlib-PROVENANCE.md",
-      "sha256": "0D75127AD1F8BF5258F5BE330F88D1FBF9FD3C6300E3F0F73B4340F3DADDE38A"
+      "sha256": "9C0A0D1E1D7C8F31A659A1906E79C3B87BB6A8AC9F19B3E53535F7652B96347E"
     },
     {
       "path": "distribution/windows/THIRD_PARTY.txt",
       "destination": "Docs/ThirdParty/THIRD_PARTY.txt",
-      "sha256": "787C9A4CBE415803043D1F9952F4C0D17077DF8ECEACC3A496D21DDA33498D39"
+      "sha256": "F4DF96213F5A1E2E8D2D8AE04234DCFFDD509E81E187DA0B255850E07CC113AE"
     },
     {
       "path": "distribution/ThirdParty/notices/Moebius-CP437-NOTICE.txt",

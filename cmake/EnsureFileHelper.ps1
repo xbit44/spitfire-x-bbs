@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$Repository,[Parameter(Mandatory=$true
 $ErrorActionPreference='Stop'
 $directory=Join-Path $Repository 'build/section10-helper-file/b5'
 $manifestPath=Join-Path $directory 'manifest.json'
-if ((Get-FileHash -LiteralPath $manifestPath).Hash -ne '71F1EA0512F696A7EF5982E1F7B66D70FAE5AA50EF4BE03E49FC9D0291FDB30B') {throw 'Exact file helper build binding changed'}
+if ((Get-FileHash -LiteralPath $manifestPath).Hash -ne '66FE1C53FF38DD4F611228A4789C50D4582CB50EC9C8B95C74C33B3EAFF41DCC') {throw 'Exact file helper build binding changed'}
 $manifest=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $materials=Join-Path $Repository 'research/architecture/section10-file-helper'
 if (@(Get-ChildItem -LiteralPath $materials -File -Recurse).Count -ne $manifest.inputs.Count) {throw 'Helper source inventory changed'}

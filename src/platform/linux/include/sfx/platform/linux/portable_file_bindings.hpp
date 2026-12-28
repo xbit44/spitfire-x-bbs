@@ -1,6 +1,22 @@
 #pragma once
 #include "sfx/platform/linux/file_payload_store.hpp"
+#include <stdexcept>
+#include <string_view>
 namespace sfx::platform::linux_host {
+// Only a verified map with a root mismatch can request preparation.
+// Authentication, permissions and missing data remain separate failures.
+class FilePreparationRequired final : public std::runtime_error {
+public:
+    enum class Reason { restored_core, path_changed, directory_changed, device_changed };
+    explicit FilePreparationRequired(Reason reason)
+        : std::runtime_error(reason == Reason::device_changed ? device_code : prepare_code), reason(reason) {}
+    const Reason reason;
+    static constexpr const char* prepare_code = "linux_file_map_prepare_required";
+    static constexpr const char* device_code = "linux_file_map_device_changed";
+    static bool matches(std::string_view code) noexcept {
+        return code == prepare_code || code == device_code;
+    }
+};
 struct FileBindingMoveProof {
     std::filesystem::path from,to;
     application::FilePayloadIdentity payload;
@@ -44,6 +60,8 @@ public:
     ~LinuxFilePayloadBindings();
     application::FileObjectIdentity existing(const std::filesystem::path&,int) override;
     application::FileObjectIdentity created(const std::filesystem::path&,int) override;
+    void check_restore(const std::filesystem::path&,const std::filesystem::path&,int,const application::FileObjectIdentity&) override;
+    application::FileObjectIdentity restored(const std::filesystem::path&,const std::filesystem::path&,int,const application::FileObjectIdentity&) override;
     void moved(const std::filesystem::path&,const std::filesystem::path&,int,const application::FileObjectIdentity&) override;
     void removed(const std::filesystem::path&,const application::FileObjectIdentity&) override;
     void checkpoint(const std::filesystem::path&,int,const application::FilePayloadIdentity&) override;

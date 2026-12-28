@@ -1,32 +1,27 @@
-BUILDING SPITFIRE-X BBS 1.0.0b34
+BUILDING SPITFIRE-X BBS 1.0.0b35
 
-Start with a fresh extraction of SFX-1.0.0b7-Full-Source.zip from:
-  https://github.com/xbit44/spitfire-x-bbs/releases/tag/v1.0.0b7
-Verify its SHA-256 against the b7 release checksums. Overlay the contents of
-the v1.0.0b34 source tag on SourceSnapshot, keeping all companion folders
-and pinned inputs from the full archive. Make the overlay from a local Git clone.
-  git archive --format=tar -o b34-source.tar v1.0.0b34
-  tar -xf b34-source.tar -C /path/to/SourceSnapshot
-Use that SourceSnapshot for the commands below. The optional NetMail Center
-program builds with the netmailcenter CMake target on both platforms. See
-doors/netmailcenter/README.txt for its artwork and installation steps.
-
-The b31 source tag contains the pinned Windows SFX Guess r2 starter archive.
-For Linux, copy StarterRuntime/linux/sfxguess32 from the b31 corresponding
-source archive into linux-runtime-assets/doors/sfxguess32/sfxguess32.
-For FreeBSD, use StarterRuntime/freebsd/sfxguess32 as the Guess input in
-the FreeBSD starter binary directory. The source archive includes the
-corresponding Guess r2 source under SFXGuessR2Source.
-
-For Windows, overlay WindowsFileHelperSource from the b31 corresponding source
-archive on SourceSnapshot for the current File Transfer helper sources and
-qualification files.
+Use a fresh extraction of the matching corresponding-source archive.
+Keep its companion folders beside SourceSnapshot. Run commands from
+SourceSnapshot. Do not mix tags, helper binaries or earlier releases.
+For the Windows File helper, expand the supplied
+third_party/sfx_file_transfer/20261108/windows-x86-qualified-inputs.zip
+into SourceSnapshot with paths intact. Its source, manifest and qualification
+match this version. The script below checks the helper images and inputs.
+Windows Setup omits the Guess binary. Its source remains available.
+Find the Unix Guess source in SFXGuessR2Source and the two matching
+programs in StarterRuntime. Linux already has its copy in linux-runtime-assets.
+See distribution/freebsd/BUILDING.txt for FreeBSD starter and DOS inputs.
+NewsWire-X uses the accompanying patched source and Mbed TLS 3.6.8.
+See ../FreeBSDStarterSources/newswire-x-rss/BUILD.txt for Windows, Linux
+and FreeBSD. That folder includes the Linux Zig toolchain setup script.
+The prebuilt Windows starter and Linux assets are hash checked. Keep them
+with this version. Changes to stock programs require new package pins.
+The optional NetMail Center target is netmailcenter. See doors/netmailcenter/README.txt.
 
 Use the resulting SourceSnapshot folder. Required pinned dependency archives,
 qualified transfer-helper sources, original notices and exact build-qualification
-records are included. The separate ComponentSource folder supplies the external
-DOS component's corresponding source. Matching external DOS build inputs are
-included at the default paths used by CMake.
+records are included. The DOS component source is in components/sfxexec.
+The Windows DOS inputs are in the two build subfolders used by CMake.
 
 WINDOWS
 Install CMake 3.22 or newer, PowerShell 7, Visual Studio 2022 C++ Build Tools
@@ -70,8 +65,7 @@ and check the documented toolchain. Unknown existing helpers are never replaced.
 LINUX AMD64
 Install GCC/G++, CMake 3.22 or newer, Ninja, make, Perl and normal build tools.
 The build uses the supplied pinned private OpenSSL and dependency sources.
-Extract with an unzip tool that preserves Unix permissions; Python extractall
-needs an explicit chmod step to restore the archive's executable modes.
+Extract the tar.gz with tar -xzf to preserve Unix file modes.
 
 From SourceSnapshot:
   cmake --preset linux-gcc
@@ -93,10 +87,8 @@ target IDs above stay unchanged; Linux output files are sfxweb, sfxruntime,
 sfxhostlookup, sfxbinkd, sfxfiletransfer and sfxqwktransfer.
 
 BUILD, STAGE AND INSTALL ON LINUX
-Use the complete Full-Source archive, not just individual C++ files. Extract
-it into a new folder with an unzip tool that preserves Unix permissions.
-Keep SourceSnapshot, linux-runtime-assets, ComponentSource and DoorSource
-together. On Ubuntu-family build hosts the usual prerequisites are:
+Keep the extracted directories together. The default staging recipe reads
+linux-runtime-assets alongside SourceSnapshot. On Ubuntu-family build hosts the usual prerequisites are:
   sudo apt install build-essential binutils cmake ninja-build perl python3 unzip
 This installs build tools, not SFX. Run the following steps as your normal
 account. The CMake version must be at least 3.22. From SourceSnapshot:
@@ -174,10 +166,10 @@ a program that requires a shared libsodium or exceeds the Ubuntu 22.04 LTS
 glibc/libstdc++ ABI baseline. Build on that baseline for portable packages.
 Distro builds can choose
 -DSFX_PREFER_SYSTEM_LIBSODIUM=ON when building for their own package ABI.
-The linux-release-x86_64 preset statically links the pinned libsodium and
-OpenSSL for the portable package. stage-package.py uses readelf to refuse
-a program that requires a shared libsodium. Distro builds can choose
--DSFX_PREFER_SYSTEM_LIBSODIUM=ON when building for their own package ABI.
+The pinned Linux build disables dynamic loading and automatic OpenSSL
+configuration. Its fixed /etc/spitfire-x/openssl path is a library default.
+Building and staging do not install anything there. SFX uses its own TLS
+settings. The optional system OpenSSL build follows the host configuration.
 stage-package.py checks all inputs before creating its NEW output folder.
 It combines your six compiled SFX programs, current source-managed displays,
 Web files, help and launchers, and the pinned linux-runtime-assets supplied
@@ -185,19 +177,14 @@ beside SourceSnapshot. --assets /full/path can select another copy of those
 same verified assets. Missing, modified or wrong-architecture inputs stop
 staging. Reuse of an existing output folder is refused.
 
-The asset bundle contains the stock standalone Doors, portable ClamAV and
-other unchanged vendor/runtime resources. The commands above build the six
-SFX programs, not every external program. ComponentSource, DoorSource,
-third-party notices and the ClamAV source offer describe those components'
-separate corresponding sources and build instructions. Do not replace pinned
-assets with unrelated system binaries and claim the same qualification.
+The Linux assets include both stock Doors, settings and notices. ClamAV
+is a separate optional download. The commands build the six SFX programs.
+Retain the verified Door assets and consult their notices and build guides.
 
 distribution/linux/package-inputs.json supplies the staging recipe;
 payload-layout.json records installed aliases and required case exceptions.
 package-manifest.json records the actual staged file hashes and policies.
-This is a complete SFX build-to-install route. Read BUILD_INFO.json and
-QUALIFICATION.txt for this release's actual build origin, source amendments
-and scoped tests. Helper outputs still require their exact qualified hashes.
+The helper outputs must match the hashes for this release.
 
 USEFUL FOCUSED CHECKS
 Windows:
@@ -211,14 +198,11 @@ fixtures and refuses to reuse an earlier run. Historical installed/Internet/
 physical-client qualification is separate from these focused source checks.
 
 DELIVERY INPUTS
-The stock Door runtime archives are pinned inputs, separate from SFX programs.
-DoorSource has separately identified Windows/Linux source variants and original
-licenses. Their program versions and external CA asset revision are recorded
-separately. Read the actual source manifests and build notes for each variant.
+The Windows NewsWire-X input is under doors/door-workshop/outputs.
+For all three systems see FreeBSDStarterSources/newswire-x-rss alongside
+SourceSnapshot and consult NewsWire-dependencies.txt. The CA file in
+that source matches the December 3 trust bundle in the packages.
 
-Use the v1.0.0b34 source tag overlaid on the b7 Full-Source archive as described above.
-
-The commands above are rebuild instructions. Actual delivered build origin
-and bounded source amendments are recorded in BUILD_INFO.json and
-QUALIFICATION.txt; they are not a claim that every final beta snapshot was
-rebuilt from an empty dependency cache.
+These instructions describe the
+source layout and build steps. The helper reconstruction was checked
+separately from the three installer builds.

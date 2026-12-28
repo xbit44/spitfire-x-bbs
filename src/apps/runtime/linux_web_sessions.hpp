@@ -9,6 +9,17 @@
 #include <string>
 
 namespace sfx::apps::runtime::web {
+class ScopedLauncherSecret final {
+    std::string& text_;
+public:
+    explicit ScopedLauncherSecret(std::string& text) noexcept : text_(text) {}
+    ScopedLauncherSecret(const ScopedLauncherSecret&) = delete;
+    ScopedLauncherSecret& operator=(const ScopedLauncherSecret&) = delete;
+    ~ScopedLauncherSecret() {
+        sodium_memzero(text_.data(), text_.size());
+        text_.clear();
+    }
+};
 inline std::string browser_token(){
     std::array<unsigned char,32> bytes{};randombytes_buf(bytes.data(),bytes.size());
     std::array<char,65> hex{};sodium_bin2hex(hex.data(),hex.size(),bytes.data(),bytes.size());return hex.data();

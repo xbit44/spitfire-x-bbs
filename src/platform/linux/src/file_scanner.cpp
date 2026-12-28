@@ -140,23 +140,11 @@ NativeFileScanResult LinuxFileScanner::scan(FilePayloadLease& input,std::uint64_
             require(!selected.empty(),"scan_database_missing");databases.emplace_back(definitions.get(),selected,512ULL*1024*1024,live);}
         const auto original=input.identity([&](auto,auto){return live();});require(original.bytes<=maximum,"scan_input_limit");auto payload=input.send_transfer_descriptor();
         const auto expanded=std::min<std::uint64_t>(maximum*4,app::kMaximumCallerFileBytes);
-        const auto prefix=input.read(0,4);
-        if(prefix.size()==4&&prefix[0]=='P'&&prefix[1]=='K'){
-            // ClamAV can silently truncate an ordinary ZIP member at its
-            // configured maximum. A positively parsed metadata budget breach
-            // must hold even if that vendor invocation would report clean.
-            // This is NOT a replacement archive policy or content validation:
-            // unsupported/ZIP64 metadata retains the existing scanner path.
-            const archive::FileZipSource source{original.bytes,[&](auto at,auto count){return input.read(at,count);},[&]{return !live();}};
-            const auto inspection=archive::inspect_file_zip(source);
-            if(inspection.result.ok()){
-                std::uint64_t total=original.bytes;std::size_t files{};
-                for(const auto& entry:inspection.entries)if(!entry.directory){
-                    require(++files<=1000&&entry.bytes<=maximum&&total<=expanded&&entry.bytes<=expanded-total,"scan_zip_limit");total+=entry.bytes;
-                }
-            }
-            require(live(),"scan_preparation_cancelled");
-        }
+        const archive::FileZipSource source{original.bytes,[&](auto at,auto count){return input.read(at,count);},[&]{return !live();}};
+        const auto budget=archive::check_file_zip_scan_limits(source,maximum,expanded);
+        require(live(),"scan_preparation_cancelled");
+        require(budget.error!=archive::Error::limit_exceeded,"scan_zip_limit");
+        require(budget.ok(),"scan_zip_read");
         Scratch scratch(work.get());scratch.reserve(expanded*2);
         const auto fdpath=[](int fd){return "/proc/self/fd/"+std::to_string(fd);};const auto expected=fdpath(payload.get());
         std::vector<std::string> arguments{"clamscan","--stdout","--allmatch","--official-db-only=yes","--fail-if-cvd-older-than=7","--tempdir="+fdpath(scratch.directory.get()),"--alert-encrypted=yes","--alert-exceeds-max=yes","--max-filesize="+std::to_string(maximum),"--max-scansize="+std::to_string(expanded),"--max-files=1000","--max-recursion=16","--max-scantime=120000","--follow-dir-symlinks=0","--follow-file-symlinks=2"};
@@ -198,11 +186,11 @@ NativeFileScanResult LinuxFileScanner::scan(FilePayloadLease& input,std::uint64_
         if(now()-began>=deadline)evidence.timed_out=true;
         evidence.standard_output=output.text;evidence.standard_error=error.text;
         result.result=overflow?app::FileScanResult{app::FileScanVerdict::incomplete,{},"Scanner output exceeded limit"}:app::classify_clamav_scan(evidence);
-    }catch(const std::exception& error){const std::string_view phase=error.what();result.diagnostic=phase.substr(0,5)=="scan_"&&phase.size()<80?std::string(phase):"scan_native_failure";result.result={app::FileScanVerdict::error,{},"Scanner unavailable or failed; retained privately"};
-        if(phase=="scan_zip_limit")result.result={app::FileScanVerdict::incomplete,{},"ZIP exceeds configured scan limits; held privately"};
+    }catch(const std::exception& error){const std::string_view phase=error.what();result.diagnostic=phase.substr(0,5)=="scan_"&&phase.size()<80?std::string(phase):"scan_native_failure";result.result={app::FileScanVerdict::error,{},"Scanner unavailable or failed"};
+        if(phase=="scan_zip_limit")result.result={app::FileScanVerdict::incomplete,{},"ZIP exceeds configured scan limits"};
         else if(cancelled&&cancelled())result.result={app::FileScanVerdict::incomplete,{},"Scan cancelled before acceptance"};else if(now()-began>=deadline)result.result={app::FileScanVerdict::timeout,{},"Scanner deadline exceeded"};
-    }catch(...){result.diagnostic="scan_native_failure";result.result={app::FileScanVerdict::error,{},"Scanner unavailable or failed; retained privately"};}
-    if(!result.process_reaped){result.diagnostic="scan_child_exit_unconfirmed";result.result={app::FileScanVerdict::error,{},"Scanner exit unconfirmed; retained privately"};}
+    }catch(...){result.diagnostic="scan_native_failure";result.result={app::FileScanVerdict::error,{},"Scanner unavailable or failed"};}
+    if(!result.process_reaped){result.diagnostic="scan_child_exit_unconfirmed";result.result={app::FileScanVerdict::error,{},"Scanner exit unconfirmed"};}
     result.elapsed_milliseconds=now()-began;return result;
 }
 }

@@ -15,7 +15,8 @@ Ninja is an optional generator. The spitfire-x and sfx-top
 launchers use /bin/sh. The Sysop console and prepare-sfx need Python 3.9+
 with curses. See MANUAL-INSTALL.txt for an install without staging.
 
-CMake checks installed curl with OpenSSL HTTPS and libarchive with ZIP.
+CMake checks installed curl with OpenSSL HTTPS and libarchive 3.8.12 or newer
+with ZIP support.
 Check the configure messages to see which libraries passed. A missing or
 incompatible library selects the bundled copy. For a standalone build,
 use -DSFX_PREFER_SYSTEM_CURL=OFF -DSFX_PREFER_SYSTEM_LIBARCHIVE=OFF.
@@ -56,7 +57,7 @@ FreeBSDStarterSources directory via -DSFX_FREEBSD_STARTER_SOURCE_DIR=...
 to include the NewsWire RSS configuration. SFX_FREEBSD_STOCK_ASSET_DIR
 accepts the matching supplemental release payload with docs/doors notices.
 
-Build libDOSBox at commit 27e1d4e7cad94602afbe0aef9a3f53d10db3159d and the
+Build libDOSBox at commit 2324ce7b4a6c1809279b17c5bf7e8f26087a7729 and the
 matching distribution/freebsd/dos-door-bridge.c. Put sfx-dos-door,
 libdosbox.so.2 and COPYING in a directory and pass
 -DSFX_FREEBSD_DOS_DIR=/path/to/dos as a configure option to include them.

@@ -8,7 +8,7 @@ namespace app=application;
 namespace win=platform::win32;
 namespace ins=win::installation;
 AlphaFileViewer::AlphaFileViewer(CallerFileViewerPorts p):p_(std::move(p)){}
-bool AlphaFileViewer::notice(std::string_view text){const auto size=p_.list.dimensions?p_.list.dimensions():app::MessageEditorDimensions{};if(size.ansi&&p_.list.write&&!p_.list.write("\x1b[0;37;40m"))return false;return app::present_file_text(p_.list.terminal,"files.viewer.notice",text,size.columns,size.rows);}
+bool AlphaFileViewer::notice(std::string_view text){const auto size=p_.list.dimensions?p_.list.dimensions():app::MessageEditorDimensions{};if(size.ansi&&p_.list.write&&!p_.list.write("\x1b[0;37;40m"))return false;return app::present_file_notice(p_.list.terminal,text,size);}
 bool AlphaFileViewer::view(app::FileId id,bool archive){
     try{
         const auto actor=p_.actor();if(!actor)return false;
@@ -35,7 +35,11 @@ bool AlphaFileViewer::view(app::FileId id,bool archive){
         const auto show=[&](std::string_view bytes){
             if(!live())return notice("File authorization changed. Return and select it again.");
             const auto size=p_.list.dimensions?p_.list.dimensions():app::MessageEditorDimensions{};
-            const auto program=app::prepare_file_view(bytes,size.ansi);if(!program)return notice("This content is binary, unsupported, or exceeds safe online-view limits.");
+            auto program=app::prepare_file_view(bytes,size.ansi);
+            if(!program)return notice("List only. Binary, unsupported or too large for online viewing.");
+            // Leave the last line to the viewer prompt even on an exact page boundary.
+            if(!program->operations.empty()&&program->operations.back().kind==app::TerminalDisplayOperationKind::paging_newline)
+                program->operations.back().kind=app::TerminalDisplayOperationKind::logical_newline;
             if(!p_.display)return notice("File viewer unavailable.");
             const auto outcome=p_.display(*program,live);
             return outcome==app::TerminalOutcome::completed||outcome==app::TerminalOutcome::cancelled;
@@ -46,14 +50,14 @@ bool AlphaFileViewer::view(app::FileId id,bool archive){
         std::size_t page{},selected{};
         for(;;){
             if(!live())return notice("File authorization changed. Return and select it again.");
-            app::FileListPage rows;rows.title="Archive: "+file.name;rows.context="Enter reads a supported text/ANSI member; binary entries are list-only.";rows.columns=" # Member                                                      Size";
+            app::FileListPage rows;rows.title="Archive: "+file.name;rows.archive_members=true;rows.columns=" # Member                                                      Size";
             rows.previous=page>0;rows.next=(page+1)*100<inspection.entries.size();
             for(std::size_t i=page*100;i<std::min((page+1)*100,inspection.entries.size());++i){const auto& entry=inspection.entries[i];rows.rows.push_back({static_cast<unsigned>(i+1),static_cast<std::int64_t>(i+1),1,entry.name+"  "+std::to_string(entry.bytes)+" bytes"+(entry.directory?" [directory]":entry.encrypted?" [encrypted]":"")});}
             auto list=p_.list;const auto preferences=p_.storage.file_caller_state(*actor);if(!preferences||!preferences.value)return notice("File preferences unavailable.");list.lightbars=list.lightbars&&preferences.value->lightbar;list.live=live;list.emitted={};const auto choice=app::choose_file_row(list,rows,selected);
             if(choice.action==app::FileListAction::cancel)return true;if(choice.action==app::FileListAction::failed)return false;
             if(choice.action==app::FileListAction::next){++page;selected=0;continue;}if(choice.action==app::FileListAction::previous){--page;selected=0;continue;}
             const auto index=static_cast<std::size_t>(choice.identity-1);if(index>=inspection.entries.size())return notice("Archive entry unavailable.");const auto& entry=inspection.entries[index];
-            if(entry.directory||entry.encrypted||!entry.readable){if(!notice("This entry can only be listed."))return false;continue;}
+            if(entry.directory||entry.encrypted||!entry.readable){if(!notice("List only. This entry cannot be previewed."))return false;continue;}
             const auto text=sfx::archive::read_file_zip_entry(zip,index);if(!text.result.ok()){if(!notice("Entry unavailable or exceeds safe online-view limits."))return false;continue;}if(!show(text.bytes))return false;
         }
     }catch(...){return notice("File view unavailable. No file was changed.");}

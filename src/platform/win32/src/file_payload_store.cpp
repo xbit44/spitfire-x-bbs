@@ -292,6 +292,7 @@ ins::Handle FilePayloadLease::duplicate_transfer_handle(bool receiving)const{
     ins::require(ins::file_id(result.get())==ins::file_id(impl_->file.get())&&ins::volume_serial(result.get())==ins::volume_serial(impl_->file.get()),"file_transfer_duplicate_identity");
     return result;
 }
+std::uint64_t FilePayloadLease::observed_bytes()const{impl_->live();return size(impl_->file.get());}
 app::FileObjectIdentity FilePayloadLease::object_identity()const{impl_->live();return impl_->logical_object;}
 app::FileObjectIdentity FilePayloadLease::native_object_identity()const{impl_->live();return {std::to_string(ins::volume_serial(impl_->file.get())),std::to_string(ins::file_id(impl_->file.get()))};}
 app::FilePayloadIdentity FilePayloadLease::identity(const std::function<bool(std::uint64_t,std::uint64_t)>& progress)const{

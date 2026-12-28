@@ -209,6 +209,7 @@ bool write_all(application::IInteractiveSessionByteStream& stream, const std::st
 }
 
 std::optional<application::MenuInput> read_menu_input(application::IInteractiveSessionByteStream& stream,
+    const std::function<void(const char*)>& trace_failure,
     application::InteractiveStreamOutcome& last_outcome,
     application::CallerMenuNotice& notice, const std::atomic<std::uint64_t>& deadline,
     application::MenuInputDecoder& decoder, const std::function<bool()>& redraw,
@@ -218,25 +219,29 @@ std::optional<application::MenuInput> read_menu_input(application::IInteractiveS
     const std::function<bool()>& accepted_keyboard={},
     const std::function<bool(std::string_view)>& write_echo={},
     const IgsRuntimeStream* igs=nullptr) {
+    const auto lost=[&](const char* step)->std::optional<application::MenuInput> {
+        trace_failure(step);
+        return std::nullopt;
+    };
     for (;;) {
-        if (!refresh_access()) return std::nullopt;
+        if (!refresh_access()) return lost("refresh");
         const auto idle = inactivity.poll(GetTickCount64());
         if (idle == application::CallerInactivity::Action::disconnect) {
             before_inactivity_disconnect();
             last_outcome = application::InteractiveStreamOutcome::timed_out;
-            return std::nullopt;
+            return lost("idle");
         }
         if (idle == application::CallerInactivity::Action::warn &&
             !inactivity_warning()) {
             last_outcome = application::InteractiveStreamOutcome::failed;
-            return std::nullopt;
+            return lost("warning");
         }
         const auto change = notice.update(deadline.load(), GetTickCount64());
         if (change != application::CallerMenuNotice::Change::none) {
             const bool shown = redraw();
             if (!shown) {
                 last_outcome = application::InteractiveStreamOutcome::failed;
-                return std::nullopt;
+                return lost("notice_redraw");
             }
         }
         // Read one decoded key so Enter cannot consume or execute later input.
@@ -246,17 +251,17 @@ std::optional<application::MenuInput> read_menu_input(application::IInteractiveS
             if(!notice.waiting() && pending.kind!=application::MenuInputKind::pending) return pending;
             if(!notice.waiting() && !decoder.selection_in_progress() && menu_changed())
                 return application::MenuInput{application::MenuInputKind::redraw};
-            if(!notice.waiting() && !decoder.selection_in_progress() && message_boundary && !message_boundary())return std::nullopt;
+            if(!notice.waiting() && !decoder.selection_in_progress() && message_boundary && !message_boundary())return lost("boundary");
             continue;
         }
         last_outcome = input.outcome;
-        if (input.outcome != application::InteractiveStreamOutcome::completed) return std::nullopt;
+        if (input.outcome != application::InteractiveStreamOutcome::completed) return lost("input");
         if (!input.bytes.empty()) {
             inactivity.keyboard(GetTickCount64());
             // Keep this same key for the decoder, including partial commands.
             if(accepted_keyboard && accepted_keyboard() && !redraw()) {
                 last_outcome=application::InteractiveStreamOutcome::failed;
-                return std::nullopt;
+                return lost("key_redraw");
             }
         }
         for (const std::uint8_t byte : input.bytes) {
@@ -264,7 +269,7 @@ std::optional<application::MenuInput> read_menu_input(application::IInteractiveS
                 if (notice.acknowledge(byte)) {
                     if (!redraw()) {
                         last_outcome = application::InteractiveStreamOutcome::failed;
-                        return std::nullopt;
+                        return lost("ack_redraw");
                     }
                 }
                 // This notice is an Enter-only overlay. Do not queue its keys as
@@ -276,7 +281,7 @@ std::optional<application::MenuInput> read_menu_input(application::IInteractiveS
             const auto decoded=decoder.feed(byte,igs && igs->active());
             const auto after=std::string(decoder.pending_text());
             const auto echo=application::menu_input_echo(byte,before,decoded,after);
-            if(!echo.empty() && !(write_echo?write_echo(echo):write_all(stream,echo)))return std::nullopt;
+            if(!echo.empty() && !(write_echo?write_echo(echo):write_all(stream,echo)))return lost("echo");
             if(decoded.kind!=application::MenuInputKind::pending) {
                 if (!refresh_access()) return std::nullopt;
                 return decoded;
@@ -980,6 +985,53 @@ public:
         bool ended_recorded{false};
         bool registration_started{false}, registration_abandoned{false};
         application::OperationalContext log_context;
+        unsigned trace_menu{};
+        std::string first_menu_failure;
+        // Milliseconds from assignment, saturated for bounded local records.
+        // Activity callbacks observe successful bytes, never their contents.
+        const ULONGLONG assigned_at=GetTickCount64();
+        std::atomic<ULONGLONG> last_in{},last_out{},await_output{},max_reply{};
+        ULONGLONG login_at{},first_failure_at{},cleanup_at{};
+        void note_activity(bool received) noexcept {
+            const auto stamp=GetTickCount64();
+            if(received) {
+                last_in.store(stamp);
+                ULONGLONG unset=0;
+                (void)await_output.compare_exchange_strong(unset,stamp);
+            } else {
+                last_out.store(stamp);
+                const auto previous=await_output.exchange(0);
+                if(previous&&previous<=stamp) {
+                    const auto elapsed=stamp-previous;
+                    auto prior=max_reply.load();
+                    while(prior<elapsed&&!max_reply.compare_exchange_weak(prior,elapsed)){}
+                }
+            }
+        }
+        void record_timing() noexcept {
+            try {
+                const auto stamp=[](ULONGLONG start,ULONGLONG end) {
+                    return std::to_string(end>start?std::min<ULONGLONG>(end-start,99999999):0);
+                };
+                log_context.diagnostic_code="ms_l"+stamp(assigned_at,login_at)+
+                    "_r"+stamp(assigned_at,last_in.load())+"_w"+stamp(assigned_at,last_out.load())+
+                    "_p"+stamp(0,max_reply.load())+"_f"+stamp(assigned_at,first_failure_at)+
+                    "_c"+stamp(assigned_at,cleanup_at)+"_d"+stamp(cleanup_at,GetTickCount64());
+            } catch(...) {log_context.diagnostic_code.clear();}
+        }
+        bool menu_failed(const std::string& step) {
+            // Retain the original failure before cleanup or a subsequent stop
+            // can hide it. Use only fixed tokens and internal numeric codes.
+            if (menus_active && first_menu_failure.empty()) {
+                first_failure_at=GetTickCount64();
+                first_menu_failure = "menu_" + std::to_string(trace_menu) + "_" + step +
+                    (state->stopping.load() ? "_stop1" : "_stop0");
+            }
+            return false;
+        }
+        bool storage_failed_at(const char* step, const application::StorageStatus& status) {
+            return menu_failed(std::string(step) + "_" + std::to_string(static_cast<unsigned>(status.code)));
+        }
         std::optional<application::CallerStage> last_log_stage;
         const application::HostnameSubscription hostname_subscription;
 
@@ -1026,6 +1078,9 @@ public:
                 if (kind == application::OperationalKind::connection_ended || kind == application::OperationalKind::ssh_setup_ended ||
                     kind == application::OperationalKind::authentication_denied || kind == application::OperationalKind::session_failed)
                     ended_recorded = true;
+                if(!first_failure_at && (kind==application::OperationalKind::session_failed ||
+                    (kind==application::OperationalKind::connection_ended&&outcome!=application::OperationalOutcome::normal) ||
+                    kind==application::OperationalKind::ssh_setup_ended))first_failure_at=GetTickCount64();
                 owner.add_log(kind, log_context, outcome);
             } catch (...) { owner.journal->mark_event_failed(); }
         }
@@ -1055,6 +1110,7 @@ public:
                 log(application::OperationalKind::registration_committed);
             } else if (what == application::CallerWorkflowObservation::durable_session_started) {
                 log_context.verified_account_id = account;
+                login_at=GetTickCount64();
                 log_context.durable_session_id = session;
                 try {
                     menu_started=owner.clock.monotonic_millis();
@@ -1120,7 +1176,8 @@ public:
                 const auto checkpoint_utc=owner.clock.unix_seconds();
                 const auto accounting=accounting_snapshot();
                 const auto account=owner.storage.find_account_by_id(log_context.verified_account_id);
-                if(!account || !account.value || account.value->state!=AccountState::active || !account.value->security_level) return false;
+                if(!account || !account.value) return storage_failed_at("tick_account", account.status);
+                if(account.value->state!=AccountState::active || !account.value->security_level) return menu_failed("tick_access");
                 const auto level=owner.storage.security_level(*account.value->security_level);
                 const auto progress=owner.storage.persist_session_progress({log_context.durable_session_id,
                     accounting.total_seconds,checkpoint_utc,accounting.daily_seconds});
@@ -1130,13 +1187,19 @@ public:
                 const auto used=date && date->size()>=10?owner.storage.caller_day_seconds(account.value->account_id,date->substr(0,10)):
                     StorageResult<std::int64_t>{{StorageErrorCode::internal,"caller date unavailable"},{}};
                 const auto afk_policy=owner.storage.security_policy();
-                if(!level || !level.value || !progress || !used || !used.value || !afk_policy || !afk_policy.value) {state->cleanup_health->failed.store(true);return false;}
+                if(!level || !level.value || !progress || !used || !used.value || !afk_policy || !afk_policy.value) {
+                    state->cleanup_health->failed.store(true);
+                    if(!level || !level.value) return storage_failed_at("tick_level",level.status);
+                    if(!progress) return storage_failed_at("checkpoint",progress);
+                    if(!used || !used.value) return storage_failed_at("tick_used",used.status);
+                    return storage_failed_at("tick_policy",afk_policy.status);
+                }
                 last_time_checkpoint=elapsed;
                 remaining_calling_seconds=caller_remaining_seconds(*level.value,accounting.total_seconds,*used.value);
                 calling_time_snapshot_utc=checkpoint_utc;
                 post_login_inactivity->set_sysop_exemption(level.value->level>=afk_policy.value->sysop_threshold);
                 if(remaining_calling_seconds && *remaining_calling_seconds==0) {
-                    calling_time_expired=true;last_menu_outcome=InteractiveStreamOutcome::timed_out;
+                    menu_failed("time_expired");calling_time_expired=true;last_menu_outcome=InteractiveStreamOutcome::timed_out;
                     const bool ansi=ready?ready->graphics==GraphicsMode::ansi:login_text_style==TerminalTextStyle::ogsf_ansi;
                     if(!message_binary_owned.load()&&!door_active.load()) {
                         auto& output=igs_stream?static_cast<IInteractiveSessionByteStream&>(*igs_stream):*transport;
@@ -1167,7 +1230,9 @@ public:
         bool cleanup() noexcept {
             if (cleaned) return !state->cleanup_health->failed.load();
             cleaned = true;
+            cleanup_at=GetTickCount64();
             caller_login_secret.clear();
+            state->finish_interaction();
             stage(application::CallerStage::cleanup);
             if (registration_started && !log_context.committed_account_id && !registration_abandoned) {
                 registration_abandoned = true;
@@ -1499,10 +1564,10 @@ public:
             CallerMenuNotice notice;
             CallerInactivity inactivity(GetTickCount64(),authenticated_afk_minutes,live_sysop.load());
             const auto refresh=[&] {
-                if(state->stopping.load()) return false;
+                if(state->stopping.load()) return menu_failed("stopping");
                 ready->security_level=live_security_level.load();
                 inactivity.set_sysop_exemption(live_sysop.load());
-                return ready->security_level!=0;
+                return ready->security_level!=0 || menu_failed("access");
             };
             bool asleep_shown=false;
             const auto asleep=[&] {
@@ -1701,15 +1766,15 @@ public:
             };
             const auto menu_message_boundary=[&]{
                 if(!menu_notice_surface)return true;
-                if(!chat_refresh())return false;
+                if(!chat_refresh())return menu_failed("chat_access");
                 const auto count=caller_notifications.size();
                 const auto chat_before=chat.presentations();
-                if(!chat.safe_events([&](std::string text){caller_notifications.push_back({MenuTextRole::feedback,std::move(text)});} ))return false;
-                if((caller_notifications.size()!=count||chat_before!=chat.presentations())&&active_menu_redraw&&!active_menu_redraw())return false;
+                if(!chat.safe_events([&](std::string text){caller_notifications.push_back({MenuTextRole::feedback,std::move(text)});} ))return menu_failed("chat_events");
+                if((caller_notifications.size()!=count||chat_before!=chat.presentations())&&active_menu_redraw&&!active_menu_redraw())return menu_failed("chat_redraw");
                 const auto before=arrival_presentations;
                 gathering_menu_arrivals=true;const auto ok=message_boundary();gathering_menu_arrivals=false;
-                if(!ok)return false;
-                return before==arrival_presentations || !active_menu_redraw || active_menu_redraw();
+                if(!ok)return menu_failed("arrivals");
+                return before==arrival_presentations || !active_menu_redraw || active_menu_redraw() || menu_failed("arrival_redraw");
             };
             const auto center_compose=compose;
             MessageCallerSession messages({std::move(compose),own_name,message_date,message_boundary,
@@ -1726,11 +1791,14 @@ public:
             };
             ports.calling_time_warning = [&] { return calling_time_warnings.take(effective_seconds()); };
             ports.snapshot=[&]() -> std::optional<MenuSessionSnapshot> {
-                if(!refresh() || !calling_time_tick()) return std::nullopt;
+                if(!refresh() || !calling_time_tick()) {menu_failed("snapshot_tick");return std::nullopt;}
                 const auto account=owner.storage.find_account_by_id(ready->account_id);
                 const auto preferences=owner.storage.menu_preferences(ready->account_id);
-                if(!account || !account.value || account.value->state!=AccountState::active ||
-                    !account.value->security_level || !preferences || !preferences.value) return std::nullopt;
+                if(!account || !account.value) {storage_failed_at("snapshot_account",account.status);return std::nullopt;}
+                if(account.value->state!=AccountState::active || !account.value->security_level) {
+                    menu_failed("snapshot_access");return std::nullopt;
+                }
+                if(!preferences || !preferences.value) {storage_failed_at("preferences",preferences.status);return std::nullopt;}
                 OperationalConfiguration configuration;
                 std::shared_ptr<TimeContext> local_time;
                 unsigned online=0;
@@ -1740,10 +1808,10 @@ public:
                     for(const auto& caller:owner.active_contexts) if(caller && caller->published_account>0 &&
                         !caller->state->stopping.load()) ++online;
                 }
-                if(!local_time || !local_time->local) return std::nullopt;
+                if(!local_time || !local_time->local) {menu_failed("time_context");return std::nullopt;}
                 const auto now=owner.clock.unix_seconds();
                 const auto local=local_time->local->format_utc_seconds(now);
-                if(!local || local->size()<19) return std::nullopt;
+                if(!local || local->size()<19) {menu_failed("time_format");return std::nullopt;}
                 const auto node=state->snapshot();
                 MenuSessionSnapshot result;
                 result.access={*account.value->security_level,live_sysop.load(),static_cast<std::uint64_t>(account.value->revision)};
@@ -1820,7 +1888,7 @@ public:
             };
             ports.file_action=[&](MenuAction action,MenuId menu)->std::optional<FileSessionEffect>{if(!file_live()||!write_all(modal_stream,"\r\n"))return {};return files.action(action,menu);};
             ports.file_navigation=[&](MenuId from,MenuId to){return files.leave(from,to);};
-            ports.menu_entered=[&](MenuId menu){state->menu_entered(menu);chat_refresh();};
+            ports.menu_entered=[&](MenuId menu){trace_menu=static_cast<unsigned>(menu);state->menu_entered(menu);chat_refresh();};
             ports.chat=[&](MenuAction action)->std::optional<ChatExit>{return chat.menu_action(action);};
             ports.login_file_scan=[&]{return files.login_scan();};
             ports.artwork=[&](const TrustedDisplaySelectionRequest& request) {
@@ -1831,7 +1899,9 @@ public:
                 if(!reader) return TrustedDisplaySelectionResult{TrustedDisplaySelectionCode::unavailable,std::nullopt};
                 TrustedDisplaySelector selector(*reader);return selector.select(request);
             };
-            ports.write=[&](std::string_view bytes) {return refresh() && write_all(stream,caller_encoding.text(bytes));};
+            ports.write=[&](std::string_view bytes) {
+                return refresh() && (write_all(stream,caller_encoding.text(bytes)) || menu_failed("output"));
+            };
             ports.show_igs_menu=[&](const auto& request,const auto& rows)->std::optional<bool>{
                 if (!igs_stream || !igs_stream->artwork_preferred())return {};
                 if(!refresh())return false;
@@ -1963,7 +2033,7 @@ public:
                     std::lock_guard<std::mutex> lock(owner.state_mutex);
                     return revision!=owner.configuration.configuration_revision || level!=live_security_level.load() || sysop!=live_sysop.load();
                 };
-                return read_menu_input(menu_stream,last_menu_outcome,notice,owner.drain_deadline,decoder,active_menu_redraw,inactivity,refresh,changed,asleep,warn,menu_message_boundary,dismiss_notifications,echo_input,igs_stream.get());
+                return read_menu_input(menu_stream,[this](const char* step){menu_failed(step);},last_menu_outcome,notice,owner.drain_deadline,decoder,active_menu_redraw,inactivity,refresh,changed,asleep,warn,menu_message_boundary,dismiss_notifications,echo_input,igs_stream.get());
             };
             ports.save_preferences=[&](const UpdateMenuPreferenceRequest& request) {
                 return refresh() && request.account_id==ready->account_id && owner.storage.update_menu_preferences(request).succeeded();
@@ -1989,18 +2059,15 @@ public:
                     const auto selected=igs_stream->apc_selected()?"APC":
                         igs_stream->big_selected()?"BIG":igs_stream->preferred()?"IGS":
                         ready->graphics==GraphicsMode::ascii?"ASCII":"ANSI";
-                    const auto picker = make_graphics_picker(graphics_picker_options(),selected);
-                    const auto choice = read_graphics_options(terminal,picker.request);
-                    if (!valid_terminal_key_result(picker.request,choice) || !choice.has_key())return std::nullopt;
-                    if (*choice.key=='Q' || *choice.key=='q')return std::string{};
-                    const auto mode = picker.selected(*choice.key);
-                    if (apply_graphics_choice(terminal,mode)!=TerminalOutcome::completed)return std::nullopt;
-                    if(current_graphics!=terminal.selected_graphics) {
-                        application::caller_event(application::CallerActivityKind::graphics_change,
-                            current_graphics+" to "+terminal.selected_graphics);
-                        current_graphics=terminal.selected_graphics;
-                    }
-                    ready->graphics=mode==CallerGraphicsChoice::ascii?GraphicsMode::ascii:GraphicsMode::ansi;
+                    if (!run_graphics_settings(terminal,graphics_picker_options(),selected,ports,
+                        [&](CallerGraphicsChoice mode) {
+                            if (current_graphics!=terminal.selected_graphics) {
+                                application::caller_event(application::CallerActivityKind::graphics_change,
+                                    current_graphics+" to "+terminal.selected_graphics);
+                                current_graphics=terminal.selected_graphics;
+                            }
+                            ready->graphics=mode==CallerGraphicsChoice::ascii ? GraphicsMode::ascii : GraphicsMode::ansi;
+                        })) return std::nullopt;
                     return std::string{};
                 }
                 if(action==MenuAction::other_boards) {
@@ -2162,7 +2229,8 @@ public:
                     if(message_binary_owned.load())return;
                     if (const auto assignment = weak.lock()) assignment->output(bytes);
                 };
-                const auto activity = [weak](bool received) {
+                const auto activity = [weak,this](bool received) {
+                    note_activity(received);
                     if (const auto assignment = weak.lock()) assignment->payload_activity(received);
                 };
                 if (ssh) {
@@ -2259,6 +2327,11 @@ public:
                             // This is the transport's closed set of internal codes,
                             // never library exception text or authentication input.
                             log_context.diagnostic_code = ssh_diagnostic;
+#ifdef _WIN32
+                            const auto io = static_cast<AlphaSshStream&>(stream).terminal_io_status();
+                            if (io != "none") log_context.diagnostic_code += "_" + io;
+                            if (log_context.diagnostic_code.size() > 96) log_context.diagnostic_code.resize(96);
+#endif
                             log(application::OperationalKind::ssh_setup_ended,
                                 state->stopping.load() ? application::OperationalOutcome::shutdown :
                                 application::OperationalOutcome::unavailable);
@@ -2350,12 +2423,21 @@ public:
                     else static_cast<AlphaTelnetStream&>(stream).enable_menu_polling();
                     normal=run_menus(*accounted_stream);
                 } catch (...) {
+                    menu_failed("exception");
                     state->diagnose(application::CallerDiagnostic::session_failure);
+                }
+                if (!normal) {
+                    menu_failed("action");
+                    log_context.diagnostic_code = first_menu_failure + "_stream" +
+                        std::to_string(static_cast<unsigned>(last_menu_outcome)) +
+                        (ssh ? "_ssh_" + static_cast<AlphaSshStream&>(stream).terminal_io_status() : "_telnet_" + static_cast<AlphaTelnetStream&>(stream).terminal_io_status());
+                    if(log_context.diagnostic_code.size()>96)log_context.diagnostic_code.resize(96);
                 }
 
                 if (ssh) static_cast<AlphaSshStream&>(stream).finish_shell(normal);
                 log(application::OperationalKind::connection_ended, normal ? application::OperationalOutcome::normal :
                     state->stopping.load() ? application::OperationalOutcome::shutdown : application::OperationalOutcome::disconnected);
+                log_context.diagnostic_code.clear();
             } catch (...) {
                 state->diagnose(application::CallerDiagnostic::session_failure);
                 log(application::OperationalKind::session_failed);
@@ -2673,6 +2755,7 @@ public:
         }
         // No success record before actual node-lease release; no file I/O under
         // service/pool locks. The owned connection retains its historical context.
+        connection->record_timing();
         connection->log(retired ? application::OperationalKind::assignment_released :
             application::OperationalKind::assignment_quarantined);
         work_changed.notify_all();
@@ -3007,6 +3090,7 @@ public:
     }
 
     bool refresh_connection_access_locked(Connection& connection) {
+        if (!connection.state->live_interaction()) return true;
         const auto account = storage.find_account_by_id(connection.published_account);
         const auto policy = storage.security_policy();
         if (!account || !account.value || !policy || !policy.value ||
@@ -3018,13 +3102,13 @@ public:
         if(level!=999) {
             std::size_t sessions=0;
             for(const auto& peer:active_contexts)
-                if(peer && peer->published_account==connection.published_account && !peer->state->stopping.load()) ++sessions;
+                if(peer && peer->published_account==connection.published_account && peer->state->live_interaction()) ++sessions;
             if(sessions>1) {
                 // Losing the 999-only concurrency permission revokes all of
                 // this account's existing parallel sessions. Do not invent a
                 // preferred survivor or let a downgrade retain extra callers.
                 for(const auto& peer:active_contexts)
-                    if(peer && peer->published_account==connection.published_account) peer->cancel();
+                    if(peer && peer->published_account==connection.published_account && peer->state->live_interaction()) peer->cancel();
                 return true;
             }
         }

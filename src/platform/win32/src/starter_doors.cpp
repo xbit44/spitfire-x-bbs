@@ -7,10 +7,25 @@ namespace sfx::platform::win32::installation {
 namespace {
 constexpr auto marker=L"starter-doors.manifest";
 constexpr auto pending=L"starter-install.pending";
-constexpr auto guess_program=L"Doors/SFXGuess32/SFXGuess32.exe";
-constexpr auto b21_guess_sha="95CBF3532BB6F28F6C7E350A22FDA9F9B501D000026460CBD847643510825953";
-constexpr auto big_guess_sha="4F43EFB5B483FACEB6B7610EAB3A791FEB71089449BF002474F4FF0D6CF4C8A0";
-constexpr auto ddo_rc3_guess_sha="4773054479E345787C0739F40DBD813E510BF914541BD3F61DE806721D1E4E62";
+constexpr auto news_program=L"Doors/NewsWire-X-RSS/NewsWire-X-RSS.exe";
+constexpr auto news_bundle=L"Doors/NewsWire-X-RSS/config/cacert.pem";
+bool old_news(const std::string& hash) {
+    return hash=="28F77202B938CBAB0F3CCCE139047DF80A7BC8A48314495820852C06CA248E52" ||
+           hash=="31EEF992EB1F01D9C508D4DF901A0440E970D33D5F70894C37268D38B8708F82" ||
+           hash=="51255EF150577B11A5107CB9817020BE1E03EDEF1BC86E1B02FB83E1D1D54053" ||
+           hash=="856E351F7F1C0DAD5A4875DC00686029D986B04A7D4CECDA1AAA5034131780E9" ||
+           hash=="A741F900EC04C28BAACAFAA3EE78609AC9D5B135391B9BA2133B068FEA1DB413" ||
+           hash=="AF6AD7F62AFDAC8260535A7987873333026CA6D7DA0F585094783F1382474B3A";
+}
+constexpr auto fixed_news="12E02B1E4D71D77F71DB2EBBE72EC857134691CAC6FDE67E74CECE91759DD545";
+bool old_bundle(const std::string& hash) {
+    return hash=="427C064216761A1E72A8B30F0D954D08CB6E4435A82091FB865AFD20C8497285" ||
+           hash=="F66DFF1BDF8F96060B8177976F8B7D9254BC89BC4DB933D769F7384D28480BC9";
+}
+constexpr std::size_t news_files=17;
+bool guess_member(std::wstring_view path) {
+    return path.rfind(L"Doors/SFXGuess32/",0)==0||path.rfind(L"Docs/Doors/SFXGuess32/",0)==0;
+}
 bool missing(const Path& path) {
     const auto value=GetFileAttributesW(path.c_str());
     if(value!=INVALID_FILE_ATTRIBUTES) return false;
@@ -36,21 +51,22 @@ void safe_directory(const Path& path) {
 namespace {
 void copy_starters(const Path& root,const std::wstring& owner,
     const std::string& id,const std::vector<StarterDoorFile>& files,bool resume) {
-    require(files.size()==23&&id.size()==32,"starter_payload_invalid");
+    require(files.size()==news_files&&id.size()==32,"starter_payload_invalid");
     auto structural=structural_descriptor(owner);auto content=mutable_descriptor(owner);
     safe_directory(root/L"Doors");
     begin_fresh_starter_copy(root,owner,id);
     // Never merge defaults with an existing component or adopt unknown content.
-    for(const auto* name:{L"SFXGuess32",L"NewsWire-X-RSS"}) {
-        const auto directory=root/L"Doors"/name;
+    {
+        const auto directory=root/L"Doors"/L"NewsWire-X-RSS";
         if(missing(directory))create_directory(directory,content.get());
         else require(resume,"starter_directory_collision_preserved");
         safe_directory(directory);
     }
     std::set<std::wstring> names;
-    std::string manifest="SFX-STARTER-DOORS-2\n"+id+"\n";
+    std::string manifest="SFX-STARTER-DOORS-3\n"+id+"\n";
     for(const auto& file:files) {
         safe_member(file.relative_path);
+        require(!guess_member(file.relative_path),"starter_payload_invalid");
         require(names.insert(file.relative_path).second&&sha256(file.bytes)==file.sha256,
             "starter_payload_hash_mismatch");
         auto relative=Path(file.relative_path);relative.make_preferred();Path parent=root;
@@ -107,52 +123,73 @@ void resume_owned_starter_doors(const Path& root,const Path& source,const std::w
         identity==std::to_string(file_id(original.get())),"starter_recovery_source_identity_changed");
     copy_starters(root,owner,id,files,true);
 }
-void refresh_stock_guess(const Path& root,const std::wstring& owner,
-    const StarterDoorFile& replacement) {
-    require(replacement.relative_path==guess_program&&
-        sha256(replacement.bytes)==replacement.sha256,"starter_guess_payload_mismatch");
-    const auto doors=root/L"Doors";
-    const auto directory=doors/L"SFXGuess32";
-    const auto program=directory/L"SFXGuess32.exe";
-    for(const auto& path:{doors,directory,program}) {
-        if(missing(path))return;
-        if(GetFileAttributesW(path.c_str())&FILE_ATTRIBUTE_REPARSE_POINT)return;
+// Keep each original beside its replacement until the installation commits.
+void NewsRefresh::restore() {
+    if(!replaced)return;
+    require(!missing(backup),"news_recovery_copy_missing");
+    if(missing(target)) {
+        require(MoveFileExW(backup.c_str(),target.c_str(),MOVEFILE_WRITE_THROUGH)!=FALSE,
+            "news_recovery_copy_retained");
+    } else {
+        require(file_sha256(target)==after &&
+            ReplaceFileW(target.c_str(),backup.c_str(),nullptr,0,nullptr,nullptr)!=FALSE,
+            "news_restore_failed_backup_retained");
     }
-    auto doors_pin=open_object(doors,true);
-    auto directory_pin=open_object(directory,true);
-    auto installed=open_object(program,false,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE);
-    const auto installed_sha=file_sha256(program);
-    if(installed_sha==replacement.sha256||
-        (installed_sha!=b21_guess_sha&&installed_sha!=big_guess_sha&&installed_sha!=ddo_rc3_guess_sha))return;
-
-    auto descriptor=structural_descriptor(owner);
+    replaced=false;
+    require(file_sha256(target)==before,"news_recovery_review_required");
+}
+void NewsRefresh::commit() {
+    if(!replaced)return;
+    require(file_sha256(backup)==before && DeleteFileW(backup.c_str())!=FALSE,
+        "news_update_committed_backup_retained");
+    replaced=false;
+}
+NewsResult refresh_stock_news(const Path& root,const std::wstring& owner,
+        const std::string& folder,const StarterDoorFile& file,NewsRefresh& change) {
+    const bool program=file.relative_path==news_program;
+    require((program||file.relative_path==news_bundle) && sha256(file.bytes)==file.sha256,
+        "news_payload_invalid");
+    Path dir=root;
+    std::vector<decltype(open_object(root,true))> pinned;
+    const Path relative=Path(L"Doors")/folder/(program?L"NewsWire-X-RSS.exe":L"config/cacert.pem");
+    for(const auto& part:relative.parent_path()) {
+        dir/=part;
+        if(missing(dir))return NewsResult::missing;
+        pinned.push_back(open_object(dir,true));
+    }
+    const auto target=dir/relative.filename();
+    if(missing(target))return NewsResult::missing;
+    auto installed=open_object(target,false,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE);
+    const auto before=file_sha256(target);
+    if(before==file.sha256)return NewsResult::current;
+    if(!(program?old_news(before):old_bundle(before)))return NewsResult::custom;
     const auto token=unique_id();
-    const auto staged=directory/(L".sfx-guess-"+token+L".tmp");
-    const auto original=directory/(L".sfx-guess-"+token+L".backup");
-    create_file(staged,replacement.bytes,descriptor.get());
+    const auto staged=dir/(L".sfx-news-"+token+L".tmp");
+    change.target=target;
+    change.backup=dir/(L".sfx-news-"+token+L".backup");
+    change.before=before;
+    change.after=file.sha256;
+    auto sd=structural_descriptor(owner);
+    create_file(staged,file.bytes,sd.get());
     try {
-        require(file_sha256(staged)==replacement.sha256,"starter_guess_stage_unverified");
-        auto current=open_object(program,false,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE);
-        const bool matches=file_id(current.get())==file_id(installed.get())&&
-            file_sha256(program)==installed_sha;
-        current.reset();installed.reset();
-        if(matches) {
-            require(ReplaceFileW(program.c_str(),staged.c_str(),original.c_str(),0,nullptr,nullptr)!=FALSE,
-                "starter_guess_replace_failed_recovery_preserved");
-            if(file_sha256(original)!=installed_sha) {
-                // Restore a copy that changed after the final check.
-                require(ReplaceFileW(program.c_str(),original.c_str(),nullptr,0,nullptr,nullptr)!=FALSE,
-                    "starter_guess_restore_failed_recovery_preserved");
-                return;
-            }
-            require(file_sha256(program)==replacement.sha256,"starter_guess_replacement_unverified");
-            require(DeleteFileW(original.c_str())!=FALSE,"starter_guess_backup_cleanup_failed");
+        require(file_sha256(staged)==file.sha256,"news_stage_unverified");
+        auto current=open_object(target,false,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE);
+        require(file_id(current.get())==file_id(installed.get()) && file_sha256(target)==before,
+            "news_changed_during_update");
+        current.reset(); installed.reset();
+        // Preserve the original DACL. Never ignore a metadata merge failure.
+        if(!ReplaceFileW(target.c_str(),staged.c_str(),change.backup.c_str(),0,nullptr,nullptr)) {
+            change.replaced=!missing(change.backup);
+            throw std::runtime_error("news_replace_failed");
         }
-    } catch (...) {
+        change.replaced=true;
+        require(file_sha256(change.backup)==before && file_sha256(target)==file.sha256,
+            "news_replacement_unverified");
+    } catch(...) {
         if(!missing(staged))DeleteFileW(staged.c_str());
         throw;
     }
-    if(!missing(staged))require(DeleteFileW(staged.c_str())!=FALSE,"starter_guess_stage_cleanup_failed");
+    return NewsResult::updated;
 }
 void commit_starter_door_copy(const Path& root,const std::wstring& owner) {
     const auto journal=root/L"Bin"/pending;if(missing(journal))return;
@@ -167,30 +204,35 @@ bool verified_fresh_starter_doors(const Path& root,const std::wstring& owner) {
     require(exact_security(object.get(),structural.get()),"starter_receipt_security_changed");
     const auto bytes=read_file(path,16384);
     std::istringstream input(std::string(bytes.begin(),bytes.end()));std::string line,id;
-    require(std::getline(input,line)&&(line=="SFX-STARTER-DOORS-1"||line=="SFX-STARTER-DOORS-2")&&std::getline(input,id)&&
+    require(std::getline(input,line)&&(line=="SFX-STARTER-DOORS-1"||line=="SFX-STARTER-DOORS-2"||line=="SFX-STARTER-DOORS-3")&&std::getline(input,id)&&
         std::wstring(id.begin(),id.end())==receipt.id,"starter_receipt_identity_mismatch");
+    const bool legacy=line!="SFX-STARTER-DOORS-3";
+    std::size_t skipped=0;
     std::set<std::string> names;
     while(std::getline(input,line)) {
         const auto split=line.find(' ');
         require(split!=std::string::npos&&line.size()-split-1==64,"starter_receipt_invalid");
         const auto name=line.substr(0,split);const std::wstring relative(name.begin(),name.end());
         safe_member(relative);require(names.insert(name).second,"starter_receipt_duplicate");
+        // Legacy receipts include Guess. Never open its files on Windows.
+        if(guess_member(relative)) {
+            require(legacy,"starter_receipt_invalid");
+            ++skipped;
+            continue;
+        }
         auto member=Path(relative);member.make_preferred();
         Path at=root;for(const auto& part:member.parent_path()){at/=part;safe_directory(at);}
-        // Feed settings and documentation can be deliberately customized before
-        // first run. Only the two actual programs bind launch eligibility.
+        // Only the NewsWire executable binds local launch eligibility.
         if(member.extension()==L".exe") {
             const auto installed=file_sha256(root/member);
             const auto factory=line.substr(split+1);
-            // The protected receipt retains its original factory hash when b22
-            // replaces the exact stock b21 Guess executable.
-            require(installed==factory ||
-                (relative==guess_program&&factory==b21_guess_sha&&installed==big_guess_sha),
-                "starter_component_changed");
+            require(relative==news_program&&(installed==factory ||
+                (old_news(factory)&&installed==fixed_news)),"starter_component_changed");
         }
     }
-    require(names.size()==23&&names.count("Doors/SFXGuess32/SFXGuess32.exe")&&
-        names.count("Doors/NewsWire-X-RSS/NewsWire-X-RSS.exe"),"starter_receipt_incomplete");
+    require(names.size()==news_files+skipped&&names.count("Doors/NewsWire-X-RSS/NewsWire-X-RSS.exe")&&
+        (!legacy||(skipped==6&&names.count("Doors/SFXGuess32/SFXGuess32.exe"))),
+        "starter_receipt_incomplete");
     return true;
 }
 }

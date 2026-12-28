@@ -4,6 +4,7 @@
 #include "sfx/application/new_caller_names.hpp"
 #include <filesystem>
 #include <memory>
+#include <functional>
 
 namespace sfx::platform::win32 {
 class WindowsDurableJournalFiles final : public application::IDurableJournalFiles {
@@ -15,6 +16,9 @@ public:
     bool append(application::DurableJournalKind, const application::JournalFileState&, std::string_view) override;
     bool archive_and_reopen(application::DurableJournalKind) override;
     bool configure(const application::LoggingConfiguration&) noexcept;
+    // Independent of SQLite. No text or paths supplied by a caller.
+    static bool retain_stop_notice(const std::filesystem::path&,const std::wstring&,bool snapshot) noexcept;
+    bool transfer_stop_notices(bool snapshot_first,const std::function<bool(bool,std::int64_t)>& accept) noexcept;
 private:
     class Impl;
     std::unique_ptr<Impl> impl_;

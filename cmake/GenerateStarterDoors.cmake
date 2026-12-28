@@ -1,20 +1,18 @@
-# Pinned standalone runtime inputs. Never build either standalone door here.
-set(STARTER_GAME "${STARTER_DOOR_ROOT}/SFXGuess-a-Number-DDO-r2-Windows-x86-starter.zip")
-set(STARTER_NEWS "${STARTER_DOOR_ROOT}/newswire-x-rss/0.1.0-rc1/NewsWire-X-RSS-0.1.0-rc1-Win32-install-ca20261105-r1.zip")
-set(STARTER_GAME_HASH "11f5925b80cd31f92d143fd1d66b80179f8c0668f1775e538cedded7b5ea9b7c")
-set(STARTER_NEWS_HASH "2929fa9b10c82d469a6fb1a9dbcbf367fa8e770050496b661d3d7ff4cf61ddf4")
-set(STARTER_GAME_FILES file_id.diz LICENSE SFXGuess32.exe sysop.txt THIRD_PARTY.txt WIN7_TEST.txt)
-set(STARTER_NEWS_FILES NewsWire-X-RSS.exe sysop.txt file_id.diz LICENSE QUALIFICATION.txt
+# Windows ships NewsWire-X only. Reserve 300-305 for the suspended Guess package.
+set(STARTER_NEWS "${STARTER_DOOR_ROOT}/newswire-x-rss/0.1.0-rc1/NewsWire-X-RSS-0.1.0-rc1-Win32-install-ca20261203-tls368.zip")
+set(STARTER_NEWS_HASH "3b0eaf54e754a71911319d6694f47d3e4890634043fac08fddd64ab8ff8a2765")
+set(STARTER_NEWS_FILES NewsWire-X-RSS.exe sysop.txt FILE_ID.DIZ LICENSE QUALIFICATION.txt
     config/cacert.pem config/newsfeeds.json notices/curl.txt notices/MbedTLS.txt
     notices/zlib.txt notices/Lexbor.txt notices/Lexbor-NOTICE.txt notices/pugixml.txt
     notices/Mozilla-CA-LICENSE.txt notices/Mozilla-CA-PROVENANCE.md
     notices/nlohmann-json.txt notices/DEPENDENCIES.txt)
+list(LENGTH STARTER_NEWS_FILES STARTER_COUNT)
 file(WRITE "${OUTPUT_DIRECTORY}/starter_door_payload.inc"
-    "struct StarterDoorAsset { int resource_id; const wchar_t* filename; const char* sha256; };\nconstexpr std::array<StarterDoorAsset,23> starter_door_assets{{\n")
-set(STARTER_RESOURCE 300)
+    "struct StarterDoorAsset { int resource_id; const wchar_t* filename; const char* sha256; };\nconstexpr std::array<StarterDoorAsset,${STARTER_COUNT}> starter_door_assets{{\n")
+set(STARTER_RESOURCE 306)
 set(STARTER_DOC_ROWS "")
 set(STARTER_DOC_FILES 0)
-foreach(STARTER_KIND GAME NEWS)
+foreach(STARTER_KIND NEWS)
     file(SHA256 "${STARTER_${STARTER_KIND}}" STARTER_ACTUAL)
     if(NOT STARTER_ACTUAL STREQUAL STARTER_${STARTER_KIND}_HASH)
         message(FATAL_ERROR "Starter ${STARTER_KIND} differs from owner-tested runtime input")
@@ -33,11 +31,7 @@ foreach(STARTER_KIND GAME NEWS)
     if(NOT STARTER_MEMBERS STREQUAL STARTER_EXPECTED)
         message(FATAL_ERROR "Starter payload must contain only approved runtime, config and notices")
     endif()
-    if(STARTER_KIND STREQUAL GAME)
-        set(STARTER_COMPONENT SFXGuess32)
-    else()
-        set(STARTER_COMPONENT NewsWire-X-RSS)
-    endif()
+    set(STARTER_COMPONENT NewsWire-X-RSS)
     foreach(STARTER_MEMBER IN LISTS STARTER_EXPECTED)
         set(STARTER_FILE "${STARTER_EXTRACT}/${STARTER_MEMBER}")
         file(SHA256 "${STARTER_FILE}" STARTER_HASH)

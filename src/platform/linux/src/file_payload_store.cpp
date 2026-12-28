@@ -525,6 +525,7 @@ FileDescriptor FilePayloadLease::send_transfer_descriptor()const{
 #endif
     require(child&&same_stamp(impl_->stamp,status(child.get())),"file_transfer_send_descriptor_changed");impl_->live();return child;
 }
+std::uint64_t FilePayloadLease::observed_bytes()const{impl_->live();return static_cast<std::uint64_t>(impl_->stamp.st_size);}
 app::FileObjectIdentity FilePayloadLease::object_identity()const{impl_->live();return impl_->logical;}
 app::FileObjectIdentity FilePayloadLease::native_object_identity()const{impl_->live();return native_identity(impl_->stamp);}
 std::uint64_t FilePayloadLease::byte_count()const{impl_->live();return static_cast<std::uint64_t>(impl_->stamp.st_size);}
@@ -559,7 +560,7 @@ bool FilePayloadLease::can_rename_to(const FilePayloadDirectory& destination)con
     return impl_->directory->bindings==destination.impl_->bindings&&impl_->stamp.st_dev==destination.impl_->bound.st_dev&&
         impl_->directory->bindings->can_move(impl_->path,destination.path()/impl_->path.filename());
 }
-void FilePayloadLease::rename_to(const FilePayloadDirectory& destination,std::string_view name){
+void FilePayloadLease::rename_to(const FilePayloadDirectory& destination,std::string_view name,bool verified_restore){
     std::lock_guard<std::recursive_mutex> guard(operations);impl_->live();destination.impl_->live();const auto n=leaf(name);
     require(impl_->mutation&&!destination.impl_->input&&!impl_->directory->input,"file_rename_not_authorized");
     require(impl_->directory->bindings==destination.impl_->bindings,"file_rename_binding_context_changed");
@@ -568,6 +569,7 @@ void FilePayloadLease::rename_to(const FilePayloadDirectory& destination,std::st
     impl_->seal();DirectoryMutation source_lock(impl_->directory->directory.get());
     std::unique_ptr<DirectoryMutation> destination_lock;if(!same_object(impl_->directory->bound,destination.impl_->bound))destination_lock=std::make_unique<DirectoryMutation>(destination.impl_->directory.get());
     impl_->live();const auto old=impl_->path;
+    if(verified_restore)impl_->directory->bindings->check_restore(old,destination.path()/n,impl_->file.get(),impl_->logical);
     IsolatedPayload isolated(impl_->directory->directory.get(),impl_->file.get(),impl_->name,impl_->directory->before_capture);isolated.require_original(impl_->stamp);
     if(rename_without_replacement(isolated.directory.get(),"payload",destination.impl_->directory.get(),n.c_str())!=0){
         isolated.restore();impl_->stamp=status(impl_->file.get());throw std::runtime_error("file_rename_no_overwrite_failed");
@@ -582,7 +584,8 @@ void FilePayloadLease::rename_to(const FilePayloadDirectory& destination,std::st
     impl_->validate();
     const auto renamed=status(impl_->file.get());
     require(same_content_stamp(impl_->stamp,renamed),"file_renamed_payload_changed");
-    impl_->directory->bindings->moved(old,impl_->path,impl_->file.get(),impl_->logical);
+    if(verified_restore)impl_->logical=impl_->directory->bindings->restored(old,impl_->path,impl_->file.get(),impl_->logical);
+    else impl_->directory->bindings->moved(old,impl_->path,impl_->file.get(),impl_->logical);
     // Take the new lease stamp after the destination lookup and durable map
     // update. FreeBSD may publish the rename's ctime during those steps.
     impl_->stamp=status(impl_->file.get());

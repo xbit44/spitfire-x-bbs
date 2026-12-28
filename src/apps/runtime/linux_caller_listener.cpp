@@ -1,4 +1,5 @@
 #include "linux_caller_listener.hpp"
+#include "sfx/application/offline_notice.hpp"
 #include "alpha_ssh_stream.hpp"
 #include "sfx/platform/linux/private_files.hpp"
 #include "sfx/platform/network.hpp"
@@ -247,9 +248,18 @@ public:
         const auto admitted=ports.admit(address,index==1,stopping);
         if(!admitted.allowed) return;
         std::lock_guard<std::mutex> lock(mutex);
-        if(stopping || draining || event_held || cleanup_failed || endpoints[index]!=endpoint) {observe(application::OperationalKind::runtime_refused,address,index==1);return;}
+        // Only a plain Telnet caller can receive this before negotiation.
+        // Never block other nodes or write plaintext onto the SSH transport.
+        const auto unavailable=[&] {
+            if(index!=0) return;
+            const auto text=application::offline_notice(configuration.bbs_name,nullptr);
+            (void)send(fd,text.data(),text.size(),MSG_NOSIGNAL|MSG_DONTWAIT);
+        };
+        if(stopping || draining || event_held || cleanup_failed || endpoints[index]!=endpoint) {
+            observe(application::OperationalKind::runtime_refused,address,index==1);unavailable();return;
+        }
         auto allocation=pool.allocate(address,admitted.source_limit_exempt);
-        if(!allocation.lease) {observe(allocation.code==application::NodeAllocationCode::source_limit?application::OperationalKind::source_refused:application::OperationalKind::capacity_refused,address,index==1);return;}
+        if(!allocation.lease) {if(allocation.code!=application::NodeAllocationCode::source_limit)unavailable();observe(allocation.code==application::NodeAllocationCode::source_limit?application::OperationalKind::source_refused:application::OperationalKind::capacity_refused,address,index==1);return;}
         auto assignment=std::make_shared<application::CallerAssignment>(std::move(*allocation.lease),
             pool,ports.clock,index==1,address);
         const auto slot=assignment->identity().node-1;
@@ -415,7 +425,8 @@ bool LinuxCallerListener::set_enabled(std::uint16_t node,bool enabled,std::optio
 bool LinuxCallerListener::reconfigure_endpoints(const application::OperationalConfiguration& candidate,const std::function<bool()>& publish){return impl_->reconfigure_endpoints(candidate,publish);}
 bool LinuxCallerListener::set_draining(bool value){
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    if(impl_->retired)return false;
+    if(impl_->retired)return value && !impl_->started && impl_->cleanup_failed;
+    if(impl_->cleanup_failed && !value)return false;
     impl_->draining=value;
     if(value)for(std::size_t i=0;i<impl_->local_reservations.size();++i)if(impl_->local_reservations[i])(void)impl_->release_local(i);
     return true;

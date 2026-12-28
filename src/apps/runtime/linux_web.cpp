@@ -259,7 +259,8 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
         auto value=parse(request,256);
         if(value.contains("status")){
             require_keys(value,{"owner","status"});
-            const auto& candidate=value.at("owner").template get_ref<const std::string&>();
+            auto& candidate=value.at("owner").template get_ref<std::string&>();
+            const rt::web::ScopedLauncherSecret wipe(candidate);
             const auto& secret=sessions.owner_secret();
             const bool valid=value.at("status")==true && candidate.size()==secret.size() &&
                 sodium_memcmp(candidate.data(),secret.data(),secret.size())==0;
@@ -267,14 +268,17 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
             json_response(response,{{"pid",getpid()},{"online",runtime.status().lifecycle.state==app::RuntimeState::online}});
             return;
         }
-        require_keys(value,{"owner"});auto owner=value.at("owner").template get<std::string>();
-        const auto token=sessions.renew(owner);sodium_memzero(owner.data(),owner.size());
-        auto& original=value.at("owner").template get_ref<std::string&>();sodium_memzero(original.data(),original.size());
+        require_keys(value,{"owner"});
+        auto& owner=value.at("owner").template get_ref<std::string&>();
+        const rt::web::ScopedLauncherSecret wipe(owner);
+        const auto token=sessions.renew(owner);
         if(!token){json_response(response,{{"error","native_launcher_required"}},401);return;}
         json_response(response,{{"token",*token}});
     });
-    api_post("/api/launch",[&](const auto& request,auto& response){if(remote){json_response(response,{{"error","local_launcher_only"}},403);return;}auto value=parse(request);require_keys(value,{"token"});auto token=value.at("token").template get<std::string>();
-        const auto session=sessions.launch(token,cookie(request,cookie_name));sodium_memzero(token.data(),token.size());value.clear();
+    api_post("/api/launch",[&](const auto& request,auto& response){if(remote){json_response(response,{{"error","local_launcher_only"}},403);return;}auto value=parse(request);require_keys(value,{"token"});
+        auto& token=value.at("token").template get_ref<std::string&>();
+        const rt::web::ScopedLauncherSecret wipe(token);
+        const auto session=sessions.launch(token,cookie(request,cookie_name));
         if(!session){json_response(response,{{"error","launch_expired_or_invalid"}},401);return;}
         response.set_header("Set-Cookie",cookie_name+'='+session->first+"; HttpOnly; SameSite=Strict; Path=/");json_response(response,{{"csrf",session->second},{"draft_scope",draft_scope}});
     });
@@ -485,7 +489,8 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata,un
         }
         if(route=="tools.backup_schedule"){
             unsigned selected=1;if(request.has_param("record")){const auto text=request.get_param_value("record");const auto id=number(text);if(id<1||id>3||std::to_string(id)!=text||request.get_param_value_count("record")!=1)throw std::runtime_error("job_invalid");selected=static_cast<unsigned>(id);}
-            const auto snapshot=runtime.scheduled_job(rt::web::scheduled_job_id(selected));if(!snapshot.available){json_response(response,{{"detail","Job settings could not be read. Check BBS status."}},409);return;}
+            const auto snapshot=runtime.scheduled_job(rt::web::scheduled_job_id(selected));if(!snapshot.available){json_response(response,{{"detail",selected==1?"Backup schedule unavailable ("+snapshot.diagnostic+
+                "). Check free space and permissions, then Stop and Start the BBS. Check history before running another backup.":"Job settings could not be read. Check BBS status."}},409);return;}
             std::optional<app::MessageMaintenanceStatus> maintenance;if(selected>1)maintenance=runtime.message_maintenance_status(selected==2?app::MessageMaintenanceKind::retention:app::MessageMaintenanceKind::integrity);
             auto page=rt::web::scheduled_job_page(snapshot,selected,maintenance?&*maintenance:nullptr);const auto config=runtime.configuration();if(config){const auto zone=host::LinuxBbsTimeZoneRuleProvider::create(config->active.bbs_time_zone);if(zone){page["time_zone"]=zone->iana_zone();const app::BbsLocalTimeAdapters local(zone->configuration(),*zone,clock);
                 const auto format=[&](const Json& stamp){const auto time=stamp.template get<std::int64_t>();return time>0?local.format_utc_seconds(time).value_or("Unavailable"):std::string{};};

@@ -124,10 +124,18 @@ int launch_browser(const std::filesystem::path& root,const std::filesystem::path
         }
         // A second owner cannot take over a healthy running board. A slow or
         // failed launch is reported; the launcher never kills/restarts Runtime.
-        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
+        const auto began=std::chrono::steady_clock::now();
+        const auto deadline=began+std::chrono::seconds(180);
+        auto report=began+std::chrono::seconds(10);
         while(!url&&std::chrono::steady_clock::now()<deadline){
             int status{};const auto ended=waitpid(child,&status,WNOHANG);
-            if(ended==child)break;
+            if(ended==child || (ended<0 && errno!=EINTR))break;
+            const auto now=std::chrono::steady_clock::now();
+            if(now>=report) {
+                std::cerr<<"Waiting for management startup ("
+                    <<std::chrono::duration_cast<std::chrono::seconds>(now-began).count()<<" seconds). Check logs/web-start.log.\n";
+                report=now+std::chrono::seconds(15);
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));url=local_launch_url(root);
         }
         if(!url){rt::system_log::write(root,{},"Management did not become ready. See logs/web-start.log.","ERROR");throw std::runtime_error("launcher_web_not_ready");}

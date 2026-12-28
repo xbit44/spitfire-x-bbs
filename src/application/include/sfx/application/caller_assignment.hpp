@@ -42,8 +42,17 @@ public:
     NodeAssignmentIdentity identity() const noexcept { return identity_; }
     const CancellationToken cancellation;
     std::atomic<bool> stopping{false};
+
+    // An old worker still owns its node until retirement. Once interaction
+    // has ended it must not count as a second interactive login on reconnect.
+    // This is separate from cancellation and cannot change logoff accounting.
+    void finish_interaction() noexcept { interaction_finished_.store(true); }
+    bool live_interaction() const noexcept {
+        return !interaction_finished_.load() && !stopping.load();
+    }
     const std::shared_ptr<CallerCleanupHealth> cleanup_health;
 private:
+    std::atomic<bool> interaction_finished_{false};
     NodeLease lease_;
     const NodeAssignmentIdentity identity_;
     NodeCallbackGate callbacks_;

@@ -1,0 +1,27 @@
+{
+  "project": "yhirose/cpp-httplib",
+  "version": "0.73.0",
+  "tag": "v0.73.0",
+  "commit": "ed77289bd395e72632b1b6870521cce2a590ad41",
+  "license": "MIT",
+  "files": [
+    {
+      "path": "include/httplib.h",
+      "upstream": "https://raw.githubusercontent.com/yhirose/cpp-httplib/ed77289bd395e72632b1b6870521cce2a590ad41/httplib.h",
+      "bytes": 938849,
+      "sha256": "e319edbd4013038d77ed4ed682f82f9c143a656da5cd06cd7546495da76a6363"
+    },
+    {
+      "path": "LICENSE",
+      "upstream": "https://raw.githubusercontent.com/yhirose/cpp-httplib/ed77289bd395e72632b1b6870521cce2a590ad41/LICENSE",
+      "bytes": 1075,
+      "sha256": "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"
+    },
+    {
+      "path": "README.upstream.md",
+      "upstream": "https://raw.githubusercontent.com/yhirose/cpp-httplib/ed77289bd395e72632b1b6870521cce2a590ad41/README.md",
+      "bytes": 84728,
+      "sha256": "2f5c0034f1cbc81166ad4b0724902a02db8d4b99e001732a756766a499d76c83"
+    }
+  ]
+}

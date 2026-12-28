@@ -128,6 +128,10 @@ int main(int argc,char**) {
         OSVERSIONINFOW os{sizeof(os)};if(version && version(&os)==0)report<<"Windows="<<os.dwMajorVersion<<"."<<os.dwMinorVersion<<" build="<<os.dwBuildNumber<<"\n";
         report<<"implementation="<<net::implementation()<<"\nCA_date="<<net::bundle_date<<"\nCA_SHA256="<<net::bundle_hash<<"\n";
         WSADATA winsock{};require(WSAStartup(MAKEWORD(2,2),&winsock)==0,"winsock");
+        std::atomic<bool> ready{false};
+        const auto credentials=net::get("https://fixture@127.0.0.1:1/",ready,{});
+        const bool denied=!credentials.bytes && credentials.error=="feed_https_url_credentials_refused";
+        record(report,"reject_url_credentials",credentials,denied);passed&=denied;
         auto valid=fixture(false,false,false);bool ok=valid.bytes && *valid.bytes=="1.2.3.4\n";
         record(report,"local_valid",valid,ok);passed&=ok;
         auto unknown=fixture(false,false,true);ok=!unknown.bytes && unknown.transport_result==60 && unknown.certificate_result!=0;

@@ -83,6 +83,9 @@ def main():
 
     package = case / 'package'; package.mkdir(mode=0o700)
     names = {'bin/sfxweb': (b'program-b5', 'always', '0755'), 'spitfire-x': (b'launcher', 'always', '0755'),
+             # Upgrades ask the packaged runtime for NewsWire-X directories.
+             'bin/sfxruntime': (b'#!/bin/sh\n[ "$1" = --newswire-locations ] && [ -f "$2/data/sfx.db" ] || exit 1\n'
+                                b'echo custom-news\n', 'always', '0755'),
              'prepare-sfx': (b'prepare', 'always', '0755'), 'readme.txt': (b'readme', 'always', '0644'),
              'config/linux-layout.v1': (module.LAYOUT_BYTES, 'fresh', '0600'),
              'docs/sysop/doors.html': (b'help-b5', 'always', '0644'),

@@ -10,6 +10,7 @@
 #include "sqlite_sfx_baseline.hpp"
 #include "sqlite_statement.hpp"
 #include <sqlite3.h>
+#include <cerrno>
 #include <chrono>
 #include <memory>
 #include <fcntl.h>
@@ -59,7 +60,27 @@ BbsHealthReport run_bbs_health_check(const fs::path& root,const std::function<bo
         auto key=load_portable_board_key(root);add(result,key?State::ok:State::needs_attention,"Portable board key",key?"The existing portable board key and identity are valid. No key material is included in this report.":"The existing board key or identity is unavailable. Nothing was regenerated.",key?"":"Restore the matching complete Config copy.");
         std::shared_ptr<LinuxFilePayloadBindings> bindings;
         try{bindings=LinuxFilePayloadBindings::open(root);const auto deferred=bindings->deferred_records();add(result,deferred?State::needs_attention:State::ok,"Copy-recovery file records",deferred?std::to_string(deferred)+" unresolved file records remain preserved.":"Authenticated file records belong to this folder. Payload contents were not rehashed.",deferred?"Review preserved file-operation evidence and run explicit Prepare when appropriate.":"");}
-        catch(...){add(result,State::needs_attention,"Copy-recovery file records","File records are missing, invalid or belong to a copied/restored folder. No map was created or repaired.","Use Prepare for a complete copied/restored board. Restore missing matching files first; a pending compaction requires verified Restore first.");}
+        catch(const FilePreparationRequired& issue){
+            using Reason=FilePreparationRequired::Reason;
+            const char* detail="The board folder identity changed.";
+            switch(issue.reason){
+            case Reason::device_changed:
+                detail="The device number changed. The recorded folder path, inode and creation time match. FreeBSD can renumber devices at boot. A disk copy could also match.";
+                break;
+            case Reason::path_changed:detail="The board path differs from the saved path.";break;
+            case Reason::restored_core:detail="A core restore requires file verification.";break;
+            case Reason::directory_changed:break;
+            }
+            add(result,State::needs_attention,"Copy-recovery file records",detail,
+                "Verify the intended disk and board folder. If unsure, leave the BBS stopped. Otherwise use Prepare Copied Files... in Backup & Restore. Review unresolved files before Start.");
+        }
+        catch(...){
+            struct stat entry{};
+            const bool missing=fstatat(config.get(),"file-identities-linux.v1",&entry,AT_SYMLINK_NOFOLLOW)<0&&errno==ENOENT;
+            add(result,State::needs_attention,"Copy-recovery file records",
+                missing?"The file identity map is missing.":"SFX could not verify the file identity map.",
+                "Keep the BBS stopped. Check ownership and permissions. Restore a missing or damaged map from the matching board backup.");
+        }
         const auto configured_path=[&](const std::string& value,bool directory,const char* subject){
             if(value.empty())return;
             budget();try{auto path=fs::u8path(value);if(bindings)path=bindings->resolve_path(path);else if(path.is_relative())path=root/path;
@@ -73,9 +94,32 @@ BbsHealthReport run_bbs_health_check(const fs::path& root,const std::function<bo
         bool sidecar=false;
         for(const auto* name:{"sfx.db-wal","sfx.db-journal"}){struct stat info{};if(fstatat(data.get(),name,&info,AT_SYMLINK_NOFOLLOW)==0){if(!S_ISREG(info.st_mode)||info.st_size!=0)sidecar=true;}else if(errno!=ENOENT)sidecar=true;}
         if(sidecar){add(result,State::could_not_check,"Database integrity","Retained SQLite WAL or journal data prevents a complete immutable main-file diagnosis.","Preserve all Data files. Recover a consistent database before retrying; do not delete sidecars.");save(result,root);return result;}
-        sqlite3* raw{};const auto uri="file:/proc/self/fd/"+std::to_string(database.get())+"?mode=ro&immutable=1";
-        const auto opened=sqlite3_open_v2(uri.c_str(),&raw,SQLITE_OPEN_READONLY|SQLITE_OPEN_URI,nullptr);std::unique_ptr<sqlite3,decltype(&sqlite3_close_v2)> db(raw,sqlite3_close_v2);
+        sqlite3* raw{};
+#if defined(__FreeBSD__)
+        // A standard FreeBSD install has no Linux procfs descriptor paths.
+        // Keep the private directory and main file pinned. Encode URI metacharacters
+        // and reject symlinks even when SQLite reopens the checked name.
+        std::string uri="file:";
+        const auto db_path=root/"data/sfx.db";
+        for(const unsigned char ch:db_path.native()){
+            constexpr char digits[]="0123456789ABCDEF";
+            if(ch=='/'||ch=='-'||ch=='_'||ch=='.'||(ch>='a'&&ch<='z')||
+               (ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9'))uri+=static_cast<char>(ch);
+            else {uri+='%';uri+=digits[ch>>4];uri+=digits[ch&15];}
+        }
+        uri+="?mode=ro&immutable=1";
+        const auto opened=sqlite3_open_v2(uri.c_str(),&raw,SQLITE_OPEN_READONLY|SQLITE_OPEN_URI|SQLITE_OPEN_NOFOLLOW,nullptr);
+#else
+        const auto uri="file:/proc/self/fd/"+std::to_string(database.get())+"?mode=ro&immutable=1";
+        const auto opened=sqlite3_open_v2(uri.c_str(),&raw,SQLITE_OPEN_READONLY|SQLITE_OPEN_URI,nullptr);
+#endif
+        std::unique_ptr<sqlite3,decltype(&sqlite3_close_v2)> db(raw,sqlite3_close_v2);
         require(opened==SQLITE_OK&&raw&&sqlite3_db_readonly(raw,"main")==1,"health_readonly_database_unavailable");
+#if defined(__FreeBSD__)
+        struct stat reopened{};
+        require(fstatat(data.get(),"sfx.db",&reopened,AT_SYMLINK_NOFOLLOW)==0&&same_object(stamp,reopened),
+                "health_database_changed");
+#endif
         require(sqlite3_exec(raw,"PRAGMA query_only=ON;PRAGMA trusted_schema=OFF;PRAGMA temp_store=MEMORY;BEGIN",nullptr,nullptr,nullptr)==SQLITE_OK,"health_readonly_transaction_unavailable");
         struct Budget {const std::function<bool()>& cancelled;std::chrono::steady_clock::time_point end;} progress{cancelled,deadline};
         sqlite3_progress_handler(raw,1000,[](void* context){const auto& b=*static_cast<Budget*>(context);return int(std::chrono::steady_clock::now()>=b.end||(b.cancelled&&b.cancelled()));},&progress);

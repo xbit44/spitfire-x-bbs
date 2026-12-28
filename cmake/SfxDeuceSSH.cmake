@@ -47,7 +47,7 @@ endif()
 add_custom_command(OUTPUT "${SFX_OPENSSL_BUILD}/libcrypto.lib" "${SFX_OPENSSL_BUILD}/libssl.lib"
     COMMAND ${SFX_OPENSSL_COMMAND} -Mode Build
     DEPENDS "${SFX_OPENSSL_STAMP}" "${SFX_OPENSSL_ARCHIVE}" "${SFX_OPENSSL_BUILD_SCRIPT}"
-    COMMENT "Building pinned OpenSSL 3.5.9 private static crypto/TLS (MSVC Win32 /MT)"
+    COMMENT "Building pinned OpenSSL 3.5.10 private static crypto/TLS (MSVC Win32 /MT)"
     VERBATIM)
 add_custom_target(sfx_openssl_crypto_build DEPENDS "${SFX_OPENSSL_BUILD}/libcrypto.lib" "${SFX_OPENSSL_BUILD}/libssl.lib")
 set(OPENSSL_USE_STATIC_LIBS TRUE)
@@ -70,7 +70,7 @@ set_target_properties(OpenSSL::SSL PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${SFX_OPENSSL_SDK}/include"
     INTERFACE_LINK_LIBRARIES "OpenSSL::Crypto;ws2_32;crypt32")
 add_dependencies(OpenSSL::SSL sfx_openssl_crypto_build)
-find_package(OpenSSL 3.5.9 EXACT REQUIRED)
+find_package(OpenSSL 3.5.10 EXACT REQUIRED)
 set(DEUCESSH_CRYPTO_BACKEND OpenSSL CACHE STRING "SFX SSH backend" FORCE)
 set(DEUCESSH_BUILD_STATIC ON CACHE BOOL "SFX static SSH library" FORCE)
 set(DEUCESSH_BUILD_SHARED OFF CACHE BOOL "No SSH DLL boundary" FORCE)
@@ -82,7 +82,7 @@ target_link_libraries(deucessh_static INTERFACE OpenSSL::Crypto ws2_32 advapi32 
 add_executable(sfx_ssh_bounds_tests EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/test/platform/ssh_bounds_tests.c")
 set_property(TARGET sfx_ssh_bounds_tests PROPERTY C_STANDARD 17)
 set_property(TARGET sfx_ssh_bounds_tests PROPERTY C_STANDARD_REQUIRED ON)
-target_include_directories(sfx_ssh_bounds_tests BEFORE PRIVATE "${SFX_DEUCESSH_OVERLAY}/win32" "${SFX_DEUCESSH_OVERLAY}" "${SFX_OPENSSL_SDK}/include")
+target_include_directories(sfx_ssh_bounds_tests BEFORE PRIVATE "${SFX_DEUCESSH_OVERLAY}" "${SFX_OPENSSL_SDK}/include")
 target_compile_options(sfx_ssh_bounds_tests PRIVATE /experimental:c11atomics)
 target_compile_definitions(sfx_ssh_bounds_tests PRIVATE WINVER=0x0601 _WIN32_WINNT=0x0601)
 target_link_libraries(sfx_ssh_bounds_tests PRIVATE deucessh_static)

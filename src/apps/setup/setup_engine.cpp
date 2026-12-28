@@ -29,6 +29,7 @@
 #include <sddl.h>
 #include <algorithm>
 #include <array>
+#include "../news_locations.hpp"
 #include <cstring>
 #include <limits>
 #include <map>
@@ -86,7 +87,7 @@ std::array<std::vector<std::uint8_t>, current_program_count> payload() {
     require(sha256(result[dos_launcher_program_index])=="C12F491B4B9EB5FE8C713DD0A33BC29F217C1E40FC3017006F90DF8B2DABEF10","setup_dos_launcher_not_exact");
     require(sha256(result[5])=="F6C7E6079AA68F3C10A902A8CC90257C8F0BA158FCEEC76EDA0C9E2CBB7DFB91","setup_message_helper_not_approved");
     require(sha256(result[6])=="D813790C72BA1EDDA5F2E920719798E05A0DF4D722C2E557A32A1678C800F998","setup_packet_helper_not_exact");
-    require(sha256(result[file_transfer_program_index])=="45CF54C2B1E1F5E039F174734F6C5313260EA785AAFEB469EB8D023709275A54","setup_general_file_helper_not_exact");
+    require(sha256(result[file_transfer_program_index])=="97864913F6C8AE3C6EB81D22C35E726394C9BA0830FE35AD7079DD905D1E3665","setup_general_file_helper_not_exact");
     for (std::size_t index = 0; index != result.size(); ++index) {
         const auto& program = result[index];
         require(program.size() > sizeof(IMAGE_DOS_HEADER), "setup_program_header_missing");
@@ -1068,7 +1069,8 @@ void install_programs(const Plan& plan, const std::wstring& owner, Channel& chan
         // Collect only protected same-owner history for this native volume and
         // exact recorded path. Available registrations always retain priority.
         std::vector<Receipt> obsolete;
-        bool retained_history = false;
+        std::wstring news_report;
+    bool retained_history = false;
         for (const auto& record : registered_installations({}, true, previous.root)) {
             const auto& old = record.receipt;
             if (old.id == previous.id || _wcsicmp(old.root.c_str(), previous.root.c_str())) continue;
@@ -1223,6 +1225,8 @@ void install_programs(const Plan& plan, const std::wstring& owner, Channel& chan
     create_file(backup / L"receipt.recovery", encode_receipt(previous), structural.get());
     auto incomplete = previous; incomplete.committed = false;
     replace_receipt(previous, incomplete); // Survives process loss before either replacement.
+    std::array<NewsRefresh,36> news_changes{};
+    std::size_t news_count=0;
     Receipt current;
     std::unique_ptr<platform::win32::ClamAvRetirement> retirement;
     bool created_tools = false;
@@ -1268,17 +1272,49 @@ void install_programs(const Plan& plan, const std::wstring& owner, Channel& chan
         carry_portable_dos_input(plan.root,owner);
         current = inspect_generation(plan.root, owner, previous.id, previous.generation + 1, true, current_program_count, true);
         current.door_component=previous.door_component;
-        channel.send("VERIFY-FTN"); channel.await_initialized();
+        channel.send("VERIFY-FTN");
+        news_install::Locations folders;
+        news_install::add(folders,"NewsWire-X-RSS");
+        for(;;){
+            const auto packet=channel.receive();
+            if(packet=="READY")break;
+            if(packet=="BUSY")continue;
+            require(packet.rfind("NEWS-DIR ",0)==0 && news_install::valid(packet.substr(9)),
+                    "setup_ordinary_initialization_failed");
+            news_install::add(folders,packet.substr(9));
+        }
+        require(!folders.review,"setup_invalid_news_directory");
         seed_door_ini(plan.root,owner);
         if(!component_location.image.empty()){channel.send("DOS-COMPONENT");component=DoorComponentChange::prepare(component_location,current,resource(240),door_component_policy(),component_sd.get());current.door_component=component->identity();}
         if(platform::win32::windows7_no_av())retirement=platform::win32::ClamAvRetirement::prepare(plan.root,owner,previous.id);
-        for(const auto& asset:starter_door_assets) {
-            if(std::wstring_view(asset.filename)==L"Doors/SFXGuess32/SFXGuess32.exe") {
-                refresh_stock_guess(plan.root,owner,{asset.filename,resource(asset.resource_id),asset.sha256});
-                break;
+        // The short standalone path is eligible without a saved definition
+        // only when its executable is known. Never scan unrelated Doors.
+        const bool short_alias=std::none_of(folders.dirs.begin(),folders.dirs.end(),
+            [](const auto& d){return news_install::key(d)=="newswire";});
+        if(short_alias)folders.dirs.push_back("newswire");
+        for(const auto& folder:folders.dirs){
+            for(bool exe:{true,false}){
+                const std::wstring_view path=exe?L"Doors/NewsWire-X-RSS/NewsWire-X-RSS.exe":
+                                                    L"Doors/NewsWire-X-RSS/config/cacert.pem";
+                const auto asset=std::find_if(std::begin(starter_door_assets),std::end(starter_door_assets),
+                    [path](const auto& item){return path==item.filename;});
+                require(asset!=std::end(starter_door_assets),"news_payload_invalid");
+                const auto status=refresh_stock_news(plan.root,owner,folder,
+                    {asset->filename,resource(asset->resource_id),asset->sha256},news_changes.at(news_count++));
+                const bool inferred=short_alias&&folder=="newswire";
+                if(inferred&&exe&&status==NewsResult::missing)break;
+                const auto action=status==NewsResult::updated?"UPDATED":status==NewsResult::current?"CURRENT":
+                                  status==NewsResult::custom?"CUSTOM":"ABSENT";
+                channel.send(std::string(exe?"NEWS-":"TRUST-")+action+" "+folder);
+                if(inferred&&exe&&status==NewsResult::custom)break;
             }
         }
     } catch (...) {
+        bool restored_news=true;
+        while(news_count){
+            try{news_changes[--news_count].restore();}catch(...){restored_news=false;}
+        }
+        require(restored_news,"setup_news_rollback_incomplete");
         try{channel.send("ROLLBACK-PROGRAMS");}catch(...){} // reporting cannot block rollback
         if(component){component->rollback();component.reset();}
         else if(!component_location.image.empty())DoorComponentChange::recover(component_location,component_sd.get(),component_generation_committed);
@@ -1325,6 +1361,7 @@ void install_programs(const Plan& plan, const std::wstring& owner, Channel& chan
     // an already-committed new receipt. The complete verified pair stays put;
     // an unreadable/uncommitted receipt continues to refuse ordinary startup.
     replace_receipt(incomplete, current);
+    for(std::size_t i=0;i<news_count;++i)news_changes[i].commit();
     if(component)component->commit();
     if(retirement)retirement->retire();
     // The exact current transaction is eligible only after verified commit.
@@ -1626,6 +1663,7 @@ bool execute(const Plan& plan, const Options& options, HWND window, Progress out
     auto last_busy = GetTickCount64();
     const auto tick = [&] { channel.tick(); if (GetTickCount64() - last_busy > 1000) {
         channel.send("BUSY"); last_busy = GetTickCount64(); } };
+    std::wstring news_report;
     bool retained_history = false;
     for (;;) {
         const auto message = channel.receive();
@@ -1732,6 +1770,9 @@ bool execute(const Plan& plan, const Options& options, HWND window, Progress out
                 const auto snapshot=platform::win32::refresh_portable_file_snapshot(plan.root,who);
                 if(!snapshot.published||snapshot.deferred)progress(L"Some file identities could not be verified. Files and earlier proofs were preserved for review; BBS Health Check can diagnose affected paths.");
             }
+            const auto locations=news_install::read(plan.root);
+            for(const auto& folder:locations.dirs)channel.send("NEWS-DIR "+folder);
+            if(locations.review)news_report+=L"\nCheck the NewsWire-X RSS path. Some Door settings could not be resolved.";
             channel.send("READY");
         } else if (message == "CLAMAV-VERIFIED") {
             clamav_engine_verified=true;
@@ -1757,6 +1798,22 @@ bool execute(const Plan& plan, const Options& options, HWND window, Progress out
         else if(message=="VERIFY-PROGRAMS")progress(L"Verifying replaced programs and installation receipt");
         else if(message=="DOS-COMPONENT")progress(L"Verifying the shared SFX DOS driver in Windows System32");
         else if(message=="DOS-RETAINED")progress(L"Shared DOS driver retained: pre-existing, still shared, changed, or in use");
+        else if(message.rfind("NEWS-",0)==0||message.rfind("TRUST-",0)==0){
+            const auto space=message.find(' ');
+            require(space!=message.npos&&news_install::valid(message.substr(space+1)),"invalid_news_status");
+            const auto tag=message.substr(0,space);
+            const auto folder=wide(message.substr(space+1));
+            news_report+=L"\nDoors\\"+folder+L" - ";
+            if(tag=="NEWS-UPDATED")news_report+=L"NewsWire-X RSS program updated.";
+            else if(tag=="TRUST-UPDATED")news_report+=L"NewsWire-X RSS CA bundle updated.";
+            else if(tag=="NEWS-CURRENT")news_report+=L"NewsWire-X RSS program already current.";
+            else if(tag=="TRUST-CURRENT")news_report+=L"CA bundle already current.";
+            else if(tag=="NEWS-CUSTOM")news_report+=L"Nonstock program kept. Verify its TLS security fix before use.";
+            else if(tag=="TRUST-CUSTOM")news_report+=L"Nonstock cacert.pem kept. Review trust before use.";
+            else if(tag=="NEWS-ABSENT")news_report+=L"NewsWire-X RSS program absent. Left removed.";
+            else if(tag=="TRUST-ABSENT")news_report+=L"cacert.pem absent. Check trust before use.";
+            else require(false,"invalid_news_status");
+        }
         else if(message=="ROLLBACK-PROGRAMS")progress(L"Update interrupted: restoring protected programs before finishing");
         else if (message == "COMMITTED" || message == "REMOVED") {
             // The peer is still alive until it acknowledges this receipt of completion.
@@ -1786,7 +1843,7 @@ bool execute(const Plan& plan, const Options& options, HWND window, Progress out
                         progress(L"Update committed and verified. Final recovery or backup checks did not finish. Keep the remaining recovery and backup files; review them before another update.");return true;
                     }
                 }
-                const auto complete_text=completion_text(plan,options);
+                const auto complete_text=completion_text(plan,options)+news_report;
                 if(platform::win32::windows7_no_av()){
                     progress(complete_text);
                 }else if(retain_existing_clamav||clamav_install_failed){

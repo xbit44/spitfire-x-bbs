@@ -19,7 +19,7 @@ namespace app=application;
 namespace inst=platform::win32::installation;
 using inst::Handle;using inst::Path;using inst::require;
 using file_transfer_detail::Direction;
-constexpr char file_helper_sha[]="45CF54C2B1E1F5E039F174734F6C5313260EA785AAFEB469EB8D023709275A54";
+constexpr char file_helper_sha[]="97864913F6C8AE3C6EB81D22C35E726394C9BA0830FE35AD7079DD905D1E3665";
 struct Socket {SOCKET value{INVALID_SOCKET};~Socket(){if(value!=INVALID_SOCKET)closesocket(value);}};
 struct Attributes {std::vector<unsigned char> bytes;LPPROC_THREAD_ATTRIBUTE_LIST list{};~Attributes(){if(list)DeleteProcThreadAttributeList(list);}};
 using Child=OwnedTransferChild;

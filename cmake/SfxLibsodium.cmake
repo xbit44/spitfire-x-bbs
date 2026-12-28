@@ -73,6 +73,7 @@ else()
         BINARY_DIR "${SFX_LIBSODIUM_BUILD}"
         CONFIGURE_COMMAND
             ${CMAKE_COMMAND} -E env "CC=${SFX_CONFIGURE_CC}"
+            "CPPFLAGS=-ffile-prefix-map=${SFX_LIBSODIUM_ROOT}/source=libsodium"
             "${SFX_LIBSODIUM_ROOT}/source/configure"
             --disable-shared
             --enable-static

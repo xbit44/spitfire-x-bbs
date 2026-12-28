@@ -95,6 +95,29 @@ void durable_cleanup() {
             request.total_authenticated_seconds == first.total_authenticated_seconds && request.outcome == first.outcome,
             "retry preserves every request field despite advancing clock");
     }
+    {
+        test::FakeAccountStorage accounts;
+        test::FakeClock clock;
+        auto health=std::make_shared<app::CallerCleanupHealth>();
+        app::DurableSessionCleanup guard(accounts,clock,id(1),id(2),clock.wall_seconds,health);
+        guard.confirm_started();
+        accounts.mutation_result.status={app::StorageErrorCode::full,"fixture"};
+        require(!guard.finalize(9,app::SessionOutcomeCode::normal),"full disk retains the caller");
+        require(!guard.retry_held_finalization(id(3)),"another session cannot retry");
+        require(!guard.retry_held_finalization(id(1)),"a second full write retains quarantine");
+        clock.advance(5000);
+        accounts.mutation_result={};
+        require(guard.retry_held_finalization(id(1)) && guard.retry_held_finalization(id(1)),
+                "recovery retry is idempotent");
+        require(health->failed.load() && accounts.finalize_requests.size()==3,
+                "old assignment stays sealed and publication retry cannot charge twice");
+        const auto& original=accounts.finalize_requests.front();
+        const auto& recovered=accounts.finalize_requests.back();
+        require(original.audit_event_id==recovered.audit_event_id &&
+                original.completed_utc_seconds==recovered.completed_utc_seconds &&
+                original.total_authenticated_seconds==recovered.total_authenticated_seconds &&
+                original.outcome==recovered.outcome,"recovery preserves the original request");
+    }
     for (bool confirmed : {false, true}) {
         test::FakeAccountStorage accounts;
         test::FakeClock clock;
@@ -206,6 +229,11 @@ void assignment_lifetime() {
         old->encrypted_transport_established();
         return true;
     });
+    require(old->live_interaction(), "initial caller is live");
+    old->finish_interaction();
+    old->finish_interaction();
+    require(!old->live_interaction() && !old->stopping.load(),
+        "finishing interaction is idempotent and distinct from cancellation");
     require(old->retire(true), "clean retirement releases after reset");
     require(old->identity().generation == 1 && old->identity().runtime_epoch == id(20),
         "connection assignment identity stays immutable even after lease release");

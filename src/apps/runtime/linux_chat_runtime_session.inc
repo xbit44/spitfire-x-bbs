@@ -45,7 +45,7 @@ std::function<std::optional<app::MenuDoorCommands>(app::MenuId)> primary_door_co
 std::function<std::optional<std::string>(const app::MenuDoorSelection&)> primary_door_launch;
 chat_ports.read=[&]{struct Restore{MenuModalStream& stream;~Restore(){stream.preserve_poll_timeouts(false);}}restore{guarded};
     guarded.preserve_poll_timeouts(true);return terminal.read_editor_byte();};
-chat_ports.write=[&](std::string_view text){return write_all(guarded,text);};
+chat_ports.write=[&](std::string_view text){return write_all(guarded,caller.encoding.text(text));};
 chat_ports.now=[&]{return clock.monotonic_millis();};chat_ports.refresh=chat_refresh;
 chat_ports.take_idle_warning=[&]{
     const bool pending=caller.idle_warning_pending;

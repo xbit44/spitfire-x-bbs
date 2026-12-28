@@ -90,8 +90,10 @@ NativeFileIntakeOutcome LinuxFileIntake::finish(std::string_view filename,bool c
         if(deleted){record_.state=app::FileIntakeState::deleted;outcome_.state=record_.state;outcome_.detail="Detected upload deleted.";}
         else{outcome_.state=app::FileIntakeState::held;outcome_.detail="Payload deleted; journal reconciliation required.";}
     }else if(record_.state==app::FileIntakeState::ready)outcome_.detail="Ready for addition.";
-    else if(record_.scan.verdict==app::FileScanVerdict::clean)outcome_.detail="Scan clean; file not added: upload policy, size or content validation failed. Private copy retained.";
-    else outcome_.detail="File not added: "+app::sanitize_file_text(record_.scan.detail,240,false)+" Private copy retained.";
+    else if(record_.scan.verdict==app::FileScanVerdict::clean)outcome_.detail="Scan clean; file not added: upload policy, size or content validation failed. Held for Sysop review.";
+    else if(record_.scan.verdict==app::FileScanVerdict::not_scanned)outcome_.detail="File not added. Held for Sysop review.";
+    else if(record_.scan.verdict==app::FileScanVerdict::detected)outcome_.detail="Detection reported. File not added. Held for Sysop review.";
+    else outcome_.detail="Scan could not finish. File not added. Held for Sysop review.";
     return outcome_;
 }
 NativeFileIntakeOutcome LinuxFileIntake::accept(const std::filesystem::path& installation,
@@ -103,11 +105,11 @@ NativeFileIntakeOutcome LinuxFileIntake::accept(const std::filesystem::path& ins
     const auto found=std::find_if(config.value->areas.begin(),config.value->areas.end(),[this](const auto& a){return a.area.id==record_.placement_area;});
     if(found==config.value->areas.end()||found->area.revision!=record_.placement_revision)return hold("Upload destination changed; held for Sysop review.");
     const auto configured=std::filesystem::u8path(found->storage_path);
-    if(staging_.path()!=installation/"data/fileintake")return hold("Upload staging context changed; held privately.");
+    if(staging_.path()!=installation/"data/fileintake")return hold("Upload staging context changed. Held for Sysop review.");
     const auto expected=staging_.resolve_path(configured);
     if(expected!=destination.path())return hold("Upload destination identity mismatch; held for Sysop review.");
     const auto prepared=storage_.prepare_file_intake(actor_,record_.operation,descriptions,sysop_only);
-    if(!prepared||!prepared.value)return hold(record_.private_submission?"Upload requires Sysop review; held privately.":"Upload metadata or filename unavailable; held for Sysop review.");
+    if(!prepared||!prepared.value)return hold(record_.private_submission?"Upload requires Sysop review. Held for Sysop review.":"Upload metadata or filename unavailable; held for Sysop review.");
     record_=*prepared.value;std::optional<FilePayloadLease> copied;app::FilePayloadIdentity placed;
     try{
         boundary(FileIntakeBoundary::before_placement);

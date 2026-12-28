@@ -17,6 +17,10 @@ bool present_file_transfer_text(ICallerTerminal&, std::string_view identity,
                                 const std::vector<std::string>& lines, MessageEditorDimensions);
 std::string_view file_transfer_text_handoff(bool ansi) noexcept;
 bool present_file_login_scan_question(ICallerTerminal&, bool ansi);
+enum class FilePreview { none, text, zip };
+FilePreview file_preview(std::string_view name);
+TerminalOutcome present_file_preview(ICallerTerminal&, const TerminalDisplayProgram&, unsigned rows);
+bool present_file_notice(ICallerTerminal&, std::string_view text, MessageEditorDimensions);
 struct FileDetailView {
     std::string filename, area, added, uploader, description;
     std::uint64_t bytes{}, downloads{};
@@ -44,6 +48,7 @@ struct FileListPage {
     bool previous{}, next{}, tag{}, sort{}, jump{};
     bool numbered{true}; // group/area selectors retain their explicit numbers
     bool sysop_delete{};
+    bool archive_members{};
 };
 enum class FileListAction : std::uint8_t { cancel, open, tag, previous, next, sort, jump, failed, sysop_delete };
 struct FileListChoice {

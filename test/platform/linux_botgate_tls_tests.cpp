@@ -91,6 +91,9 @@ net::Result fixture(Case mode){
 int main(){try{
     require(geteuid()!=0,"unprivileged test required");unsigned checks{};
     const auto check=[&](bool value,const char* message){++checks;require(value,message);};
+    std::atomic<bool> ready{false};
+    const auto credentials=net::get("https://fixture@127.0.0.1:1/",ready,{});
+    check(!credentials.bytes && credentials.error=="feed_https_url_credentials_refused","URL credentials refused before connection");
     const auto good=fixture(Case::good);check(good.bytes&&*good.bytes=="1.2.3.4\n"&&good.certificate_result==0,"actual pinned TLS client accepts verified fixture");
     check(fixture(Case::expired).error=="feed_tls_certificate_date_invalid_check_clock","expired certificate refused");
     const auto wrong=fixture(Case::wrong);

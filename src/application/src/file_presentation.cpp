@@ -168,6 +168,40 @@ bool present_file_login_scan_question(ICallerTerminal& terminal,bool ansi){
     style("\x1b[0m");
     return terminal.present_display({"files.login.scan.question",&program,{}})==TerminalOutcome::completed;
 }
+// The filename chooses the shortcut. Always validate the bytes separately.
+FilePreview file_preview(std::string_view name){
+    const auto dot=name.rfind('.');
+    if(dot==name.npos)return FilePreview::none;
+    const auto ext=file_case_key(name.substr(dot));
+    if(ext==".zip")return FilePreview::zip;
+    for(const auto suffix:{".txt",".diz",".nfo",".ans",".asc",".ansi",".md",".log",".lst",".bbs",".faq"})
+        if(ext==suffix)return FilePreview::text;
+    return FilePreview::none;
+}
+
+namespace {
+TerminalOutcome viewer_return(ICallerTerminal& terminal){
+    const auto result=terminal.read_key({"files.viewer.return","[Enter/Q] Return: ",{'Q'},'Q',false,true});
+    return result.has_key()?TerminalOutcome::completed:result.outcome;
+}
+}
+TerminalOutcome present_file_preview(ICallerTerminal& terminal,const TerminalDisplayProgram& program,unsigned rows){
+    const auto clear=terminal.clear_screen();
+    if(clear!=TerminalOutcome::completed)return clear;
+    TerminalDisplayPresentationRequest request{"files.viewer.content",&program,
+        {true,static_cast<std::uint16_t>(std::clamp<unsigned>(rows>1?rows-1:24,10,24))}};
+    request.report_paging_stop=true;
+    const auto outcome=terminal.present_display(request);
+    if(outcome!=TerminalOutcome::completed)return outcome;
+    return viewer_return(terminal);
+}
+
+bool present_file_notice(ICallerTerminal& terminal,std::string_view text,MessageEditorDimensions size){
+    if(!present_file_text(terminal,"files.viewer.notice",text,size.columns,size.rows))return false;
+    const auto outcome=viewer_return(terminal);
+    return outcome==TerminalOutcome::completed||outcome==TerminalOutcome::cancelled;
+}
+
 std::optional<TerminalDisplayProgram> prepare_file_view(std::string_view bytes,bool ansi){
     if(bytes.size()>kMessageSourceBytes)return {};
     if(bytes.find('\x1b')!=std::string_view::npos){
@@ -206,6 +240,7 @@ FileListChoice row_choice(const FileListPage& page,std::size_t row,FileListActio
 FileListChoice command(const FileListPage& page,char key,std::size_t selected){
     switch(key){
     case 'Q':return {FileListAction::cancel};
+    case 'V':if(page.archive_members&&!page.rows.empty())return row_choice(page,selected,FileListAction::open);break;
     case 'N':if(page.next)return {FileListAction::next};break;
     case 'P':if(page.previous)return {FileListAction::previous};break;
     case 'S':if(page.sort)return {FileListAction::sort};break;
@@ -216,6 +251,10 @@ FileListChoice command(const FileListPage& page,char key,std::size_t selected){
 std::string options(const FileListPage& page,bool ansi){
     std::string result;
     const auto add=[&](char key,const char* label){if(!result.empty())result+="  ";result+=file_option(key,label,ansi);};
+    if(page.archive_members&&!page.rows.empty()){
+        add('V',"View");
+        result+=ansi?"  \x1b[0;37;40m[\x1b[1;37;40mEnter\x1b[0;37;40m] View":"  [Enter] View";
+    }
     if(page.tag)add('T',"Tag");
     if(page.sort)add('S',"Sort");
     if(page.jump)add('J',"Find");
@@ -226,7 +265,7 @@ FileListChoice plain(const FileListPorts& p,const FileListPage& page,std::size_t
     const bool compact=!page.numbered&&page.title.empty()&&page.context.empty();
     std::string text;if(!page.title.empty())text+=page.title+"\n";if(!page.context.empty())text+=page.context+"\n";text+=(page.numbered||compact?"":"  ")+page.columns+"\n";
     if(compact)text+=std::string(79,'-')+"\n";
-    for(std::size_t n=0;n<page.rows.size();++n){const auto& row=page.rows[n];text+=(page.numbered?std::to_string(row.number)+" ":n==selected?"> ":"  ")+row.text+"\n";}
+    for(std::size_t n=0;n<page.rows.size();++n){const auto& row=page.rows[n];text+=(page.numbered?(page.archive_members?(n==selected?"> ":"  "):std::string{})+std::to_string(row.number)+" ":n==selected?"> ":"  ")+row.text+"\n";}
     if(page.rows.empty())text+="No eligible entries.\n";
     if(!page.notice.empty())text+=page.notice+"\n";
     if(compact)text+=std::string(79,'-')+"\n";
@@ -238,7 +277,7 @@ FileListChoice plain(const FileListPorts& p,const FileListPage& page,std::size_t
         if(!p.live())return {};
         const auto input=p.terminal.read_visible({"files.list.choice",options(page,false)+(page.numbered?" or number: ":" - Filename or command: "),page.numbered?8u:128u,EmptyInputPolicy::use_default,{},true});
         if(input.outcome==TerminalOutcome::cancelled)return {FileListAction::cancel};
-        if(input.outcome==TerminalOutcome::empty)return !page.numbered&&!page.rows.empty()?row_choice(page,selected,FileListAction::open):FileListChoice{FileListAction::cancel};
+        if(input.outcome==TerminalOutcome::empty)return (!page.numbered||page.archive_members)&&!page.rows.empty()?row_choice(page,selected,FileListAction::open):FileListChoice{FileListAction::cancel};
         if(!input.has_value())return {};
         if(!p.live())return {};
         if(!page.numbered){
@@ -300,7 +339,7 @@ FileListChoice choose_file_row(const FileListPorts& p,const FileListPage& page,s
         else line(rows-3,page.notice,"\x1b[0;37;40m");
         line(rows-(compact?1:2),"Arrows: select - PgUp/PgDn: page - Home/End: first/last row","\x1b[0;37;40m");
         frame[rows-(compact?1:2)]=options(page,true);
-        if(page.numbered)line(rows,"Enter: open   Number: "+digits,"\x1b[0;37;40m");
+        if(page.numbered)line(rows,(page.archive_members?"Number: ":"Enter: open   Number: ")+digits,"\x1b[0;37;40m");
         const bool full=rendered.size()!=frame.size() || rendered_columns!=size.columns;
         std::string update=full?"\x1b[0;37;40m\x1b[2J":"";
         for(std::size_t i=0;i<frame.size();++i){
@@ -308,6 +347,7 @@ FileListChoice choose_file_row(const FileListPorts& p,const FileListPage& page,s
                 update+="\x1b["+std::to_string(i+1)+";1H"+frame[i]+"\x1b[0;37;40m\x1b[K";
         }
         if(!update.empty()){
+            if(page.archive_members)update+="\x1b["+std::to_string(rows)+";"+std::to_string(9+digits.size())+"H";
             if(!p.write(update))return {};
             const auto end=std::min<std::size_t>(top+height,page.rows.size());
             if(p.emitted && end>top && (emitted_top!=top || emitted_height!=height) &&

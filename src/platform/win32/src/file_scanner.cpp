@@ -1,6 +1,7 @@
 #include "sfx/platform/win32/file_scanner.hpp"
 #include "sfx/platform/win32/clamav_resources.hpp"
 #include "sfx/platform/win32/installation_security.hpp"
+#include "sfx/archive/file_zip.hpp"
 #include <algorithm>
 #include <array>
 
@@ -150,8 +151,16 @@ NativeFileScanResult WindowsFileScanner::scan(FilePayloadLease& input,const File
         if(cancelled&&cancelled()){result.result={app::FileScanVerdict::incomplete,{},"Scan cancelled before launch"};return result;}
         const auto original=input.identity();require(original.bytes<=maximum,"scan_input_exceeds_limit");
         const auto expanded=std::min<std::uint64_t>(maximum*4,app::kMaximumCallerFileBytes);
+        const archive::FileZipSource source{original.bytes,[&](auto at,auto count){return input.read(at,count);},
+            [&]{return (cancelled&&cancelled())||GetTickCount64()-start>=deadline;}};
+        const auto budget=archive::check_file_zip_scan_limits(source,maximum,expanded);
+        require(!(cancelled&&cancelled()),"scan_admission_cancelled");
+        const auto elapsed_before_gate=GetTickCount64()-start;
+        require(elapsed_before_gate<deadline,"scan_copy_timeout");
+        require(budget.error!=archive::Error::limit_exceeded,"scan_zip_limit");
+        require(budget.ok(),"scan_zip_read");
         auto resources=ClamAvResourceLease::acquire(scratch,owner_,expanded*2,cancelled,
-            [&](std::uint64_t){if(activity)activity(GetTickCount64()-start);},deadline);
+            [&](std::uint64_t){if(activity)activity(GetTickCount64()-start);},deadline-static_cast<std::uint32_t>(elapsed_before_gate));
         // A received lease still owns WRITE/DELETE access after sealing. ClamAV
         // does not share that access when opening an input pathname. Keep the
         // original pinned and scan an exact private copy with a read-only lease.
@@ -230,13 +239,14 @@ NativeFileScanResult WindowsFileScanner::scan(FilePayloadLease& input,const File
         result.result=overflow?app::FileScanResult{app::FileScanVerdict::incomplete,{},"Scanner output exceeded limit"}:app::classify_clamav_scan(evidence);
     }catch(const std::exception& e){
         const std::string_view phase=e.what();result.diagnostic=phase.substr(0,5)=="scan_"&&phase.size()<80?std::string(phase):"scan_native_failure";
-        result.result={app::FileScanVerdict::error,{},"Scanner unavailable or failed; retained privately"};
+        result.result={app::FileScanVerdict::error,{},"Scanner unavailable or failed"};
+        if(phase=="scan_zip_limit")result.result={app::FileScanVerdict::incomplete,{},"ZIP exceeds configured scan limits"};
         if(phase=="scan_admission_cancelled")result.result={app::FileScanVerdict::incomplete,{},"Scan cancelled before launch"};
-        if(phase=="scan_admission_busy")result.result={app::FileScanVerdict::timeout,{},"Scanner busy; retained privately"};
+        if(phase=="scan_admission_busy")result.result={app::FileScanVerdict::timeout,{},"Scanner busy"};
         if(phase=="scan_copy_cancelled")result.result={app::FileScanVerdict::incomplete,{},"Scan cancelled before launch"};
-        if(phase=="scan_copy_timeout")result.result={app::FileScanVerdict::timeout,{},"Scan preparation timed out; retained privately"};
-    }catch(...){result.diagnostic="scan_native_failure";result.result={app::FileScanVerdict::error,{},"Scanner unavailable or failed; retained privately"};}
-    if(!result.process_reaped){result.diagnostic="scan_child_exit_unconfirmed";result.result={app::FileScanVerdict::error,{},"Scanner exit unconfirmed; retained privately"};}
+        if(phase=="scan_copy_timeout")result.result={app::FileScanVerdict::timeout,{},"Scan preparation timed out"};
+    }catch(...){result.diagnostic="scan_native_failure";result.result={app::FileScanVerdict::error,{},"Scanner unavailable or failed"};}
+    if(!result.process_reaped){result.diagnostic="scan_child_exit_unconfirmed";result.result={app::FileScanVerdict::error,{},"Scanner exit unconfirmed"};}
     result.elapsed_milliseconds=GetTickCount64()-start;return result;
 }
 } // namespace sfx::platform::win32

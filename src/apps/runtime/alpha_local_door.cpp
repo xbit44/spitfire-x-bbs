@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <memory>
 #include <ctime>
+#include <sstream>
 
 namespace sfx::apps::runtime {
 namespace {
@@ -158,6 +159,59 @@ struct DropFiles {
     std::string retained_location;
     void capture_directory(const Path& value,bool transient){directory=value;temporary=transient;directory_pin=inst::open_object(value,true,FILE_READ_ATTRIBUTES|READ_CONTROL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE);}
     void create(const Path& path,std::string_view bytes,const std::wstring& owner){auto file=std::make_unique<DropFile>();owned.push_back(std::move(file));owned.back()->create(path,std::string(bytes),owner);}
+    std::string recovered;
+    template<class Images> void reserve_node(const Images& images,const std::wstring& owner,bool is_node){
+        if(images.empty())return;
+        const auto marker=directory/L"SFXDOOR.LCK";
+        const auto busy="door_drop_file_in_use_or_existing";
+        if(is_node&&GetFileAttributesW(marker.c_str())!=INVALID_FILE_ATTRIBUTES){
+            DropFiles prior;prior.capture_directory(directory,false);
+            auto inspect=[&](const Path& p){
+                auto f=std::make_unique<DropFile>();
+                f->path=p;
+                f->file=inst::open_object(p,false,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE);
+                BY_HANDLE_FILE_INFORMATION info{};
+                require(GetFileInformationByHandle(f->file.get(),&info)&&info.nNumberOfLinks==1&&
+                    info.dwVolumeSerialNumber==inst::volume_serial(directory_pin.get()),busy);
+                f->owned=true;
+                prior.owned.push_back(std::move(f));
+            };
+            inspect(marker);
+            const auto h=prior.owned.front()->file.get();
+            char data[2048]{};DWORD size{};
+            require(ReadFile(h,data,sizeof(data),&size,nullptr)&&size&&size<sizeof(data),busy);
+            std::istringstream in(std::string(data,size));
+            std::string magic;DWORD pid{};std::uint64_t file_id{};std::size_t count{};
+            require((in>>magic>>pid>>file_id>>count)&&magic=="SFXNODE2"&&pid&&
+                    file_id==inst::file_id(h)&&count==images.size(),busy);
+            Handle process(OpenProcess(SYNCHRONIZE,FALSE,pid));
+            require(process?WaitForSingleObject(process.get(),0)==WAIT_OBJECT_0:GetLastError()==ERROR_INVALID_PARAMETER,busy);
+            for(const auto& image:images){
+                std::string name;
+                require((in>>name>>file_id)&&name==image.name&&name.find_first_of("/\\:")==name.npos,busy);
+                inspect(directory/wide(name));
+                require(inst::file_id(prior.owned.back()->file.get())==file_id,busy);
+            }
+            require((in>>std::ws).eof(),busy);
+            // Move the lock last. A partial recovery must still block launch.
+            std::reverse(prior.owned.begin(),prior.owned.end());
+            require(prior.preserve(directory,owner),busy);
+            recovered=prior.retained_location;
+        }
+        create(marker,"SFX owned drop files\r\n",owner);
+        for(const auto& image:images)create(directory/wide(image.name),
+            {reinterpret_cast<const char*>(image.bytes.data()),image.bytes.size()},owner);
+        if(!is_node)return;
+        std::ostringstream receipt;
+        receipt<<"SFXNODE2 "<<GetCurrentProcessId()<<' '<<inst::file_id(owned.front()->file.get())<<' '<<images.size()<<'\n';
+        for(std::size_t i=1;i<owned.size();++i)
+            receipt<<owned[i]->path.filename().u8string()<<' '<<inst::file_id(owned[i]->file.get())<<'\n';
+        auto writer=inst::open_object(marker,false,GENERIC_WRITE|FILE_READ_ATTRIBUTES,FILE_SHARE_READ);
+        const auto bytes=receipt.str();DWORD n{};
+        require(inst::file_id(writer.get())==inst::file_id(owned.front()->file.get())&&bytes.size()<2048&&
+            WriteFile(writer.get(),bytes.data(),static_cast<DWORD>(bytes.size()),&n,nullptr)&&
+            n==bytes.size()&&SetEndOfFile(writer.get())&&FlushFileBuffers(writer.get()),busy);
+    }
     bool finish(){
         if(!directory_pin)return true;
         auto guard=inst::open_object(directory,true,FILE_LIST_DIRECTORY|FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE);
@@ -297,8 +351,7 @@ app::DoorProgramResult run_alpha_local_door(const Path& root,const std::wstring&
         if(socket_io)sockets(parent,socket_child);
         else{input.create(owner,false);output.create(owner,true);error.create(owner,true);}
         const auto drops=app::make_door_drop_files(door.program.drop_file,drop_context(caller,door,node,drop,startup,socket_io?socket_child.value:0));require(drops.valid(),drops.diagnostic.c_str());
-        if(!drops.files.empty())files.create(drop/L"SFXDOOR.LCK","SFX owned drop files\r\n",owner);
-        for(const auto& image:drops.files)files.create(drop/wide(image.name),std::string_view(reinterpret_cast<const char*>(image.bytes.data()),image.bytes.size()),owner);
+        files.reserve_node(drops.files,owner,door.program.drop_location==app::DoorDropLocation::node);
         std::vector<HANDLE> handles;
         if(socket_io)handles.push_back(reinterpret_cast<HANDLE>(socket_child.value));
         else handles={input.child.get(),output.child.get(),error.child.get()};
@@ -371,6 +424,7 @@ app::DoorProgramResult run_alpha_local_door(const Path& root,const std::wstring&
             if(!files.retained_location.empty())result.retained_location=files.retained_location+(result.retained_location.empty()?"":"; "+result.retained_location);
         }
     }catch(...){result.cleanup_complete=false;result.work_preserved=true;}
+    if(!files.recovered.empty()){result.work_preserved=true;result.retained_location+=files.recovered;}
     return result;
 }
 } // namespace sfx::apps::runtime

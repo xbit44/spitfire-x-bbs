@@ -59,7 +59,7 @@ void begin_startup(AppState& state,StartupWork::Phase phase){
                         work.service=win32::installation::read_service_mode(root).has_value();work.success=true;
                     }
                 }else if(work.phase==StartupWork::Phase::runtime){
-                    work.success=work.runtime.launch(work.diagnostic,[&work]{return work.cancelled.load();});
+                    work.success=work.runtime.launch(work.diagnostic,[&work]{return work.cancelled.load();},window);
                     if(work.success&&!work.cancelled.load()){
                         work.status=work.runtime.status();
                         if(work.first_start&&!work.runtime.is_service_mode()&&work.status&&

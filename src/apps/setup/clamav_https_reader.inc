@@ -17,7 +17,7 @@ public:
         // Build disables proxies, auth/cookies, native/default CA fallback and
         // environment-selected TLS key logging. Bounded HTTPS-only redirects
         // retain original Setup's three-hop limit, with a narrower host list.
-        ins::require(set(CURLOPT_URL,url)&&set(CURLOPT_PROTOCOLS_STR,"https")&&
+        ins::require(sfx::adapters::http::private_download(easy_.get())&&set(CURLOPT_URL,url)&&set(CURLOPT_PROTOCOLS_STR,"https")&&
             set(CURLOPT_FOLLOWLOCATION,1L)&&set(CURLOPT_MAXREDIRS,3L)&&set(CURLOPT_REDIR_PROTOCOLS_STR,"https")&&
             set(CURLOPT_SSL_VERIFYPEER,1L)&&set(CURLOPT_SSL_VERIFYHOST,2L)&&
             set(CURLOPT_SSLVERSION,long(CURL_SSLVERSION_TLSv1_2))&&set(CURLOPT_SSL_OPTIONS,0L)&&

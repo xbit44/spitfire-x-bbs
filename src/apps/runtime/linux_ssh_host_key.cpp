@@ -1,6 +1,8 @@
 #include "linux_ssh_host_key.hpp"
 #include "sfx/platform/linux/private_files.hpp"
 #include <deucessh-algorithms.h>
+#include <array>
+#include <sodium.h>
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -27,6 +29,23 @@ bool owned(int fd, bool directory, bool private_access) {
         (directory ? S_ISDIR(info.st_mode) : S_ISREG(info.st_mode)) &&
         (info.st_mode & (private_access ? 077 : 022)) == 0 &&
         (directory || (info.st_nlink == 1 && info.st_size > 0 && info.st_size <= 16384));
+}
+// DeuceSSH freezes process-wide key registration at the first session.
+// AlphaSshBackend::acquire serializes this pin. Never retain PEM text.
+struct LoadedIdentity {
+    std::filesystem::path root;
+    std::array<unsigned char,crypto_hash_sha256_BYTES> digest{};
+};
+LoadedIdentity loaded;
+bool fingerprint(int fd, LoadedIdentity& candidate) {
+    struct stat info{};
+    if (fstat(fd,&info)!=0 || info.st_size<=0 || info.st_size>16384 || sodium_init()<0) return false;
+    std::array<unsigned char,16384> buffer{};
+    const auto n=pread(fd,buffer.data(),static_cast<std::size_t>(info.st_size),0);
+    const bool ok=n==info.st_size && crypto_hash_sha256(candidate.digest.data(),buffer.data(),
+        static_cast<unsigned long long>(info.st_size))==0;
+    sodium_memzero(buffer.data(),buffer.size());
+    return ok;
 }
 int no_password(char*, int, int, void*) { return 0; }
 using KeyStreamOperation = int (*)(std::FILE*, dssh_pem_password_cb, void*);
@@ -60,6 +79,12 @@ bool load_linux_ssh_host_key(const std::filesystem::path& root,
     struct stat existing{};
     if (fstatat(config.value, "ssh_host_ed25519.pem", &existing, AT_SYMLINK_NOFOLLOW) != 0) {
         if (errno != ENOENT) return fail("ssh_host_key_unreadable");
+        if (!loaded.root.empty()) {
+            struct stat pending_info{};
+            if (fstatat(config.value,"ssh_host_ed25519.pending",&pending_info,AT_SYMLINK_NOFOLLOW)==0)
+                return fail("ssh_host_key_pending_exists_or_unwritable");
+            return fail("ssh_host_key_missing_after_start");
+        }
         const Descriptor pending(openat(config.value, "ssh_host_ed25519.pending",
             O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
         if (pending.value < 0) return fail("ssh_host_key_pending_exists_or_unwritable");
@@ -83,9 +108,18 @@ bool load_linux_ssh_host_key(const std::filesystem::path& root,
     const Descriptor key(openat(config.value, "ssh_host_ed25519.pem",
         O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
     if (!owned(key.value, false, true)) return fail("ssh_host_key_insecure_or_unreadable");
+    LoadedIdentity candidate{root};
+    if (!fingerprint(key.value,candidate)) return fail("ssh_host_key_unreadable");
+    if (!loaded.root.empty()) {
+        if (loaded.root != root || loaded.digest != candidate.digest)
+            return fail("ssh_host_key_changed_restart_management");
+        diagnostic = "ssh_host_key_ready";
+        return true;
+    }
     ++load_attempts;
     if (!use_key_stream(key.value, "rb", sfx_dssh_ed25519_load_key_stream, no_password))
         return fail("ssh_host_key_invalid");
+    loaded = std::move(candidate);
     diagnostic = "ssh_host_key_ready";
     return true;
 }

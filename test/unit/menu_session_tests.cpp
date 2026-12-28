@@ -220,7 +220,7 @@ int main(){try {
                 check(row.text.size()<=40,"help wraps at terminal width");
         }
     }
-    check(topics==90,"Help includes Terminal Encoding, Fullscreen Editor and Review Draft");
+    check(topics==89,"Help combines Graphics and Terminal Encoding and includes, Fullscreen Editor and Review Draft");
     Fixture chat_settings("Y\rN\rL\rQ\r/G\r",true);check(app::run_menu_session(chat_settings.ports)&&chat_settings.actions==2,"DND and notice keys dispatch their operations");
     Fixture page_sysop("P\r/G\r",true);check(app::run_menu_session(page_sysop.ports)&&page_sysop.actions==1,"Page Sysop key reaches its action handler");
     Fixture help_ack("?\rMZ\r/G\r",true);

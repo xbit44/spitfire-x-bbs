@@ -46,5 +46,5 @@ NativeFileOperationOutcome LinuxFileManager::purge_held_intake(const app::FileIn
         if(boundary_)boundary_(FileManagerBoundary::before_commit);
         require(storage_.finish_file_intake_purge(actor_,request).succeeded(),"file_purge_completion_unconfirmed");
         return {true,false,true,{},"Explicit Sysop purge completed. No scan result or upload credit added."};
-    }catch(...){return {false,false,journal,{},"Purge not confirmed; unresolved objects and journal retained for explicit reconciliation."};}
+    }catch(...){return {false,false,journal,{},journal?"Purge incomplete. Review the existing journal before retrying.":"Could not verify the selection. Refresh Held Uploads and review it again."};}
 }

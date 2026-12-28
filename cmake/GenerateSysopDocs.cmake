@@ -105,7 +105,7 @@ foreach(SYSOP_INDEX RANGE 0 ${SYSOP_NOTICE_LAST})
     math(EXPR SYSOP_RESOURCE "${SYSOP_RESOURCE} + 1")
     math(EXPR SYSOP_FILES "${SYSOP_FILES} + 1")
 endforeach()
-# Fresh starter copies and upgrade docs use the same exact19 resource bodies.
+# Fresh starter copies and upgrade docs use the same pinned resources.
 string(APPEND SYSOP_ROWS "${STARTER_DOC_ROWS}")
 math(EXPR SYSOP_FILES "${SYSOP_FILES} + ${STARTER_DOC_FILES}")
 file(WRITE "${OUTPUT_DIRECTORY}/sysop_docs_payload.inc"

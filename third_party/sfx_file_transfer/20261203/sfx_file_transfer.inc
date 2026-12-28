@@ -25,7 +25,35 @@ typedef struct {
     BYTE input[4096], output[4096];
     unsigned input_at, input_size, output_size;
     BOOL sending;
+    uint64_t checked_tick;
 } sfx_file_job;
+
+/* SFX 2026-12-27: the ZMODEM decoder probes connected and cancelled for
+ * every octet. On virtual ACPI timers a precise clock read can cost more
+ * than decoding the octet. Cache only a live verdict for buffered input
+ * within the same kernel tick. Real I/O, expiry and final checks always
+ * use the original monotonic clock. Never mix the two clock timestamps. */
+static BOOL sfx_file_cancelled(void* context)
+{
+    sfx_channel* ch=(sfx_channel*)context;
+    sfx_file_job* job=(sfx_file_job*)ch->files;
+    struct timespec ts;
+    uint64_t tick,now;
+    if(ch->cancelled)return TRUE;
+    if(job->sending||job->input_at==job->input_size||job->output_size||
+       clock_gettime(CLOCK_MONOTONIC_FAST,&ts))return sfx_cancelled(ch);
+    tick=(uint64_t)ts.tv_sec*1000000000+(uint64_t)ts.tv_nsec;
+    if(tick&&tick==job->checked_tick)return FALSE;
+    now=sfx_milliseconds();
+    if(now<ch->start||now<ch->inbound||now==UINT64_MAX||
+       now-ch->start>=299000||now-ch->inbound>=59000){
+        job->checked_tick=0;
+        return sfx_cancelled(ch);
+    }
+    job->checked_tick=tick;
+    return FALSE;
+}
+static BOOL sfx_file_connected(void* context){return !sfx_file_cancelled(context);}
 
 static BOOL sfx_file_flush_bytes(sfx_channel* ch,unsigned timeout)
 {
@@ -64,11 +92,15 @@ static int sfx_file_send(void* context,BYTE byte,unsigned timeout)
 static int sfx_file_recv(void* context,unsigned timeout)
 {
     sfx_channel* ch=(sfx_channel*)context;sfx_file_job* job=(sfx_file_job*)ch->files;
-    uint64_t end=sfx_milliseconds()+(uint64_t)timeout*1000;BYTE byte;
+    uint64_t end=0;BYTE byte;
     /* Flush before ANY read/wait, including header/ACK boundaries. Prefetched
        bytes count only when consumed; the host's forwarded-input/tail proof
        still rejects unexpected trailing data. Never drain or discard it. */
-    if(sfx_cancelled(ch)||!sfx_file_flush_bytes(ch,job->zm->send_timeout))return -1;
+    if(sfx_file_cancelled(ch))return -1;
+    if(job->output_size||job->input_at==job->input_size){
+        end=sfx_milliseconds()+(uint64_t)timeout*1000;
+        if(job->output_size&&!sfx_file_flush_bytes(ch,job->zm->send_timeout))return -1;
+    }
     while(job->input_at==job->input_size){
         int ready;ssize_t n;
         if(sfx_cancelled(ch))return -1;
@@ -76,7 +108,13 @@ static int sfx_file_recv(void* context,unsigned timeout)
         if(ready<0){ch->cancelled=TRUE;return -1;}
         if(ready){
             n=recv(ch->socket,(char*)job->input,sizeof(job->input),0);
-            if(n>0){job->input_at=0;job->input_size=(unsigned)n;break;}
+            if(n>0){
+                if(sfx_cancelled(ch))return -1;
+                job->input_at=0;job->input_size=(unsigned)n;
+                job->checked_tick=0;
+                ch->inbound=sfx_milliseconds();
+                break;
+            }
             if(n==0||(errno!=EAGAIN&&errno!=EWOULDBLOCK&&errno!=EINTR)){ch->cancelled=TRUE;return -1;}
         }
         if(sfx_milliseconds()>=end)return -1;
@@ -88,7 +126,7 @@ static int sfx_file_recv(void* context,unsigned timeout)
         if(ch->initial_size<sizeof(ch->initial))ch->initial[ch->initial_size++]=byte;
         else ch->initial_overflow=TRUE;
     }
-    ch->inbound=sfx_milliseconds();return byte;
+    return byte;
 }
 static BOOL sfx_file_waiting(void* context,unsigned timeout)
 {
@@ -232,17 +270,17 @@ static int sfx_file_transfer_main(int argc,char** argv,BOOL sending)
     }
     result=sfx_new_file_at(directory,"result.txt");if(!result){close(directory);return SFX_LOCAL_IO;}
     channel.start=channel.inbound=sfx_milliseconds();channel.files=&job;job.zm=&strict;job.selected=-1;job.sending=sending;
-    zmodem_init(&strict,&channel,NULL,NULL,sfx_file_send,sfx_file_recv,sfx_connected,sfx_cancelled,sfx_file_waiting,sfx_file_flush);
+    zmodem_init(&strict,&channel,NULL,NULL,sfx_file_send,sfx_file_recv,sfx_file_connected,sfx_file_cancelled,sfx_file_waiting,sfx_file_flush);
     strict.sfx_message=TRUE;strict.sfx_files=TRUE;strict.sfx_packet_send=sending;
     strict.sfx_offer_limit=SFX_FILE_COUNT;strict.sfx_file_offer=sfx_file_offer;strict.sfx_write_allowed=sfx_file_space;
     strict.max_file_size=SFX_FILE_MAX;strict.max_errors=8;strict.recv_timeout=10;strict.send_timeout=2;strict.escape_telnet_iac=FALSE;
     strict.max_window_size=16384;strict.target_window_size=0;
     /* A finite receive frame lets senders respect the bounded decoded/SSH
        pipeline instead of interpreting transient SSH window pressure as EOF.
-       8 KiB payload remains below half the 64 KiB SSH window even with every
-       octet escaped. This is standard ZRINIT credit, not a larger host buffer.
-       Send behavior and all receipt/size/cancellation checks are unchanged. */
-    if(!sending)strict.recv_bufsize=8192;
+       SFX 2026-12-27: 16 KiB of data expands to at most 32 KiB before
+       framing, leaving room in the 64 KiB SSH window. Only ZRINIT changes.
+       Host queues, send windows and receipt checks keep their own limits. */
+    if(!sending&&protocol=='Z')strict.recv_bufsize=16384;
     for(i=0;i<job.count;++i)if(job.slot[i].cap>strict.sfx_file_cap)strict.sfx_file_cap=job.slot[i].cap;
     if(protocol!='Z'){
         batch=sending?sfx_xy_send_job(&channel,&job,protocol):sfx_xy_receive_job(&channel,&job,protocol);

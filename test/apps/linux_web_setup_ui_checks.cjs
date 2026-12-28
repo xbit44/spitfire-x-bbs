@@ -7,7 +7,7 @@ module.exports=async({assert,sandbox,evaluate,elements,drafts,response})=>{
  evaluate("authenticated=true;setupLoaded=false;setupUncertain=false;$('first-run').hidden=true;page='panel'");
  await evaluate('setupRefresh({setup_required:true,recovery_required:false})');
  assert.equal(elements.get('first-run').hidden,false);assert.equal(elements.get('panel').hidden,true);assert.equal(elements.get('config-tab').disabled,true);assert.equal(elements.get('setup-telnet_port').value,'2323');assert.equal(elements.get('setup-ssh_enabled').checked,true);
- evaluate("$('setup-bbs_name').value='My unfinished name'");await evaluate('setupRefresh({setup_required:true,recovery_required:false})');assert.equal(reads,1);assert.equal(elements.get('setup-bbs_name').value,'My unfinished name','periodic status does not erase first-run typing');
+ evaluate("$('setup-bbs_name').value='My unfinished name'");await evaluate('setupRefresh({setup_required:true,recovery_required:false})');assert.equal(reads,1);assert.equal(evaluate('setupLoaded'),true);assert.equal(elements.get('setup-time_zone').zoneControls.length,4);assert.equal(elements.get('setup-bbs_name').value,'My unfinished name','periodic status does not erase first-run typing');
  function passwords(){evaluate("$('setup-sysop_name').value='Test Sysop';$('setup-sysop_password').value=$('setup-sysop-confirm').value='Caller password 83!';$('setup-system_password').value=$('setup-system-confirm').value='System password 94!'");}
  passwords();evaluate("$('setup-sysop-confirm').value='mismatch'");await evaluate('setupSubmit()');assert.match(elements.get('setup-result').textContent,/must match/);assert.equal(posts,0);
  passwords();let release,body;

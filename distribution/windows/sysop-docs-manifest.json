@@ -2,11 +2,11 @@
   "files": [
     {
       "path": "distribution/windows/README.txt",
-      "sha256": "5BFEE4E60114C3BCB4BAE6F2187AF3E67D4B16F54948F721FA748D6B40476087"
+      "sha256": "E0549D3EA6FB8D5D4E93789A7038B86AAE60A9585161EE122FA4E893F263B1D5"
     },
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "CD0DCD4A2CB1078B54720A9082229F661AA42F67D769EEF4CFC3D1F755AAAFAC"
+      "sha256": "A61063D78EBA42562B1E1B85B8BBADFA152F980B22C211A9584EAD8901D347A0"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/sysop/callers-chat.html",
-      "sha256": "CC4F87E1D979CCE8CED8B4EF3C6E94418B62B3E9DEBD34CF63484F682DCB4308"
+      "sha256": "AA5FB101E5FCF1AEB7EFDCAC80AEB407B57C6CE8B23EA81AC3170CC47DC98EE4"
     },
     {
       "path": "docs/sysop/custom-display-checks.html",
@@ -34,7 +34,7 @@
     },
     {
       "path": "docs/sysop/doors.html",
-      "sha256": "F41B0DF90D183534BE848B28B1E610E1E1CEE6EA09089BA71279CE57684E031E"
+      "sha256": "15313339200A2B1D839B3FC833011C804E26DC7CB44AA97FF152F137003E5E36"
     },
     {
       "path": "docs/sysop/external-binkd-profile.html",
@@ -46,15 +46,15 @@
     },
     {
       "path": "docs/sysop/files-transfers.html",
-      "sha256": "78956D1ED1911A13D8C5AEC6116BDF62A4EA35BBF3A6C96033BC23ADFCDFED3E"
+      "sha256": "D02564D03366B975A024E73725B4C9F2A82001CEC473F3BEE644D6A596BED5D1"
     },
     {
       "path": "docs/sysop/freebsd-controls.html",
-      "sha256": "6A4C9C838B93EC2AD6B00710F77CC58EAB381ACA63654BFA4E92A54E4323628B"
+      "sha256": "7F6943202BE7A8BA874F34CE499D48F66813E2559B669FDDEB204769DDF1A2C3"
     },
     {
       "path": "docs/sysop/ftn-networks.html",
-      "sha256": "C76A7DD443AA623066DFE86DB21155A16C38995748E4DF90B2029D2F9176756C"
+      "sha256": "657439B5FE380D2416D16BE253824FA67DFCECACB189331E0085945E013B58D2"
     },
     {
       "path": "docs/sysop/get-ready.html",
@@ -66,7 +66,7 @@
     },
     {
       "path": "docs/sysop/linux-controls.html",
-      "sha256": "7A6B4E80BA12DC112ED307B12D84DDE065DC38E6B18D291452F092D78E9413A1"
+      "sha256": "ED0D2DFFC097F83129F4FFE36F3F60978C97727DBD05B9CB89F65D566B57A031"
     },
     {
       "path": "docs/sysop/linux-prerequisites.html",
@@ -74,11 +74,11 @@
     },
     {
       "path": "docs/sysop/maintenance-recovery.html",
-      "sha256": "ED0DDF1E3E5FD75B2F41F43FDF102673D8D2D5E7623CF08D38A1C0999B9A2E14"
+      "sha256": "F50CB7DF121F1AC6781839589A1D09410AE040F851B178CCA6B47019D97ECEC4"
     },
     {
       "path": "docs/sysop/messages-mail.html",
-      "sha256": "946306FB1C574E3DEEEB051ACC137843BBA5E27C489B870DB844A64709B0C7D1"
+      "sha256": "8791101F430D19A2EAB7BBBB52660B307BB61AAE4127EFB0369F407FE8924AEB"
     },
     {
       "path": "docs/sysop/search.html",
@@ -90,7 +90,7 @@
     },
     {
       "path": "docs/sysop/updates-help.html",
-      "sha256": "3D6D8F61683C1A831F7DF4D5BA2A867D431A213FFE0DFEDA7AB910C463172855"
+      "sha256": "E889E32D2C9FB2547D8158042987C0A11F7EC5C50F17025525D5AD91726005D0"
     },
     {
       "path": "docs/sysop/wiki.html",

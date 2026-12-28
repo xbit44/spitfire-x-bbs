@@ -23,7 +23,7 @@ bool verified_linux_starter_doors(const std::filesystem::path& root){
     // Approved standalone Linux runtime inputs. Source archives are never
     // installed; only a fresh shared bootstrap can publish factory Door rows.
     constexpr Input inputs[]={{"sfxguess32","sfxguess32",1811392,"c12bc0c7231642f5cff10661e16d37b2b239649f6cdab67ef3727b5b0592a099"},
-        {"newswire-x-rss","newswire-x-rss",3046920,"f705448a00f70c4c622509e29a892c46dc4f3dd70527e4318a27b25cc56ca4f9"}};
+        {"newswire-x-rss","newswire-x-rss",2954504,"46df662afcc456ecff8fe97c1bce7ed27d915c0c5d63368d64ebe5259c9bd38e"}};
 #endif
     for(const auto& input:inputs){
         try{const auto folder=host::open_owned_resource_directory(doors.get(),input.folder);const auto data=host::read_owned_resource(folder.get(),input.program,input.bytes);

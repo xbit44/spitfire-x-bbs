@@ -1,4 +1,5 @@
 #include <cstdlib>
+#include "../news_locations.hpp"
 #include "linux_runtime_host.hpp"
 #include "ansi_playback_file.hpp"
 #include "sfx/platform/linux/local_control.hpp"
@@ -27,7 +28,7 @@ public:
 int run(const std::filesystem::path& root,const std::filesystem::path& tzdata){
     if(geteuid()==0||!host::LinuxBbsTimeZoneRuleProvider::initialize(tzdata))throw std::runtime_error("normal_account_and_private_time_zone_required");
     Clock clock;rt::LinuxRuntimeHost runtime(root,clock,[]{return false;});
-    const auto opened=runtime.open();const bool copied_recovery=opened.code==Code::recovery_required&&opened.diagnostic_code=="linux_file_map_prepare_required";
+    const auto opened=runtime.open();const bool copied_recovery=opened.code==Code::recovery_required&&host::FilePreparationRequired::matches(opened.diagnostic_code);
     if(opened.code!=Code::ok&&opened.code!=Code::setup_required&&!copied_recovery)throw std::runtime_error(opened.diagnostic_code);
     app::AnsiPlaybackSettings playback_settings([&] { return rt::read_ansi_playback_file(root); });
     const auto root_pin=host::open_owned_directory(root);
@@ -38,7 +39,9 @@ int run(const std::filesystem::path& root,const std::filesystem::path& tzdata){
         if(result.confirmation)std::cout<<"STOP_CONFIRM "<<result.confirmation<<' '<<result.callers<<'\n';
         else if(result.response.code==Code::ok)std::cout<<"STOPPED\n";
         else std::cout<<"STOP_FAILED "<<result.response.diagnostic_code<<'\n';};
-    std::cout<<(copied_recovery?"MANAGEMENT_RECOVERY linux_file_map_prepare_required\n":"MANAGEMENT_READY STOPPED DEVELOPMENT\n")<<std::flush;
+    if(copied_recovery)std::cout<<"MANAGEMENT_RECOVERY "<<opened.diagnostic_code<<'\n';
+    else std::cout<<"MANAGEMENT_READY STOPPED DEVELOPMENT\n";
+    std::cout<<std::flush;
     while(!stop.load()&&!interrupted){
         runtime.tick_controls();
         if(console_open){pollfd input{STDIN_FILENO,POLLIN,0};const auto available=poll(&input,1,0);
@@ -80,6 +83,11 @@ int main(int argc,char** argv){
 #endif
 
     try{
+        if(argc==3&&std::string_view(argv[1])=="--newswire-locations"){
+            const auto locations=sfx::apps::news_install::read(std::filesystem::path(argv[2]));
+            for(const auto& dir:locations.dirs)std::cout<<dir<<'\n';
+            return locations.review?2:0;
+        }
         if(argc!=6||std::string_view(argv[1])!="--root"||std::string_view(argv[3])!="--tzdata"||std::string_view(argv[5])!="--development-console"){
             std::cerr<<"Usage: sfxruntime --root /absolute/board --tzdata /absolute/tzdata --development-console\n";return 64;}
         std::signal(SIGINT,interrupt);std::signal(SIGTERM,interrupt);

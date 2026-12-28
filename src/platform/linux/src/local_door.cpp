@@ -51,6 +51,63 @@ struct Files {
     void capture(const fs::path& p,bool temp){dir=directory(p);path=p;temporary=temp;}
     void add(const std::string& name,const std::vector<std::uint8_t>& data){need(name.find_first_of("/\\")==name.npos,"door_filename_invalid");Fd f(openat(dir.get(),name.c_str(),O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600));need(bool(f),"door_drop_file_in_use_or_existing");struct stat s{};need(!fstat(f.get(),&s),"door_file_identity_failed");items.push_back({name,std::move(f),s.st_dev,s.st_ino});std::size_t at{};while(at<data.size()){const auto n=write(items.back().handle.get(),data.data()+at,data.size()-at);need(n>0,"door_drop_write_failed");at+=static_cast<std::size_t>(n);}need(fsync(items.back().handle.get())==0,"door_drop_flush_failed");}
     void add(const std::string& name,const std::string& data){add(name,std::vector<std::uint8_t>(data.begin(),data.end()));}
+    bool node_drop{}, recovered{};
+    // Only the next launch with the same fixed node filenames may recover
+    // these. Older/plain locks, running owners and replaced files stay busy.
+    template<class Images> void reserve(const Images& images){
+        constexpr auto busy="door_drop_file_in_use_or_existing";
+        if(node_drop){
+            const int parent=dir.get();
+            Fd lock(openat(parent,"sfxdoor.lck",O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC));
+            if(lock){
+                struct stat status{};
+                need(!fstat(lock.get(),&status)&&S_ISREG(status.st_mode)&&status.st_uid==geteuid()&&
+                    (status.st_mode&077)==0&&status.st_nlink==1&&status.st_size>0&&status.st_size<2048&&
+                    flock(lock.get(),LOCK_EX|LOCK_NB)==0,busy);
+                std::string record(static_cast<std::size_t>(status.st_size),'\0');
+                need(pread(lock.get(),record.data(),record.size(),0)==status.st_size,busy);
+                std::istringstream in(record);
+                std::string magic;
+                pid_t owner{};ino_t marker{};std::size_t count{};
+                need((in>>magic>>owner>>marker>>count)&&magic=="SFXNODE2"&&marker==status.st_ino&&
+                    count==images.size()&&owner>1&&kill(owner,0)<0&&errno==ESRCH,busy);
+                std::vector<Item> verified;
+                for(const auto& image:images){
+                    std::string name;ino_t number{};
+                    need((in>>name>>number)&&name==image.name&&name.find_first_of("/\\")==name.npos,busy);
+                    Fd held(openat(parent,name.c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC));
+                    struct stat st{};
+                    need(held&&!fstat(held.get(),&st)&&S_ISREG(st.st_mode)&&st.st_nlink==1&&
+                        st.st_uid==geteuid()&&st.st_dev==status.st_dev&&st.st_ino==number,busy);
+                    verified.push_back({name,std::move(held),st.st_dev,number});
+                }
+                need((in>>std::ws).eof(),busy);
+                verified.push_back({"sfxdoor.lck",std::move(lock),status.st_dev,marker});
+                const auto review="SFXReview-"+random_id();
+                need(!mkdirat(parent,review.c_str(),0700),busy);
+                Fd destination(openat(parent,review.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
+                need(bool(destination),busy);
+                for(const auto& item:verified){
+                    struct stat st{};
+                    need(!fstatat(parent,item.name.c_str(),&st,AT_SYMLINK_NOFOLLOW)&&st.st_nlink==1&&
+                        st.st_dev==item.device&&st.st_ino==item.inode&&
+                        !renameat(parent,item.name.c_str(),destination.get(),item.name.c_str()),busy);
+                }
+                recovered=true;
+            }else need(errno==ENOENT,busy);
+        }
+        add("sfxdoor.lck",std::string("SFX private launch\n"));
+        for(const auto& image:images)add(image.name,image.bytes);
+        if(!node_drop)return;
+        auto& lock=items.front();
+        std::ostringstream receipt;
+        receipt<<"SFXNODE2 "<<getpid()<<' '<<lock.inode<<' '<<images.size()<<'\n';
+        for(std::size_t i=1;i<items.size();++i)receipt<<items[i].name<<' '<<items[i].inode<<'\n';
+        const auto bytes=receipt.str();
+        need(bytes.size()<2048&&!flock(lock.handle.get(),LOCK_EX|LOCK_NB)&&
+            pwrite(lock.handle.get(),bytes.data(),bytes.size(),0)==static_cast<ssize_t>(bytes.size())&&
+            !ftruncate(lock.handle.get(),static_cast<off_t>(bytes.size()))&&!fsync(lock.handle.get()),busy);
+    }
     bool remove()noexcept{bool ok=true;for(auto i=items.rbegin();i!=items.rend();++i){struct stat s{},held{};if(fstatat(dir.get(),i->name.c_str(),&s,AT_SYMLINK_NOFOLLOW)!=0){if(errno!=ENOENT||fstat(i->handle.get(),&held)||held.st_nlink!=0)ok=false;continue;}if(s.st_dev!=i->device||s.st_ino!=i->inode||!S_ISREG(s.st_mode)||unlinkat(dir.get(),i->name.c_str(),0))ok=false;}items.clear();if(temporary){struct stat held{},current{};if(fstat(dir.get(),&held)||lstat(path.c_str(),&current)||held.st_dev!=current.st_dev||held.st_ino!=current.st_ino)ok=false;else if(rmdir(path.c_str()))ok=false;}return ok;}
 };
 std::vector<std::string> arguments(std::string_view command){std::vector<std::string> out;std::string token;char quote{};bool active{};for(std::size_t n=0;n<command.size();++n){const char c=command[n];if(c=='\\'&&quote!='\''){need(++n<command.size(),"door_command_escape");token+=command[n];active=true;}else if((c=='"'||c=='\'')&&(!quote||quote==c)){quote=quote?0:c;active=true;}else if((c==' '||c=='\t')&&!quote){if(active){out.push_back(token);token.clear();active=false;}}else{token+=c;active=true;}}need(!quote,"door_command_quote");if(active)out.push_back(token);need(!out.empty()&&out.size()<=128&&!out[0].empty(),"door_command_empty_or_many_arguments");return out;}
@@ -227,7 +284,7 @@ app::DoorProgramResult launch(const fs::path& startup,const fs::path& node,const
             environment.push_back("DOSEMU2_COMCOM_DIR="+(base/"usr/share/comcom32").string());
             environment.push_back("FDPP_KERNEL_DIR="+(base/"usr/share/fdpp").string());
         }
-        if(!cleanup){const auto generated=app::make_door_drop_files(door.program.drop_file,context);need(generated.valid(),generated.diagnostic.c_str());for(const auto& file:generated.files)files.add(file.name,file.bytes);for(const auto& pair:generated.environment)environment.push_back(pair.first+"="+pair.second);}
+        if(!cleanup){const auto generated=app::make_door_drop_files(door.program.drop_file,context);need(generated.valid(),generated.diagnostic.c_str());files.reserve(generated.files);for(const auto& pair:generated.environment)environment.push_back(pair.first+"="+pair.second);}
         else if(door.program.drop_file==app::DoorDropFile::bbsdev_drp)environment.push_back("BBSDEV_DRP="+(dos?std::string("F:\\BBSDEV.DRP"):(drop/"BBSDEV.DRP").string()));
         const bool serial=dos&&door.program.io!=app::DoorIo::standard;
 #if defined(__FreeBSD__)
@@ -285,7 +342,7 @@ application::DoorProgramResult run_local_door(const fs::path& root,const app::Do
         if(prefix.size()<4096){const auto ready=channel.read(4096-prefix.size());if(ready.outcome!=app::InteractiveStreamOutcome::completed&&ready.outcome!=app::InteractiveStreamOutcome::timed_out){result.end=app::DoorEnd::caller_disconnected;return result;}need(app::valid_interactive_stream_read_result(4096-prefix.size(),ready),"door_channel_read_invalid");prefix.insert(prefix.end(),ready.bytes.begin(),ready.bytes.end());}
         const auto node=root/"node"/std::to_string(context.node);auto startup=door.program.startup_directory.empty()?root:fs::path(door.program.startup_directory);if(startup.is_relative())startup=root/startup;auto held=directory(startup);auto node_pin=directory(node);
         std::string error;const auto settings=app::parse_door_driver_settings(file_text(root/"bin"/"sfxexec.ini"),file_text(startup/"sfxexec.ini"),&error);need(settings.has_value(),error.c_str());
-        auto drop=door.program.drop_location==app::DoorDropLocation::startup?startup:node;const bool temporary=door.program.drop_location==app::DoorDropLocation::temporary;if(temporary){drop=node/("door-"+random_id());private_directory(drop);}files.capture(drop,temporary);files.add("sfxdoor.lck","SFX private launch\n");
+        auto drop=door.program.drop_location==app::DoorDropLocation::startup?startup:node;const bool temporary=door.program.drop_location==app::DoorDropLocation::temporary;if(temporary){drop=node/("door-"+random_id());private_directory(drop);}files.capture(drop,temporary);files.node_drop=door.program.drop_location==app::DoorDropLocation::node;
         auto selected=door.program.type==app::DoorProgramType::dos?dos_runtime(root,options):options;
         if(door.program.type==app::DoorProgramType::dos&&settings->dos_input_interval_ms)selected.dos_serial_input_interval_ms=*settings->dos_input_interval_ms;
         bool started{};result=launch(startup,node,drop,door,context,channel,selected,*settings,files,false,std::move(prefix),discard,started);
@@ -294,6 +351,7 @@ application::DoorProgramResult run_local_door(const fs::path& root,const app::Do
             bool clean_started{};auto clean=launch(startup,node,drop,door,context,silent,selected,*settings,files,true,{},false,clean_started);result.cleanup_complete=clean.cleanup_complete;result.cleanup_command_failed=clean.end!=app::DoorEnd::returned;
         }
     }catch(const std::exception& e){result.diagnostic=e.what();result.end=result.diagnostic=="door_drop_file_in_use_or_existing"?app::DoorEnd::busy:app::DoorEnd::launch_failed;}
+    if(files.recovered){result.work_preserved=true;result.retained_location="node/SFXReview folder";}
     result.cleanup_complete=files.remove()&&result.cleanup_complete;return result;
 }
 #include "dos_setup.inc"

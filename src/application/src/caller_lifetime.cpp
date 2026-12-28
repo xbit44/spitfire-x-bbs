@@ -22,14 +22,14 @@ DurableSessionCleanup::~DurableSessionCleanup() {
 DurableSessionCleanup::DurableSessionCleanup(DurableSessionCleanup&& other) noexcept
     : accounts_(std::exchange(other.accounts_, nullptr)), clock_(other.clock_),
       request_(other.request_), started_(other.started_), health_(std::move(other.health_)),
-      confirmed_(other.confirmed_), attempted_(other.attempted_), succeeded_(other.succeeded_),accounting_(std::move(other.accounting_)) {}
+      confirmed_(other.confirmed_), attempted_(other.attempted_), succeeded_(other.succeeded_),retryable_(other.retryable_),accounting_(std::move(other.accounting_)) {}
 DurableSessionCleanup& DurableSessionCleanup::operator=(DurableSessionCleanup&& other) noexcept {
     if (this != &other) {
         if (accounts_) (void)finalize(0, SessionOutcomeCode::runtime_error);
         accounts_ = std::exchange(other.accounts_, nullptr);
         clock_ = other.clock_; request_ = other.request_; started_ = other.started_;
         health_ = std::move(other.health_); confirmed_ = other.confirmed_;
-        attempted_ = other.attempted_; succeeded_ = other.succeeded_;
+        attempted_ = other.attempted_; succeeded_ = other.succeeded_; retryable_ = other.retryable_;
         accounting_=std::move(other.accounting_);
     }
     return *this;
@@ -58,13 +58,26 @@ bool DurableSessionCleanup::finalize(std::int64_t seconds, SessionOutcomeCode ou
                 return true;
             }
             const auto code = result.status.code;
+            retryable_ = code == StorageErrorCode::full || code == StorageErrorCode::io ||
+                code == StorageErrorCode::busy || code == StorageErrorCode::backpressure;
             if (code != StorageErrorCode::busy && code != StorageErrorCode::backpressure &&
                 code != StorageErrorCode::io && code != StorageErrorCode::internal &&
                 code != StorageErrorCode::shutting_down) break;
-        } catch (...) { /* Same request may have committed; retry it only. */ }
+        } catch (...) { retryable_ = false; }
     }
     if (health_) health_->failed.store(true);
     return false;
+}
+
+bool DurableSessionCleanup::retry_held_finalization(Identifier128 expected) noexcept {
+    if (!accounts_ || !confirmed_ || !attempted_ || !retryable_ || !health_ ||
+        !health_->failed.load() || !expected.valid() || expected != request_.session_id) return false;
+    if (succeeded_) return true; // publication may have failed after the write
+    try {
+        // Same audit ID, timestamp and charged time even after an ambiguous write.
+        succeeded_ = accounts_->finalize_session(request_).succeeded();
+        return succeeded_;
+    } catch (...) { return false; }
 }
 
 void DurableSessionCleanup::commit_failed(StorageErrorCode code) noexcept {

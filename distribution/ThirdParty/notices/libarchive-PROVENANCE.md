@@ -1,18 +1,19 @@
-# libarchive 3.8.9 provenance
+# libarchive 3.8.12 provenance
 
 - Upstream project: https://www.libarchive.org/
-- Upstream release: https://github.com/libarchive/libarchive/releases/tag/v3.8.9
-- Source archive: `artifacts/libarchive-3.8.9.zip`
-- Published/retrieved SHA-256: `7B20200203D08866B62373DD51417798427EC67852928D71F142BFE578E9EA75`
-- Release date reported upstream: 2026-07-28
+- Upstream release: https://github.com/libarchive/libarchive/releases/tag/v3.8.12
+- Source archive: `artifacts/libarchive-3.8.12.zip`
+- Published/retrieved SHA-256: `5E147A7C090CADB9E4750CF943E2E021F4F5FDE8FD4BF8E0917D05306445082C`
+- Release date reported upstream: 2026-12-22
 - SFX use: statically linked ZIP/Zip64 creation and inspection through the
   libarchive API. Upstream command-line programs are disabled and are not
   packaged.
 
-The source archive is retained byte-for-byte. The build extracts it only into
-the generated build tree, verifies the SHA-256 before extraction, disables all
-optional compression and parsing dependencies except the separately pinned
-zlib 1.3.2 source, and builds the static library only.
+The release ZIP is retained byte-for-byte. CMake verifies SHA-256 before
+extraction. Bundled builds enable ZIP with zlib and platform character
+conversion. FreeBSD may select libarchive 3.8.12 or newer if it passes
+the ZIP read/write check. Windows, Linux and FreeBSD binary packages
+for this candidate use the bundled copy.
 
-The license summary copied from the source distribution is in `LICENSE.txt`.
-Individual source-file notices in the upstream archive remain controlling.
+The license summary comes from upstream COPYING. Individual source
+notices apply.

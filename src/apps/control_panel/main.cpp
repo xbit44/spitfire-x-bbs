@@ -92,6 +92,7 @@ constexpr UINT kConfigurationAdminMessage = WM_APP + 3;
 constexpr UINT kServiceButtonMessage = WM_APP + 4;
 constexpr UINT kStartupMessage = WM_APP + 5;
 constexpr UINT kStartupNodesMessage = WM_APP + 6;
+constexpr UINT kStartupWaitMessage = WM_APP + 7;
 
 #ifdef SFX_ALPHA_TEST_AUTOMATION
 UINT g_automation_dpi{0};
@@ -521,7 +522,7 @@ public:
         }
         return !child_alive();
     }
-    bool launch(std::string& diagnostic,const std::function<bool()>& cancelled={}) {
+    bool launch(std::string& diagnostic,const std::function<bool()>& cancelled={}, HWND progress_window=nullptr) {
         if (process_ != nullptr) return false;
         if(cancelled&&cancelled()){diagnostic="startup_cancelled";return false;}
         try {
@@ -623,9 +624,36 @@ public:
         }
 
         const auto names = win32::installation_object_names(win32::alpha_installation_root());
-        connection_ = win32::connect_local_control_server(names.pipe_name, process_id_, 15000,cancelled);
+        // The control pipe is published after storage validation. A large
+        // board can be busy for over a minute. Observe only our child.
+        const auto began = GetTickCount64();
+        ULONGLONG last_progress=began, next_report=began+5000, cpu=0, io=0;
+        const auto interrupted = [&] {
+            if ((cancelled && cancelled()) || WaitForSingleObject(process_,0)!=WAIT_TIMEOUT) return true;
+            const auto now=GetTickCount64();
+            if (now>=next_report) {
+                next_report=now+5000;
+                FILETIME created{},ended{},kernel{},user{};
+                IO_COUNTERS counters{};
+                const auto ticks=[](FILETIME value) {
+                    return (static_cast<ULONGLONG>(value.dwHighDateTime)<<32)|value.dwLowDateTime;
+                };
+                if (GetProcessTimes(process_,&created,&ended,&kernel,&user) && GetProcessIoCounters(process_,&counters)) {
+                    const auto used=ticks(kernel)+ticks(user);
+                    const auto bytes=counters.ReadTransferCount+counters.WriteTransferCount;
+                    if (used!=cpu || bytes!=io) last_progress=now;
+                    cpu=used;io=bytes;
+                    if (now-last_progress>=45000) return true;
+                }
+                if(progress_window) PostMessageW(progress_window,kStartupWaitMessage,static_cast<WPARAM>((now-began)/1000),0);
+            }
+            return false;
+        };
+        connection_ = win32::connect_local_control_server(names.pipe_name, process_id_, 180000,interrupted);
         if (!connection_.valid()) {
-            diagnostic = "runtime_control_channel_unavailable";
+            diagnostic = cancelled && cancelled() ? "startup_cancelled" :
+                WaitForSingleObject(process_,0)==WAIT_OBJECT_0 ? "runtime_exited_during_startup" :
+                "runtime_control_channel_unavailable";
             SecureZeroMemory(nonce.data(), nonce.size());
             return false;
         }
@@ -4697,6 +4725,10 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         if (g_appearance.reload()) apply_desktop_theme(*state, previous);
     }
     switch (message) {
+        case kStartupWaitMessage:
+            if(state->startup_pending&&!state->startup_close)
+                SetWindowTextW(state->subheading,(L"Waiting for the BBS to finish startup ("+std::to_wstring(wparam)+L" seconds). Close to cancel.").c_str());
+            return 0;
         case kStartupNodesMessage:
             if(state->startup_pending&&!state->startup_close&&wparam<=app::kAlphaNodePoolCapacity){
                 state->startup_nodes.clear();

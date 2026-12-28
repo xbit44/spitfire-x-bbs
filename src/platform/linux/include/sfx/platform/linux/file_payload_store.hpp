@@ -15,6 +15,14 @@ public:
     virtual application::FileObjectIdentity created(const std::filesystem::path&,int fd) = 0;
     virtual void moved(const std::filesystem::path& from,const std::filesystem::path& to,
         int fd,const application::FileObjectIdentity&) = 0;
+    // The offline content restore is the only move permitted to reuse a
+    // matching saved identity. Normal moves retain their collision checks.
+    virtual void check_restore(const std::filesystem::path&,const std::filesystem::path&,int,
+                               const application::FileObjectIdentity&) {}
+    virtual application::FileObjectIdentity restored(const std::filesystem::path& from,
+        const std::filesystem::path& to,int fd,const application::FileObjectIdentity& id){
+        moved(from,to,fd,id);return id;
+    }
     virtual void removed(const std::filesystem::path&,const application::FileObjectIdentity&) = 0;
     // A sealed, hashed current object; namespace evidence, not a business commit.
     virtual void checkpoint(const std::filesystem::path&,int,const application::FilePayloadIdentity&) {}
@@ -119,6 +127,7 @@ public:
     // The owner retains this lease and checks its identity after child reap.
     FileDescriptor send_transfer_descriptor() const;
     void flush();
+    std::uint64_t observed_bytes() const;
     application::FileObjectIdentity object_identity() const;
     application::FileObjectIdentity native_object_identity() const;
     std::uint64_t byte_count() const;
@@ -127,7 +136,7 @@ public:
     std::uint64_t backup_read_revision() const;
     application::FilePayloadIdentity identity(
         const std::function<bool(std::uint64_t,std::uint64_t)>& progress = {}) const;
-    void rename_to(const FilePayloadDirectory&,std::string_view);
+    void rename_to(const FilePayloadDirectory&,std::string_view,bool verified_restore=false);
     // Native move is usable only within the same filesystem and binding scope.
     // Callers otherwise retain staging and perform a separately journaled copy.
     bool can_rename_to(const FilePayloadDirectory&) const;

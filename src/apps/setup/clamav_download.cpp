@@ -4,6 +4,7 @@
 #include "../product_version.h"
 #include "botgate_ca.hpp"
 #include <curl/curl.h>
+#include "../../adapters/http/download_privacy.hpp"
 #include <algorithm>
 #include <array>
 #include <cstring>

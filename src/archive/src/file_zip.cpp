@@ -112,6 +112,35 @@ std::string contents(Reader& source,const Directory& directory,std::size_t index
 Result failure(){return {Error::source_io,"ZIP source could not be read safely."};}
 } // namespace
 FileZipInspection inspect_file_zip(const FileZipSource& source){try{Reader reader{source};const auto directory=inspect(reader);FileZipInspection r;r.encrypted=directory.encrypted;for(const auto& entry:directory.entries)r.entries.push_back(entry.visible);return r;}catch(const Failure& f){return {{f.code,f.detail},{},false};}catch(...){return {failure(),{},false};}}
+Result check_file_zip_scan_limits(const FileZipSource& source,std::uint64_t member_limit,std::uint64_t total_limit){
+    if(source.bytes<4)return {};
+    if(source.cancelled&&source.cancelled())return {Error::cancelled,"ZIP check cancelled."};
+    const auto prefix=source.read(0,4);
+    if(prefix.size()!=4)return {Error::source_io,"ZIP check could not read the header."};
+    if(prefix[0]!='P'||prefix[1]!='K')return {};
+    const auto inspection=inspect_file_zip(source);
+    if(!inspection.result.ok()){
+        // The text viewer supports a narrower set of formats than ClamAV.
+        // Leave unknown layouts to ClamAV, but never ignore a failed read,
+        // cancellation or exhaustion of the inspection budget.
+        switch(inspection.result.error){
+        case Error::archive_invalid:case Error::unsafe_path:case Error::metadata_invalid:return {};
+        default:return inspection.result;
+        }
+    }
+    // Count the original archive as well as the declared file contents.
+    // A truncated member can otherwise produce a clean scanner report.
+    std::uint64_t total=source.bytes;
+    std::size_t files=0;
+    for(const auto& entry:inspection.entries){
+        if(entry.directory)continue;
+        if(++files>1000||entry.bytes>member_limit||total>total_limit||entry.bytes>total_limit-total)
+            return {Error::limit_exceeded,"ZIP exceeds configured scan limits."};
+        total+=entry.bytes;
+    }
+    return {};
+}
+
 FileZipText read_file_zip_entry(const FileZipSource& source,std::size_t index,std::size_t maximum){try{Reader reader{source};const auto directory=inspect(reader);return {{},contents(reader,directory,index,maximum)};}catch(const Failure& f){return {{f.code,f.detail},{}};}catch(...){return {failure(),{}};}}
 FileDizResult read_file_diz(const FileZipSource& source){try{
     Reader reader{source};const auto directory=inspect(reader);FileDizResult result;result.encrypted=directory.encrypted;

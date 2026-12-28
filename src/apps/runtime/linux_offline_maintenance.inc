@@ -63,9 +63,9 @@ void LinuxRuntimeHost::offline_worker() noexcept{
             publish("Preparing copied file records");const auto opened=store_.open();closed=false;
             const bool deferred=opened.code==Code::ok&&store_.file_bindings()&&store_.file_bindings()->deferred_records()!=0;
             if(opened.code==Code::ok&&!deferred){result.success=true;result.detail="This board is already prepared. Nothing was rebound.";}
-            else if(deferred||(opened.code==Code::recovery_required&&opened.diagnostic_code=="linux_file_map_prepare_required")){
+            else if(deferred||(opened.code==Code::recovery_required&&platform::linux_host::FilePreparationRequired::matches(opened.diagnostic_code))){
                 const auto prepared=store_.prepare_copied_file_bindings(cancelled);result.success=prepared.code==Code::ok;
-                result.detail=result.success?"Copied/restored file records prepared. The BBS remains stopped.":"Preparation did not finish. Preserve the earlier file records and review Health Check before retrying.";
+                result.detail=result.success?"File records prepared. The BBS remains stopped.":"Preparation did not finish. Preserve the earlier file records and review Health Check before retrying.";
                 if(!result.success)result.diagnostic=prepared.diagnostic_code;
                 if(result.success&&store_.file_bindings()->deferred_records()!=0)result.detail+=" Unresolved file records remain: "+std::to_string(store_.file_bindings()->deferred_records())+". Restore matching payloads, then use Prepare again; nothing missing was recreated.";
             }else{result.diagnostic=opened.diagnostic_code;result.detail=opened.diagnostic_code=="interrupted_compaction_requires_verified_recovery"?"Preparation cannot finish an interrupted compaction. Keep the marker and use a verified earlier backup in Restore.":"Preparation needs board recovery first. Run BBS Health Check and review the matching recovery files.";}

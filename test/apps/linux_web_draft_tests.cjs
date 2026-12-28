@@ -11,16 +11,24 @@ assert.doesNotMatch(source,/(?<![A-Za-z0-9_])(?:window\.)?(?:confirm|alert|promp
 const elements=new Map();
 function node(tag='div'){
   const value={tag,value:'',textContent:'',disabled:false,hidden:false,open:false,checked:false,valid:true,children:[],dataset:{},style:{setProperty(k,v){this[k]=v;}},attributes:{},classList:{toggle(){}},append(...items){for(const item of items){if(item&&typeof item==='object'){if(item.parentElement)item.parentElement.children=item.parentElement.children.filter(v=>v!==item);item.parentElement=this;}this.children.push(item);}},prepend(item){this.children.unshift(item);},replaceChildren(...items){const detach=item=>{if(!item||typeof item!=='object')return;for(const child of item.children||[])detach(child);if(item._id&&elements.get(item._id)===item)elements.delete(item._id);};for(const child of this.children){detach(child);if(child&&typeof child==="object")child.parentElement=null;}this.children=[];this.append(...items);},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},focus(){},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;},reportValidity(){return this.valid;},querySelector(selector){return this.querySelectorAll(selector)[0]||null;},querySelectorAll(selector){const tags=selector.split(',');return this.children.flatMap(child=>typeof child==='object'?[...(tags.some(tag=>tag.startsWith('.')?(child.className||'').split(' ').includes(tag.slice(1)):tag===child.tag)?[child]:[]),...child.querySelectorAll(selector)]:[]);}};
+  Object.defineProperty(value,'valueAsNumber',{get(){return this.value===''?NaN:Number(this.value);}});
+  value.add=function(option){this.append(option);};
+  value.after=function(...items){
+    const parent=this.parentElement;
+    if(!parent)return;
+    for(const child of items)child.parentElement=parent;
+    parent.children.splice(parent.children.indexOf(this)+1,0,...items);
+  };
   value.closest=function(selector){for(let n=this;n;n=n.parentElement)if(selector.startsWith('.')&&(n.className||'').split(' ').includes(selector.slice(1)))return n;return null;};
   value.classList={toggle(name,on){const names=new Set((value.className||'').split(' ').filter(Boolean));if(on??!names.has(name))names.add(name);else names.delete(name);value.className=[...names].join(' ');},add(...names){for(const name of names)this.toggle(name,true);},remove(...names){for(const name of names)this.toggle(name,false);}};
   Object.defineProperty(value,'id',{set(id){this._id=id;elements.set(id,this);},get(){return this._id;}});Object.defineProperty(value,'value',{set(text){this._value=String(text);},get(){return this._value||'';}});return value;
 }
-const sandbox={structuredClone,URLSearchParams,document:{getElementById(id){if(!elements.has(id))elements.set(id,node());return elements.get(id);},createElement:node},window:{addEventListener(){}},location:{hash:'',pathname:'/'},history:{replaceState(){}},setInterval(){},setTimeout(){},clearTimeout(){},fetch:async()=>({ok:false,status:401,json:async()=>({error:'locked'})}),console};
+const sandbox={Option:function(text,value){return Object.assign(node('option'),{textContent:text,value});},structuredClone,URLSearchParams,document:{getElementById(id){if(!elements.has(id))elements.set(id,node());return elements.get(id);},createElement:node},window:{addEventListener(){}},location:{hash:'',pathname:'/'},history:{replaceState(){}},setInterval(){},setTimeout(){},clearTimeout(){},fetch:async()=>({ok:false,status:401,json:async()=>({error:'locked'})}),console};
 const drafts=new Map();sandbox.sessionStorage={getItem:key=>drafts.get(key)||null,setItem(key,value){drafts.set(key,value);},removeItem(key){drafts.delete(key);}};
 let messageHandler=async()=>response({error:'No utility in this fixture'});
-let timeZoneHandler=async()=>response(['America/Los_Angeles','UTC']);
+let timeZoneHandler=async()=>response(['America/Los_Angeles','UTC','Etc/UTC']);
 let fetchHandler=sandbox.fetch,qwkHandler=async()=>response({revision:'1',operation:'abcdef0123456789abcdef0123456789',board_id:'SFXWEB',maximum_messages:10000});
-Object.defineProperty(sandbox,'fetch',{get(){return(path,...args)=>path==='/api/config/time-zones'?timeZoneHandler():path==='/api/config/qwk'?qwkHandler(path,...args):path.startsWith('/api/config/message-utility/')?messageHandler(path,...args):fetchHandler(path,...args);},set(value){fetchHandler=value;}});
+Object.defineProperty(sandbox,'fetch',{get(){return(path,...args)=>path==='/api/config/time-zones'?timeZoneHandler():path==='/api/config/system-time-zone'?Promise.resolve(response({zone:''})):path==='/api/config/qwk'?qwkHandler(path,...args):path.startsWith('/api/config/message-utility/')?messageHandler(path,...args):fetchHandler(path,...args);},set(value){fetchHandler=value;}});
 vm.createContext(sandbox);vm.runInContext(source,sandbox);
 function config(revision,name='Original',route='general.board_identity'){
   const fields=route==='general.board_identity'?[{key:'bbs_name',label:'BBS name',type:'text',maximum:80,value:name}]:[{key:'logical_nodes',label:'Number of nodes',type:'number',minimum:1,maximum:128,value:4}];
@@ -407,6 +415,25 @@ async function run(){
     evaluate("page='panel';++boardLoad");
     releaseZones(response(['America/Los_Angeles','Etc/UTC']));await loading;
     assert.equal(pageReads,0,'late first timezone load cannot fetch or render a departed Config page');
+  }
+  {
+    // A cancel must leave the console usable. Accept must issue exactly one close.
+    let closes=0;
+    sandbox.fetch=async(path,options)=>{assert.equal(path,'/api/management/close');assert.equal(options.method,'POST');++closes;return response({ok:true});};
+    sandbox.clearInterval=()=>{};
+    evaluate('authenticated=true;setupSending=false');
+    const close=elements.get('shutdown-sfx');
+    const canceled=close.onclick();
+    assert.equal(elements.get('offline-dialog').open,true);
+    assert.equal(elements.get('offline-accept').textContent,'Close Management');
+    await close.onclick();
+    elements.get('offline-decline').onclick();await canceled;
+    assert.equal(close.disabled,false);assert.equal(closes,0);
+    const stale=close.onclick();evaluate('++setupAccess');elements.get('offline-accept').onclick();await stale;
+    assert.equal(closes,0);
+    const accepted=close.onclick();elements.get('offline-accept').onclick();await accepted;
+    assert.equal(closes,1);assert.equal(evaluate('authenticated'),false);
+    console.log('PASS close management cancel, repeated open, stale confirmation and single approved request');
   }
   console.log('PASS configuration drafts, Doors credential/move/unknown-save controls, catalogs, Web Access review/uncertain-save locks, LAN relogin, secret/action recovery, CP437 preview and offline recovery; no native dialogs');
 }

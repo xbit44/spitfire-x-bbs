@@ -77,6 +77,16 @@ void run(){
     check(registry.publish(disconnect_sysop->identity(),55,id(31),true)&&registry.publish(disconnect_target->identity(),56,id(32),false),"exact disconnect fixture authority");
     check(registry.sysop_disconnect({id(31),55,disconnect_sysop->identity().node},{id(32),56,disconnect_target->identity().node})&&disconnect_target->stopping.load()&&!disconnect_sysop->stopping.load(),"Sysop disconnect cancels only the confirmed exact caller");
     clean(disconnect_target);clean(disconnect_sysop);
+    auto closing=assign();
+    check(registry.publish(closing->identity(),48,id(31),false),"publish retiring caller");
+    closing->finish_interaction();
+    auto reconnected=assign();
+    check(registry.publish(reconnected->identity(),48,id(32),false),"publish immediate reconnect");
+    check(registry.enforce_single_session(48) &&
+          registry.refresh_account_authority(48,true,false,false) &&
+          reconnected->live_interaction() && !closing->stopping.load(),
+          "overlap with final cleanup neither revokes reconnect nor changes close reason");
+    clean(closing);clean(reconnected);
     auto parallel_one=assign(),parallel_two=assign();
     check(registry.publish(parallel_one->identity(),48,id(21),true)&&registry.publish(parallel_two->identity(),48,id(22),true),"prepare level999 parallel callers");
     check(registry.enforce_single_session(45),"unrelated absent account does not cancel callers");

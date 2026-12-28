@@ -313,7 +313,8 @@ public:
     application::StorageResult<application::OpeningDateRecord> opening_date() { return account_repository_.opening_date(); }
     application::StorageStatus change_classic_information(const application::ClassicInformationChange& change,const application::ClassicInformationActor& actor) { return account_repository_.change_classic_information(change,actor); }
     application::StorageResult<application::SystemInformationCounters> system_information_counters(std::int64_t begin,std::int64_t end) { return account_repository_.system_information_counters(begin,end); }
-    SqliteBackupResult create_backup(const std::filesystem::path& destination_file) {
+    SqliteBackupResult create_backup(const std::filesystem::path& destination_file,
+        const std::function<bool()>& cancelled, const SnapshotCapture& capture) {
         std::lock_guard<std::mutex> lock(lifecycle_mutex_);
         SqliteBackupResult result;
         if (!started_) {
@@ -329,7 +330,31 @@ public:
             result.status = {application::StorageErrorCode::invalid_location, "reject backup over active database"};
             return result;
         }
-        const internal::InternalBackupResult backup = coordinator_.backup_to(validated);
+        internal::InternalBackupResult backup;
+        try {
+            internal::SqliteConnection source(database_path_, SQLITE_OPEN_READONLY,
+                                               settings_.busy.sqlite_timeout, false);
+            bool pinned = false;
+            const auto pin = [&]() {
+                if (pinned || (cancelled && cancelled())) return false;
+                result.status = coordinator_.backup_barrier();
+                if (!result.status) return false;
+                source.exec("BEGIN", "begin backup snapshot");
+                source.scalar_int64("SELECT count(*) FROM sqlite_schema", "pin backup snapshot");
+                pinned = true;
+                return true;
+            };
+            if (!(capture ? capture(pin) : pin()) || !pinned) {
+                if (result.status) result.status = {application::StorageErrorCode::busy,
+                    "database snapshot cancelled or journal capture incomplete"};
+                return result;
+            }
+            backup = internal::backup_database(source.get(), validated,
+                settings_.busy.sqlite_timeout, migrations_, cancelled, true);
+        } catch (...) {
+            result.status = internal::status_from_current_exception("capture database snapshot");
+            return result;
+        }
         result.status = backup.status;
         result.backup_file = validated;
         result.database_bytes = backup.bytes;
@@ -733,8 +758,9 @@ application::StorageResult<application::FailedLoginNoticeBatch> SqliteStorage::c
 application::StorageStatus SqliteStorage::acknowledge_failed_login_notices(const application::AcknowledgeFailedLoginNoticesRequest& value) { return impl_->acknowledge_failed_login_notices(value); }
 application::StorageResult<std::size_t> SqliteStorage::recover_abandoned_failed_login_claims(const application::RecoverFailedLoginClaimsRequest& value) { return impl_->recover_abandoned_failed_login_claims(value); }
 
-SqliteBackupResult SqliteStorage::create_backup(const std::filesystem::path& destination_file) {
-    return impl_->create_backup(destination_file);
+SqliteBackupResult SqliteStorage::create_backup(const std::filesystem::path& destination_file,
+    const std::function<bool()>& cancelled, const SnapshotCapture& capture) {
+    return impl_->create_backup(destination_file, cancelled, capture);
 }
 SqliteCompactionResult SqliteStorage::compact_offline(const std::filesystem::path& folder,std::function<bool()> cancelled){return impl_->compact_offline(folder,std::move(cancelled));}
 

@@ -1026,7 +1026,21 @@ async function api(path,body){
 }
 function element(tag,text,className){const node=document.createElement(tag);node.textContent=text;if(className)node.className=className;return node;}
 function nodePresentation(data,running){return {logon:!!running&&data?.ready===true,label:data?.connected?data.caller||'Logging in':!running?'Offline':data?.enabled===false?'Disabled':data?.ready?'Waiting for caller':data?.activity||(data?.available===false?'Unavailable':'Not ready')};}
-function showRecoveryNotice(state){if(state.recovery_required)notice(state.diagnostic==='configuration_missing'?'Recovery required: config/sfx.conf is missing, but existing board data or settings were found. Stop SFX and restore the matching configuration from backup. For a new test, extract into an empty directory.':'Recovery required: '+state.diagnostic+'. Open BBS Health Check or Backup & Restore.');else if($('notice').textContent.startsWith('Recovery required: '))notice('');}
+function showRecoveryNotice(state){
+  if(state.recovery_required&&state.diagnostic==='linux_file_map_device_changed'){
+    notice('Recovery required: FreeBSD reported a different device number for the BBS folder. This can happen after a reboot. Verify the disk and folder first. If unsure, leave the BBS stopped. Otherwise open Backup & Restore and choose Prepare Copied Files... Review any unresolved files before Start.');
+    return;
+  }
+  if(state.recovery_required&&state.diagnostic==='linux_file_map_prepare_required'){
+    notice('Recovery required: Check the board folder and file records in BBS Health Check. For a verified copy, move or restore, use Prepare Copied Files... in Backup & Restore.');
+    return;
+  }
+  if(state.recovery_required&&state.diagnostic==='caller_cleanup_failed'){
+    const held=state.nodes.filter(n=>n.activity==='Cleanup held').map(n=>n.number);
+    notice('Recovery required: caller cleanup held'+(held.length?' on node '+held.join(', '):'')+'. Check disk space and permissions. Use Stop, then Start. If Stop fails, keep the BBS offline and retry after correcting storage.');
+    return;
+  }
+  if(state.recovery_required)notice(state.diagnostic==='configuration_missing'?'Recovery required: config/sfx.conf is missing, but existing board data or settings were found. Stop SFX and restore the matching configuration from backup. For a new test, extract into an empty directory.':'Recovery required: '+state.diagnostic+'. Open BBS Health Check or Backup & Restore.');else if($('notice').textContent.startsWith('Recovery required: '))notice('');}
 async function refresh(){
   if(!authenticated)return;
   void ftnRenew();void ftnPollImport();
@@ -1038,7 +1052,7 @@ async function refresh(){
     $('listeners').textContent=state.running?'Telnet '+state.telnet_port+(state.ssh_port?' · SSH '+state.ssh_port:''):'Management is available while the BBS is stopped.';
     if(!terminalBusy)await refreshNodeTerminal();
     await cpRefreshView();await cpRefreshCallers();await cpRefreshObservations();await cpRefreshBinkp();await cpRefreshMonitor();await fmCheck();await botgateRefreshFeed();
-    $('checked').textContent='Updated '+new Date().toLocaleTimeString();$('connection').textContent=location.protocol==='https:'?'LAN controls':'Local controls';showRecoveryNotice(state);await refreshOffline();
+    $('checked').textContent='Updated '+new Date().toLocaleTimeString();$('connection').textContent=location.protocol==='https:'?'LAN controls':'Local controls';showRecoveryNotice(state);await refreshOffline();await resumeIdentityExtras();
   }catch(error){$('connection').textContent='Connection unavailable';if(error.status===401)lockWebAccess();notice(error.status===401?(location.protocol==='https:'?'Your session ended. Sign in with the SU Password again.':'Your session ended. Open the Spitfire-X launcher again.'):error.message);}
 }
 function setDirty(value){dirty=value;$('clear-desktop-client').disabled=busy||saving||offlineBusy||maintenanceActive||board?.can_save===false||!!mainPending;doorCatalogControls();$('reload-board').disabled=busy||hasDraft();$('save-board').disabled=(!dirty&&!mainPending)||busy||(board?.can_save===false&&!mainPending);$('save-board').textContent=mainPending?(systemPasswordRoute(route)?'Review Password Status':accountRoute(route)?'Review Saved Account':securityRoute(route)?'Review Saved Policy':'Reconcile Save'):throttleRoute(route)?'Clear Login Delay...':route==='connections.external_client'?'Save Client':'Save';$('discard-board').disabled=!dirty||busy||!!mainPending;$('save-state').textContent=dirty?'Unsaved changes':board?.activation||'';statisticsControls();recordControls();fieldControls();jobControls();avControls();messageControls();accountControls();systemPasswordControls();throttleControls();jobControls();offlineControls();catalogControls();fileCatalogControls();doorFieldVisibility();doorPilotControls();configPresentationControls();botgateControls();keepDraft();}
@@ -1108,7 +1122,25 @@ function renderForm(current){
   }
   configGroupFields(current);configPageLayout();configPresentationControls();
 }
-async function loadBoard(){const generation=++boardLoad,requested=route;if(route==='system.event_sounds'){$('config-title').textContent='Event Sounds';$('config-category').textContent='System';$('desktop-client-tools').hidden=true;$('config-result').textContent='';await soundLoad();return;}if(!timeZonesLoaded)await loadTimeZones();if(generation!==boardLoad||page!=='config'||requested!==route)return;if(ftnRoute(route))return ftnWork(loadFtn);if(doorCatalogRoute(route))return loadDoorCatalog();if(fileCatalogRoute(route))return loadFileCatalog();if(catalogRoute(route))return loadMessageCatalog();const current=await api('/api/config/page/'+encodeURIComponent(requested)+(callerSearchRoute(requested)?'?prefix='+encodeURIComponent(accountSearch.prefix)+'&offset='+accountSearch.offset+(recordId!==null?'&record='+recordId:''):recordRoute(requested)&&recordId!==null?'?record='+recordId:''));if(dirty||mainPending||generation!==boardLoad||page!=='config'||requested!==route)return;board=current;if(recordRoute(requested))recordId=current.record;renderForm(current);renderRecords(current);renderJob(current);if(accountRoute(route))renderAccount();setDirty(false);$('config-result').textContent='';if(requested==='general.board_identity'&&!qwkDirty&&!qwkPending)await loadQwk();if(requested==='general.system_information'&&!statisticsDirty)await loadStatistics();if(requested==='security.clamav')await refreshAntivirus();if(requested==='security.botgate')await botgateLoad();await loadMessageUtilities();if(jobsRoute(requested))await refreshCompaction();if(offlineRoute(requested))await refreshOffline();}
+let heldIdentityLoad=null;
+async function loadIdentityExtras(generation){
+  if(cpState?.recovery_required&&!restoringDraft){
+    heldIdentityLoad=generation;
+    $('qwk-section').hidden=true;
+    return;
+  }
+  heldIdentityLoad=null;
+  $('qwk-section').hidden=false;
+  if(!qwkDirty&&!qwkPending)await loadQwk();
+  if(generation===boardLoad&&page==='config'&&route==='general.board_identity')await loadMessageUtilities();
+}
+async function resumeIdentityExtras(){
+  if(heldIdentityLoad===null||heldIdentityLoad!==boardLoad||cpState?.recovery_required||
+      maintenanceActive||busy||dirty||mainPending||restoringDraft||qwkDirty||qwkPending||
+      page!=='config'||route!=='general.board_identity'||!authenticated)return;
+  await loadIdentityExtras(heldIdentityLoad);
+}
+async function loadBoard(){heldIdentityLoad=null;const generation=++boardLoad,requested=route;if(route==='system.event_sounds'){$('config-title').textContent='Event Sounds';$('config-category').textContent='System';$('desktop-client-tools').hidden=true;$('config-result').textContent='';await soundLoad();return;}if(!timeZonesLoaded)await loadTimeZones();if(generation!==boardLoad||page!=='config'||requested!==route)return;if(ftnRoute(route))return ftnWork(loadFtn);if(doorCatalogRoute(route))return loadDoorCatalog();if(fileCatalogRoute(route))return loadFileCatalog();if(catalogRoute(route))return loadMessageCatalog();const current=await api('/api/config/page/'+encodeURIComponent(requested)+(callerSearchRoute(requested)?'?prefix='+encodeURIComponent(accountSearch.prefix)+'&offset='+accountSearch.offset+(recordId!==null?'&record='+recordId:''):recordRoute(requested)&&recordId!==null?'?record='+recordId:''));if(dirty||mainPending||generation!==boardLoad||page!=='config'||requested!==route)return;board=current;if(recordRoute(requested))recordId=current.record;renderForm(current);renderRecords(current);renderJob(current);if(accountRoute(route))renderAccount();setDirty(false);$('config-result').textContent='';if(requested==='general.board_identity')await loadIdentityExtras(generation);if(requested==='general.system_information'&&!statisticsDirty)await loadStatistics();if(requested==='security.clamav')await refreshAntivirus();if(requested==='security.botgate')await botgateLoad();if(requested!=='general.board_identity')await loadMessageUtilities();if(jobsRoute(requested))await refreshCompaction();if(offlineRoute(requested))await refreshOffline();}
 const configNavOpen=new Map();
 async function loadRoutes(){
   await loadTimeZones();const routes=await api('/api/config/routes'),list=$('config-routes'),current=routes.find(r=>r.id===route)?.category;list.replaceChildren();let category='',group;
@@ -1840,7 +1872,7 @@ async function startOffline(kind){
   if(hasArchive&&(!archive.startsWith('/')||archive.length>4096||archive.includes('\0'))){$('offline-section').hidden=false;$('offline-detail').textContent='Enter the absolute path of a private backup on the Linux computer.';return;}
   offlineBusy=true;offlineControls();
   try{
-    if(kind==='prepare'&&!await offlineAsk('Prepare copied file records?','This checks the copied/restored board and rebinds only matching file records. Missing or changed files remain unresolved.','It does not repair an interrupted compaction, restore data or start the BBS.','Prepare Files'))return;
+    if(kind==='prepare'&&!await offlineAsk('Prepare file records?','Confirm this is the intended disk and board folder. Only matching files will be accepted. Missing or changed files remain unresolved.','It does not repair an interrupted compaction, restore data or start the BBS.','Prepare Files'))return;
     retainOffline({before:offline?.operation||'0',phase:'start'});const reply=await api('/api/maintenance/start',{kind,archive});$('offline-detail').textContent=reply.detail;
   }catch(error){if(error.response?.operation==='0')retainOffline(null);$('offline-detail').textContent=error.message+' Refresh the actual result; no request will be repeated.';}
   finally{offlineBusy=false;offlineControls();}
@@ -2942,11 +2974,14 @@ async function fmAdvanceBatch(){const batch=fmBatch;if(!batch||fmBusy)return;
   }
   if(batch.index>=batch.rows.length&&batch.phase==='preview'){
     const total=batch.previews.reduce((sum,entry)=>sum+BigInt(entry.bytes),0n);
-    const lines=batch.rows.map((row,i)=>(row.name||'Unnamed upload')+' — '+(batch.previews[i].missing?'File missing; close record':batch.previews[i].bytes+' bytes'));
+    const lines=batch.rows.map((row,i)=>(row.name||'Unnamed upload')+' — '+(batch.previews[i].missing?'File missing. Close missing record':batch.previews[i].bytes+' bytes'));
     fmBusy=true;fmControls();
     try{
-      const approved=await offlineAsk('Purge selected held uploads?',lines.join('\n'),
-        `Selected: ${batch.rows.length}. Total retained: ${total} bytes. Permanently remove the retained files and close these records?`,'Purge');
+      const missingOnly=batch.previews.every(entry=>entry.missing);
+      const closeLabel=batch.rows.length===1?'Close missing record':'Close missing records';
+      const approved=await offlineAsk(missingOnly?closeLabel:'Purge selected held uploads?',lines.join('\n'),
+        missingOnly?'Close the selected missing records? No files will be removed.':
+        `Selected: ${batch.rows.length}. Total retained: ${total} bytes. Permanently remove the retained files and close these records?`,missingOnly?closeLabel:'Purge');
       if(!approved||fmBatch!==batch||!authenticated){if(fmBatch===batch)fmBatch=null;return;}
       batch.phase='purge';batch.index=0;
     }finally{fmBusy=false;fmControls();}
@@ -3107,8 +3142,11 @@ $('setup-strong_passwords').onchange=passwordHelp;
 const closeButton=$('shutdown-sfx');
 closeButton.hidden=location.protocol!=='http:';
 closeButton.onclick=async()=>{
-  if(!authenticated||setupSending||!confirm('Close local SFX management? Stop the BBS first. Unsaved changes will be lost.'))return;
+  if(!authenticated||setupSending||offlineDialog||closeButton.disabled)return;
+  const access=setupAccess;
   closeButton.disabled=true;
+  const approved=await offlineAsk('Close local SFX management?','Stop the BBS first. Unsaved changes will be lost.','Run ./spitfire-x to reopen management.','Close Management');
+  if(!approved||!authenticated||access!==setupAccess||setupSending){closeButton.disabled=false;return;}
   try{
     await api('/api/management/close',{});
     clearInterval(webRefreshTimer);authenticated=false;setupClearSecrets();

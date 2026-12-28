@@ -7,8 +7,8 @@
 
 namespace sfx::apps::runtime::https {
 inline constexpr char feed_url[]="https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/refs/heads/main/abuseipdb-s100-30d.ipv4";
-inline constexpr char bundle_hash[]="427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285";
-inline constexpr char bundle_date[]="2026-11-05";
+inline constexpr char bundle_hash[]="e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12";
+inline constexpr char bundle_date[]="2026-12-03";
 struct Result {
     std::optional<std::string> bytes;
     std::string error;

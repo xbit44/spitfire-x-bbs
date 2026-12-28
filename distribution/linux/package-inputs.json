@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "version": "1.0.0b34",
+  "version": "1.0.0b35",
   "platform": "linux-amd64",
   "layout_schema": "linux-lowercase-v1",
   "files": [
@@ -371,10 +371,8 @@
       "path": "docs/doors/newswire-x-rss/notices/dependencies.txt",
       "mode": "0644",
       "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/dependencies.txt",
-      "bytes": 702,
-      "sha256": "1d3118f20e5fc86825770730ff1b6e048189270b0050b61c463fe4bfd6c55dab"
+      "kind": "source",
+      "input": "distribution/linux/door-help/newswire-x-rss/dependencies.txt"
     },
     {
       "path": "docs/doors/newswire-x-rss/notices/lexbor-notice.txt",
@@ -905,8 +903,8 @@
       "policy": "fresh",
       "kind": "asset",
       "input": "doors/newswire-x-rss/config/cacert.pem",
-      "bytes": 200116,
-      "sha256": "427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285"
+      "bytes": 189475,
+      "sha256": "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
     },
     {
       "path": "doors/newswire-x-rss/config/newsfeeds.json",
@@ -923,8 +921,8 @@
       "policy": "fresh",
       "kind": "asset",
       "input": "doors/newswire-x-rss/newswire-x-rss",
-      "bytes": 3046920,
-      "sha256": "f705448a00f70c4c622509e29a892c46dc4f3dd70527e4318a27b25cc56ca4f9"
+      "bytes": 2954504,
+      "sha256": "46df662afcc456ecff8fe97c1bce7ed27d915c0c5d63368d64ebe5259c9bd38e"
     },
     {
       "path": "doors/sfxguess32/sfxguess32",

@@ -50,7 +50,7 @@ public:
 // Windows/runtime measurements and may be revised without changing correctness.
 struct SqliteQueueSettings {
     std::size_t maximum_operations{4096};
-    std::size_t maximum_bytes{8U * 1024U * 1024U};
+    std::size_t maximum_bytes{application::kConfigurationWriteBytes};
     std::size_t dequeue_batch_limit{64};
     std::chrono::milliseconds dequeue_batch_window{5};
     std::chrono::milliseconds enqueue_wait{1000};
@@ -397,7 +397,7 @@ public:
     application::StorageResult<bool> message_permanent_state(const application::MessageActor&, application::MessageId) override;
     application::StorageResult<bool> set_message_permanent(const application::MessageActor&, application::Identifier128, application::MessageId, bool, bool) override;
     application::StorageResult<application::MessageMaintenanceRun> begin_message_retention(const application::MessageConfigurationActor&,application::Identifier128) override;
-    application::StorageResult<application::MessageRetentionBatch> message_retention_batch(const application::MessageConfigurationActor&,application::Identifier128,std::int64_t,application::MessageMaintenanceStop) override;
+    application::StorageResult<application::MessageRetentionBatch> message_retention_batch(const application::MessageConfigurationActor&,application::Identifier128,std::int64_t,application::MessageMaintenanceStop,application::RetentionAttempt* = nullptr) override;
     application::StorageResult<application::MessageMaintenanceRun> finish_message_retention(const application::MessageConfigurationActor&,application::Identifier128,application::MessageMaintenanceOutcome,application::MessageMaintenanceReason) override;
     application::StorageResult<application::MessageMaintenanceRun> message_maintenance_run(const application::MessageConfigurationActor&,application::Identifier128) override;
     application::StorageResult<std::vector<application::MessageMaintenanceRun>> message_maintenance_history(const application::MessageConfigurationActor&,application::MessageMaintenanceKind) override;
@@ -483,7 +483,11 @@ public:
     application::StorageStatus acknowledge_failed_login_notices(const application::AcknowledgeFailedLoginNoticesRequest& request) override;
     application::StorageResult<std::size_t> recover_abandoned_failed_login_claims(const application::RecoverFailedLoginClaimsRequest& request) override;
 
-    SqliteBackupResult create_backup(const std::filesystem::path& destination_file);
+    // An optional journal owner calls pin exactly once while publication
+    // is paused, captures matching journals, then releases its locks.
+    using SnapshotCapture = std::function<bool(const std::function<bool()>& pin)>;
+    SqliteBackupResult create_backup(const std::filesystem::path& destination_file,
+        const std::function<bool()>& cancelled = {}, const SnapshotCapture& capture = {});
     application::StorageResult<application::OtherBoardPage> other_boards(std::int64_t after_id) override;
     application::StorageResult<application::OpeningDateRecord> opening_date() override;
     application::StorageStatus change_classic_information(const application::ClassicInformationChange&,const application::ClassicInformationActor&) override;

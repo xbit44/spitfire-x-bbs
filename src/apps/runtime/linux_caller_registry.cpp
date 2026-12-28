@@ -72,7 +72,7 @@ bool LinuxCallerRegistry::enforce_single_session(app::AccountId account) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if(!healthy_||account<=0)return false;
-        for(const auto& entry:entries_)if(entry.assignment&&entry.account==account&&!entry.assignment->stopping.load())callers.push_back(entry.assignment);
+        for(const auto& entry:entries_)if(entry.assignment&&entry.account==account&&entry.assignment->live_interaction())callers.push_back(entry.assignment);
     }
     if(callers.size()<2)return true;
     // A demotion from level999 revokes every parallel session; do not choose
@@ -82,8 +82,8 @@ bool LinuxCallerRegistry::enforce_single_session(app::AccountId account) {
 }
 bool LinuxCallerRegistry::refresh_account_authority(app::AccountId account,bool active,bool sysop,bool parallel){
     std::lock_guard<std::mutex> lock(mutex_);if(!healthy_||account<=0)return false;
-    const auto count=std::count_if(entries_.begin(),entries_.end(),[&](const auto& entry){return entry.assignment&&entry.account==account&&!entry.assignment->stopping.load();});
-    for(auto& entry:entries_)if(entry.assignment&&entry.account==account){
+    const auto count=std::count_if(entries_.begin(),entries_.end(),[&](const auto& entry){return entry.assignment&&entry.account==account&&entry.assignment->live_interaction();});
+    for(auto& entry:entries_)if(entry.assignment&&entry.account==account&&entry.assignment->live_interaction()){
         if(!active||(!parallel&&count>1)||(sysop&&!entry.sysop_proof))entry.assignment->cancel();
         else{entry.sysop=sysop;if(!sysop)entry.sysop_proof=false;}
     }
@@ -93,6 +93,13 @@ std::vector<app::AccountId> LinuxCallerRegistry::published_accounts()const{
     std::lock_guard<std::mutex> lock(mutex_);std::vector<app::AccountId> accounts;
     for(const auto& entry:entries_)if(entry.assignment&&entry.account&&std::find(accounts.begin(),accounts.end(),entry.account)==accounts.end())accounts.push_back(entry.account);
     return accounts;
+}
+bool LinuxCallerRegistry::holds(const std::shared_ptr<app::CallerAssignment>& assignment,
+    app::AccountId account,app::Identifier128 session) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto* entry=find(assignment->identity());
+    return !healthy_ && entry && entry->assignment==assignment && entry->account==account &&
+        entry->session==session && session.valid() && assignment->cleanup_health->failed.load();
 }
 bool LinuxCallerRegistry::forget(app::NodeAssignmentIdentity id,bool clean) {
     {

@@ -14,14 +14,20 @@ void check(bool value,const char* detail){++checks;if(!value)throw std::runtime_
 struct Terminal final:app::ICallerTerminal {
     std::deque<app::TerminalInputResult> inputs;std::string output;bool fail{};unsigned displays{};
     app::TerminalOutcome set_text_style(app::TerminalTextStyle)override{return app::TerminalOutcome::completed;}
-    app::TerminalOutcome clear_screen()override{return app::TerminalOutcome::completed;}
+    unsigned clears{},returns{};
+    app::TerminalOutcome clear_screen()override{++clears;return app::TerminalOutcome::completed;}
     app::TerminalInputResult read_visible(const app::TerminalInputRequest& r)override{
         check(app::valid_terminal_input_request(r),"valid native text prompt");check(r.prompt.find('\x1b')==std::string::npos,"no ANSI in inert input prompt");
         if(inputs.empty())return {app::TerminalOutcome::disconnected,{}};
         const auto v=inputs.front();inputs.pop_front();return v;
     }
     app::TerminalInputResult read_secret(const app::TerminalInputRequest&)override{return {};}
-    app::TerminalKeyResult read_key(const app::TerminalKeyRequest&)override{return {};}
+    app::TerminalKeyResult read_key(const app::TerminalKeyRequest& r)override{
+        check(app::valid_terminal_key_request(r)&&r.default_key=='Q'&&r.allowed_keys==std::vector<char>{'Q'},"preview accepts Enter and Q");
+        check(!output.empty()&&r.identity=="files.viewer.return","return prompt follows text or notice");
+        ++returns;
+        return {app::TerminalOutcome::empty,'Q'};
+    }
     app::TerminalOutcome present(const app::TerminalPresentationRequest&)override{return app::TerminalOutcome::completed;}
     app::TerminalOutcome present_display(const app::TerminalDisplayPresentationRequest& r)override{
         ++displays;check(app::valid_terminal_display_presentation_request(r),"valid inert paged display program");
@@ -44,6 +50,37 @@ struct Harness {
 int main(int argc,char** argv){try{
     check(argc==1||argc==2,"optional fresh capture directory only");std::filesystem::path captures;
     if(argc==2){captures=std::filesystem::absolute(argv[1]);check(!std::filesystem::exists(captures),"never replace captured evidence");std::filesystem::create_directories(captures);}
+    for(const auto& name:{"README.TXT","file_id.diz","x.Nfo","art.ans","notes.MD"})
+        check(app::file_preview(name)==app::FilePreview::text,"text shortcuts are case insensitive");
+    for(const auto& name:{"rc4test.Zip","README.TXT","app.exe"}){
+        for(bool downloadable:{false,true}){
+            Terminal term;
+            check(app::present_file_information(term,{name,"General","2026-12-24","caller","sample",452,0,downloadable,false},{true,80,25}),"file detail renders");
+            check((term.output.find("[R] Read Text")!=term.output.npos)==(downloadable&&std::string(name)=="README.TXT"),"R only for text");
+            check((term.output.find("[V] View Archive")!=term.output.npos)==(downloadable&&std::string(name)=="rc4test.Zip"),"V only for archives");
+        }
+    }
+    for(const auto& key:{"v","V","\r","2\r"}){
+        Harness h;auto list=page(2);list.archive_members=true;h.input(key);auto ports=h.ports();
+        std::size_t row=std::string(key)=="2\r"?0:1;
+        const auto chosen=app::choose_file_row(ports,list,row);
+        check(chosen.action==app::FileListAction::open&&chosen.identity==102&&row==1,"archive selects highlighted or numbered member");
+        check(h.frames.find("] View")!=h.frames.npos&&h.frames.find("Enter: open")==h.frames.npos&&h.frames.find("\x1b[24;9H")!=h.frames.npos,"archive footer and Number cursor");
+        h.input("q");check(app::choose_file_row(ports,list,row).action==app::FileListAction::cancel&&row==1,"Q preserves selection");
+    }
+    for(const auto& key:{"v","","2"}){
+        Harness h;h.dimensions.ansi=false;auto list=page(2);list.archive_members=true;
+        h.terminal.inputs.push_back({*key?app::TerminalOutcome::completed:app::TerminalOutcome::empty,key});
+        std::size_t row=1;auto ports=h.ports();
+        check(app::choose_file_row(ports,list,row).identity==102&&h.terminal.output.find("> 2 ")!=h.terminal.output.npos,"plain archive identifies selected row");
+    }
+    for(const bool ansi:{true,false}){
+        Terminal t;const auto program=app::prepare_file_view("RC4 archive preview works!\r\nThis is the last line.\r\n",ansi);
+        check(program&&app::present_file_preview(t,*program,25)==app::TerminalOutcome::completed,"short preview waits for return");
+        check(t.clears==1&&t.returns==1&&t.output.find("This is the last line.")!=t.output.npos,"one final prompt after last line");
+        check(app::present_file_notice(t,"List only.",{ansi,80,25})&&t.returns==2,"rejection waits for return");
+        t.fail=true;check(app::present_file_preview(t,*program,25)==app::TerminalOutcome::output_failure&&t.returns==2,"no wait after failed output");
+    }
     check(app::file_terminal_text("hello\x1b[2J\x01@FILEAREA@") .find('\x1b')==std::string::npos,"metadata escapes removed");
     check(app::file_terminal_text(u8"caf\u00e9") == std::string("caf\x82"),"lossless supported CP437 glyph");
     check(app::file_terminal_text(u8"a\U0001f600z")=="a?z","unsupported codepoint explicit replacement");

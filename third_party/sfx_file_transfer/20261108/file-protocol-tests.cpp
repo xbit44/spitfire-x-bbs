@@ -17,6 +17,7 @@ extern "C" {
 int zmodem_recv_header(zmodem_t*);
 int zmodem_send_data_subpkt(zmodem_t*,unsigned char,unsigned char*,size_t);
 int zmodem_send_from(zmodem_t*,FILE*,std::uint64_t,std::uint64_t*);
+BOOL zmodem_handle_zrpos(zmodem_t*,std::uint64_t*,unsigned);
 }
 namespace {
 unsigned checks{},cases{};
@@ -108,20 +109,42 @@ BOOL credit_connected(void* d){return !static_cast<CreditProbe*>(d)->stop;}
 BOOL credit_cancelled(void* d){return static_cast<CreditProbe*>(d)->stop;}
 BOOL credit_wait(void* d,unsigned timeout){auto& p=*static_cast<CreditProbe*>(d);++p.polls;if(p.polls==1){check(timeout==0,"initial backchannel poll is nonblocking");return FALSE;}if(p.polls==2){check(timeout==1,"a full transmit window requires a bounded ACK wait");return TRUE;}p.after_ack=static_cast<int>(timeout);p.stop=true;return FALSE;}
 void credit_wait_regression(const std::filesystem::path& root){
+    // Re-entering at the ACK boundary must also release the old window.
+    for (bool general : {false, true}) {
+        for (unsigned request : {1024u, 512u, 32768u, 65536u}) {
+            zmodem_t z{};
+            z.sfx_packet_send=TRUE;
+            z.sfx_files=general;
+            z.current_file_size=32768;
+            z.current_file_pos=17408;
+            z.ack_file_pos=1024;
+            z.current_window_size=z.max_window_size=16384;
+            z.rxd_header_pos=request;
+            std::uint64_t pos=z.ack_file_pos;
+            const bool valid=request<=z.current_file_pos;
+            check(!!zmodem_handle_zrpos(&z,&pos,0)==valid,"restart bounds");
+            check(pos==(valid?request:1024u)&&z.ack_file_pos==pos,"restart position");
+            check(z.current_window_size==(valid&&general?0u:16384u),"only accepted file restart clears window");
+            check(z.max_window_size==16384,"restart preserves window cap");
+        }
+    }
     const auto path=root/"credit-source.bin";write_file(path,payload(32768));
-    for(unsigned offset:{4096U,0U}){
-        CreditProbe probe;zmodem_t encoded{};zmodem_init(&encoded,&probe,nullptr,nullptr,credit_encode,credit_read,credit_connected,credit_cancelled,credit_wait,nullptr);check(zmodem_send_ack(&encoded,offset)==0,"valid independent ACK encoding");
+    for(bool binary:{false,true})for(unsigned offset:{4096U,0U}){
+        CreditProbe probe;zmodem_t encoded{};zmodem_init(&encoded,&probe,nullptr,nullptr,credit_encode,credit_read,credit_connected,credit_cancelled,credit_wait,nullptr);check(zmodem_send_pos_header(&encoded,ZACK,offset,binary?FALSE:TRUE)==0,"valid independent ACK encoding");
+        // The upstream encoder emits two pads for both formats. Model a single-pad binary peer.
+        if(binary && probe.ack.size()>2 && probe.ack[1]==ZPAD)probe.ack.erase(probe.ack.begin());
+        check(probe.ack.size()>2 && probe.ack[0]==ZPAD && probe.ack[1]==(binary?ZDLE:ZPAD),"binary one-pad and hex two-pad ACKs");
         zmodem_t sender{};zmodem_init(&sender,&probe,nullptr,nullptr,credit_discard,credit_read,credit_connected,credit_cancelled,credit_wait,nullptr);sender.sfx_files=TRUE;sender.max_window_size=16384;sender.current_window_size=16384;sender.current_file_size=32768;
         FILE* input=std::fopen(path.string().c_str(),"rb");check(input!=nullptr,"credit fixture opened");std::uint64_t sent{};const int result=zmodem_send_from(&sender,input,16384,&sent);check(std::fclose(input)==0,"credit fixture closed");
         check(result==ZCAN&&sent==0,"controlled stop never claims successful transfer");
         check(sender.ack_file_pos==offset&&sender.current_window_size==16384-offset,"only validated ACK credit changes window accounting");
         check(probe.after_ack==(offset?0:1),"freed credit resumes immediately; duplicate ACK with full window retains blocking wait");
     }
-    std::cout<<"PASS deterministic sender credit wait / duplicate ACK guard (in-process protocol model, not a child case)"<<std::endl;
+    std::cout<<"PASS binary and hex sender credit wait / duplicate ACK guard (in-process protocol model, not a child case)"<<std::endl;
 }
 void receive_batch(const std::string& exe,const std::filesystem::path& root,bool crc){
     std::vector<File> files{{"ZERO.BIN",{}},{"program.exe",payload(17)},{"archive.zip",payload(65537)},{"caf\x82.txt",payload(4097)}};
-    Child c(exe,root,false,files);auto z=peer(c,crc);check(zmodem_get_zrinit(&z)==ZRINIT,"receive ready");check(z.recv_bufsize==8192,"standard finite receive credit advertised before file data");
+    Child c(exe,root,false,files);auto z=peer(c,crc);check(zmodem_get_zrinit(&z)==ZRINIT,"receive ready");check(z.recv_bufsize==16384,"standard finite receive credit advertised before file data");
     for(std::size_t i=0;i<files.size();++i)check(offer(c,z,files[i],crc,static_cast<unsigned>(files.size()-i)),"all known general files accepted regardless extension");
     check(finish_sender(c,z)&&c.finish()==0,"completed actual receive batch");const auto r=receipt(c,'R',files.size());ledgers(c,r);
     check(r.fields.at("attempted")==files.size()&&r.fields.at("refused")==0&&r.fields.at("batch")==1&&r.fields.at("failure")==0,"successful batch summary");

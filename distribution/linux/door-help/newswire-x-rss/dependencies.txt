@@ -1,0 +1,11 @@
+NewsWire-X RSS 0.1.0-rc1 dependency inventory
+curl 8.23.0 (curl license), Mbed TLS 3.6.8 (Apache-2.0), zlib 1.3.2
+(zlib license), pugixml 1.15 (MIT), Lexbor 3.0.0 (Apache-2.0),
+nlohmann JSON 3.12.0 (MIT). Notices are included; source is supplied in the separate source companion.
+Mozilla CA bundle 2026-12-03 (MPL-2.0), with source/provenance.
+Windows: static Microsoft runtime, system Windows DLLs only.
+FreeBSD: native static starter build.
+Linux: Zig 0.17.1 / static musl, libc++ and compiler runtime; runtime notices.
+NewsCenter by Craig Hendricks and owner ANetRSS were behavior references;
+no reference program code/artwork is included in this independent app.
+See the NewsWire-X source directory in FreeBSDStarterSources for SHA256SUMS.txt.

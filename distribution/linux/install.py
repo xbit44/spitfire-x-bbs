@@ -546,6 +546,93 @@ def rollback(root, stage):
     flush_folder(root)
 
 
+NEWS_PROGRAM = 'doors/newswire-x-rss/newswire-x-rss'
+NEWS_TRUST = 'doors/newswire-x-rss/config/cacert.pem'
+STOCK_NEWS = {
+    'linux-amd64': {
+        '60f2b4e948e6aaabd7170067fc69d7e36d93786dcbd52d7e26787e8e28c77cd2',
+        '2275a33b303c32eca0840c458df7d1f5869f0e6b0d1e7dee596796cf5f61991d',
+        '2cf617c33d421ccfcc650000fbe6995a2242d8ad3868cbf55aa2fd9d053b428d',
+        'b1018b3afe09318214713a4e3c665d3321cf0bfb762b06e8f0eac3fefe25b088',
+        'c32c3c5cb3ae55cdb7cc6f1a40a6ef70876b29458d96a7cd550adc11b2740fc7',
+        'f705448a00f70c4c622509e29a892c46dc4f3dd70527e4318a27b25cc56ca4f9',
+    },
+    'freebsd-amd64': {
+        '56be83efc25b127264b283ca9de42c5687a33d3025c3edaa5740cb2c3127c9cb',
+        '5a0bd010db5895e220ecf37025d0a8db59b6e580f86ac9c93cab7be3c52c75dc',
+    },
+}
+STOCK_TRUST = {
+        '427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285',
+        'f66dff1bdf8f96060b8177976f8b7d9254bc89bc4db933d769f7384d28480bc9',
+    }
+
+def news_folders(package, root, manifest):
+    folders = ['newswire-x-rss']
+    db = Path('data/sfx.db')
+    checked_target(root, db)
+    if (root / db).exists():
+        # Decode with this package's native reader, never a board command.
+        # The FreeBSD installer does not require Python's sqlite3 module.
+        runtime = package / 'payload/bin/sfxruntime'
+        expected = next(row['sha256'] for row in manifest['files'] if row['path'] == 'bin/sfxruntime')
+        try:
+            with tempfile.TemporaryDirectory(prefix='sfx-reader-') as tmp:
+                reader = Path(tmp) / 'sfxruntime'
+                shutil.copyfile(str(runtime), str(reader))
+                require(digest(reader) == expected, 'NewsWire-X RSS reader checksum mismatch.')
+                reader.chmod(0o700)
+                result = subprocess.run([str(reader), '--newswire-locations', str(root)],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, timeout=15)
+            if result.returncode in (0, 2):
+                for folder in result.stdout.decode('ascii').splitlines():
+                    relative(folder)
+                    require(len(folder) <= 144 and re.fullmatch('[a-z0-9_ ./-]+', folder),
+                            'Unexpected NewsWire-X RSS directory.')
+                    if folder not in folders:
+                        folders.append(folder)
+            if result.returncode:
+                print('Check the configured NewsWire-X RSS path manually. Some Door settings could not be resolved.')
+        except (OSError, subprocess.TimeoutExpired):
+            print('Could not read Door settings. Check your NewsWire-X RSS location manually.')
+    # The early standalone install often used this short directory.
+    alias = Path('doors/newswire/newswire-x-rss')
+    if 'newswire' not in folders and (root / alias).is_file():
+        checked_target(root, alias)
+        current = next(row['sha256'] for row in manifest['files'] if row['path'] == NEWS_PROGRAM)
+        if digest(root / alias) in STOCK_NEWS[manifest['platform']] | {current}:
+            folders.append('newswire')
+        else:
+            print('Nonstock NewsWire-X RSS file preserved: ' + str(root / alias))
+            print('Verify its TLS security fix before use.')
+    return folders
+
+
+def plan_news(plan, platform, row, root, source, folder):
+    rel = relative('doors/' + folder + '/' + row['path'].split('/', 2)[2])
+    checked_target(root, rel)
+    target = root / rel
+    if not target.exists():
+        print('NewsWire-X RSS left absent: ' + str(target))
+        return
+    old = digest(target)
+    if old == row['sha256']:
+        print('NewsWire-X RSS already current: ' + str(target))
+        return
+    program = row['path'] == NEWS_PROGRAM
+    if old not in (STOCK_NEWS[platform] if program else STOCK_TRUST):
+        print('Nonstock NewsWire-X RSS file preserved: ' + str(target))
+        print('Verify its TLS security fix before use.' if program else 'Review custom trust before use.')
+        return
+    info = target.stat()
+    mode = stat.S_IMODE(info.st_mode)
+    require(not mode & 0o7000, 'Review special file permissions on ' + str(target))
+    plan.append(dict(path=rel.as_posix(), source=source, old=old, new=row['sha256'],
+                     mode=mode, group=info.st_gid))
+    print('Stock NewsWire-X RSS update planned: ' + str(target))
+
+
 STOCK_GUESS = {
     "linux-amd64": {
         "587a201293285a4c9c2bc70ac841cd3371768ffb8f26e8a7efbb751849edceef",
@@ -564,10 +651,15 @@ def build_plan(package, root, manifest, manifest_file, upgrade):
     receipt = installed_receipt(root) if upgrade else None
     stock_docs = previous_stock_docs(package, root) if upgrade else {}
     refresh_menus = stock_menu_refresh(root) if upgrade else set()
+    news_dirs = news_folders(package, root, manifest) if upgrade else []
     display_seed_files = OPTIONAL_DISPLAY_FILES | EDITOR_DISPLAY_FILES
     for row in manifest['files']:
         rel = relative(row['path'])
         source = package / 'payload' / rel
+        if upgrade and row['path'] in (NEWS_PROGRAM, NEWS_TRUST):
+            for folder in news_dirs:
+                plan_news(plan, manifest['platform'], row, root, source, folder)
+            continue
         if upgrade and row['path'] == 'doors/sfxguess32/sfxguess32':
             target = root / rel
             if target.is_symlink() or not target.is_file():
@@ -580,10 +672,6 @@ def build_plan(package, root, manifest, manifest_file, upgrade):
                 print('Updating the stock SFX Guess executable. Scores and settings are preserved.')
             continue
         seed_when_missing = row['path'] in STOCK_DISPLAY_CONFIGS | display_seed_files or row['path'] == 'display/thoughts.zip'
-        if manifest['platform'] == 'freebsd-amd64' and row['path'] in (
-                'doors/newswire-x-rss/newswire-x-rss',
-                'doors/newswire-x-rss/config/newsfeeds.json', 'doors/newswire-x-rss/config/cacert.pem'):
-            seed_when_missing = True
         if upgrade and row['policy'] == 'fresh' and row['path'] not in refresh_menus and not seed_when_missing:
             continue
         target = root / rel
@@ -1116,11 +1204,22 @@ def install(package, root, upgrade=False, recover=None, backup=False, allow_down
                 make_folders(folder, root)
             data = row['data'] if 'data' in row else row['source'].read_bytes()
             require(hashlib.sha256(data).hexdigest() == row['new'], 'Package input changed during staging.')
-            write_new(stage / 'new' / rel, data, row['mode'])
+            staged = stage / 'new' / rel
+            write_new(staged, data, row['mode'])
+            if 'group' in row:
+                if staged.stat().st_gid != row['group']:
+                    os.chown(staged, -1, row['group'])
+                staged.chmod(row['mode'])
+                require(digest(staged) == row['new'], 'Staged NewsWire-X RSS checksum mismatch.')
         flush_folder(stage)
         try:
             for row in plan:
                 rel = relative(row['path']); target = root / rel
+                if 'group' in row:
+                    checked_target(root, rel)
+                    info = target.stat()
+                    require((stat.S_IMODE(info.st_mode), info.st_gid) == (row['mode'], row['group']),
+                            'NewsWire-X RSS permissions changed during update.')
                 if row['old']:
                     require(digest(target) == row['old'], 'Installed input changed during update.')
                     os.replace(str(target), str(stage / 'old' / rel))
@@ -1135,12 +1234,19 @@ def install(package, root, upgrade=False, recover=None, backup=False, allow_down
                     require(not target.exists() and not target.is_symlink(), 'A retired program file reappeared.')
                 else:
                     require(digest(target) == row['new'], 'Installed checksum verification failed.')
+                    if 'group' in row:
+                        info = target.stat()
+                        require((stat.S_IMODE(info.st_mode), info.st_gid) == (row['mode'], row['group']),
+                                'NewsWire-X RSS permission verification failed.')
             make_folders(root / "display" / "libraryvault", root)
             make_folders(ftn, root)
             flush_folder(root)
         except Exception:
             rollback(root, stage)
             raise
+        for row in plan:
+            if 'group' in row:
+                print('Verified NewsWire-X RSS update: ' + row['path'])
         require(stage.resolve() == stage and stage.parent == root, 'Update folder moved.')
         shutil.rmtree(str(stage)); flush_folder(root)
         if snapshot is not None:

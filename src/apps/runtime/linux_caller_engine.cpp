@@ -55,6 +55,7 @@
 #include "sfx/application/caller_utilities.hpp"
 #include "sfx/application/chat_session.hpp"
 #include "sfx/application/door_session.hpp"
+#include <cerrno>
 #include <climits>
 #include <cstdio>
 #include <unistd.h>
@@ -65,6 +66,17 @@ namespace app=application;
 namespace host=platform::linux_host;
 namespace auth=adapters::authentication;
 using Code=app::LocalControlResponseCode;
+#if defined(__FreeBSD__)
+// Stop interrupts the caller socket while the DOS helper is winding down.
+// A reset socket on a cancelled assignment will never return to the menu.
+constexpr bool terminal_door_reset(int error, bool stopping) noexcept {
+    return stopping && error == ECONNRESET;
+}
+static_assert(terminal_door_reset(ECONNRESET, true));
+static_assert(!terminal_door_reset(ECONNRESET, false));
+static_assert(!terminal_door_reset(EBADF, true));
+static_assert(!terminal_door_reset(EINVAL, true));
+#endif
 bool write_all(app::IInteractiveSessionByteStream& stream,std::string_view text){
     while(!text.empty()){const auto r=stream.write_some(text);
         if(!app::valid_interactive_stream_write_result(text.size(),r)||r.outcome!=app::InteractiveStreamOutcome::completed||!r.bytes_written)return false;
@@ -143,6 +155,7 @@ public:
         std::uint64_t last_checkpoint{UINT64_MAX};std::optional<std::int64_t> remaining;
         std::uint64_t authenticated_millis{};
         std::int64_t calling_snapshot_utc{};
+        bool held_finalization{};
         bool timed_out{},idle_warning_pending{};std::uint8_t caller_color{7};app::CallerEncoding encoding;
         bool authenticated_as_sysop{},published{},live_sysop{},ended_recorded{},registration_started{};
         app::OperationalContext log_context;
@@ -200,7 +213,10 @@ public:
             const auto level=*current.value->security_level;const bool sysop=level>=policy.value->sysop_threshold;
             if(sysop&&!authenticated_as_sysop){assignment->cancel();return false;}
             if(!sysop)authenticated_as_sysop=false;
-            if(level!=999&&!owner.registry->enforce_single_session(account))return false;
+            if(level!=999&&!owner.registry->enforce_single_session(account)){
+                diagnostic="linux_session_parallel_authority_denied";
+                return false;
+            }
             if(!owner.registry->refresh_access(assignment->identity(),account,session,sysop,authorization_checkpoint))return false;
             live_sysop=sysop;if(inactivity)inactivity->set_sysop_exemption(sysop);return true;
         }
@@ -273,6 +289,7 @@ public:
     }
     bool initial_event_hold{};
     std::atomic<std::int64_t> event_cutoff_utc{};
+    std::atomic<std::uint64_t> graceful_deadline{};
     app::AlphaControlResponse start(){
         if(listener||retired)return {Code::invalid_request,"caller_engine_already_used"};
         if(store.state()!=app::AlphaRuntimePresentationState::ready||!store.configuration())return {Code::setup_required,"caller_setup_required"};
@@ -312,16 +329,41 @@ public:
             diagnostic="linux_runtime_development_online";return {Code::ok,diagnostic};
         }catch(const std::exception& error){diagnostic=error.what();(void)stop();return {Code::recovery_required,diagnostic};}
     }
+    bool reconcile_joined_callers() noexcept {
+        // Listener Stop has already closed admission, cancelled local reservations,
+        // joined the acceptor and every caller, then sealed all assignments.
+        try {
+            if(!listener||!registry||!durable||failed_callers.empty())return false;
+            const auto stopped=listener->status();
+            if(stopped.listening||stopped.diagnostic!="caller_cleanup_failed"||
+               stopped.pool.active!=failed_callers.size())return false;
+            std::array<bool,app::kAlphaNodePoolCapacity> matched{};
+            for(const auto& caller:failed_callers) {
+                if(!caller||!caller->held_finalization||!caller->ready||!caller->ready->durable_cleanup)return false;
+                const auto id=caller->assignment->identity();
+                if(!id.valid()||id.node>matched.size()||matched[id.node-1])return false;
+                const auto& slot=stopped.pool.slots[id.node-1];
+                if(!slot.occupied||!slot.cancelled||!(slot.identity==id)||
+                   !registry->holds(caller->assignment,caller->ready->account_id,caller->ready->durable_session_id))return false;
+                matched[id.node-1]=true;
+            }
+            for(const auto& caller:failed_callers)
+                if(!caller->ready->durable_cleanup->retry_held_finalization(caller->ready->durable_session_id))return false;
+            // Never revive this pool. The host copies generations into a fresh one.
+            return durable->publish_after_join();
+        }catch(...){return false;}
+    }
     bool stop()noexcept{
-        bool clean=true;retired=true;
-        if(listener){listener->stop();const auto state=listener->status();clean=state.pool.active==0&&state.diagnostic!="caller_cleanup_failed";}
+        bool clean=true,retained=false;retired=true;
+        if(listener){listener->stop();const auto state=listener->status();retained=state.pool.active!=0||state.diagnostic=="caller_cleanup_failed";}
         if(const auto lookup=std::atomic_exchange(&hostname_lookup,std::shared_ptr<LinuxHostnameLookup>{}))lookup->stop();
         try{sysop_work.stop();}catch(...){clean=false;}
         if(feed)feed->stop();
         rules.reset();
         if(durable)durable->wake();
         if(journal)clean=journal->flush()&&clean;
-        return clean&&(!registry||registry->healthy())&&failed_callers.empty();
+        if(clean&&retained)return reconcile_joined_callers();
+        return clean&&!retained&&(!registry||registry->healthy())&&failed_callers.empty();
     }
     LinuxConnectionAdmission admit(std::string_view source,bool ssh,const std::atomic<bool>& stopping){
         const auto settings=std::atomic_load(&live_settings);const auto& config=settings->configuration;
@@ -436,9 +478,12 @@ public:
             if(!caller->diagnostic.empty())journal->problem(app::AttentionKind::work_preserved,"caller",caller->diagnostic);
             if(caller->ready){const auto outcome=caller->timed_out?app::SessionOutcomeCode::timed_out:result.normal_logoff?app::SessionOutcomeCode::normal:
                     assignment->stopping.load()?app::SessionOutcomeCode::shutdown:app::SessionOutcomeCode::disconnected;
+                assignment->finish_interaction();
                 durable->ending_call(caller->ready->durable_session_id);
+                const bool eligible=caller->published&&!assignment->cleanup_health->failed.load();
                 const bool finalized=caller->ready->durable_cleanup->finalize(0,outcome);
                 const bool released=caller->ready->admission_lease->release();if(!finalized||!released)assignment->cleanup_health->failed=true;
+                caller->held_finalization=eligible&&!finalized&&released;
                 if(!assignment->cleanup_health->failed)caller->ready.reset();
                 durable->wake();}
         }catch(...){caller->log(app::OperationalKind::session_failed,app::OperationalOutcome::internal_failure);assignment->cleanup_health->failed=true;assignment->cancel();}
@@ -670,6 +715,7 @@ public:
         };
         ports.write=[&](auto text){return write_all(guarded,caller.encoding.text(text));};
         bool menu_notice_surface=false;
+        std::uint64_t shown_shutdown{};
         ports.safe_boundary=[&](std::string_view){menu_notice_surface=true;return caller.tick();};
         ports.read=[&](app::MenuInputDecoder& decoder,const std::function<bool()>& redraw)->std::optional<app::MenuInput>{
             MenuDelimiterStream menu_stream(guarded,terminal,decoder);
@@ -682,6 +728,12 @@ public:
                     if(calling_time_warnings.pending(effective_seconds())) return app::MenuInput{app::MenuInputKind::redraw};
                     const auto before=arrival_presentations;
                     const auto chat_before=chat_session.presentations();const auto notices_before=notifications.size();
+                    const auto deadline=graceful_deadline.load();
+                    if(deadline!=shown_shutdown){
+                        notifications.push_back({app::MenuTextRole::notification,deadline?
+                            "The BBS will shut down soon. Please finish and log off.":"BBS shutdown cancelled."});
+                        shown_shutdown=deadline;
+                    }
                     if(!chat_refresh()||!chat_session.safe_events([&](std::string text){notifications.push_back({app::MenuTextRole::feedback,std::move(text)});})||!message_boundary(true))return std::nullopt;
                     if((before!=arrival_presentations||chat_before!=chat_session.presentations()||notices_before!=notifications.size())&&!redraw())return std::nullopt;
                 }
@@ -725,18 +777,15 @@ public:
                 const auto& graphics=igs.stream();
                 const auto selected=graphics.apc_selected()?"APC":graphics.big_selected()?"BIG":
                     graphics.preferred()?"IGS":ready.graphics==app::GraphicsMode::ascii?"ASCII":"ANSI";
-                const auto picker=app::make_graphics_picker(graphics_picker_options(),selected);
-                const auto choice=app::read_graphics_options(terminal,picker.request);
-                if(!app::valid_terminal_key_result(picker.request,choice) || !choice.has_key())return {};
-                if(*choice.key=='Q' || *choice.key=='q')return std::string{};
-                const auto mode=picker.selected(*choice.key);
-                if(app::apply_graphics_choice(terminal,mode)!=app::TerminalOutcome::completed)return {};
-                    if(current_graphics!=terminal.selected_graphics) {
-                        application::caller_event(application::CallerActivityKind::graphics_change,
-                            current_graphics+" to "+terminal.selected_graphics);
-                        current_graphics=terminal.selected_graphics;
-                    }
-                ready.graphics=mode==app::CallerGraphicsChoice::ascii?app::GraphicsMode::ascii:app::GraphicsMode::ansi;
+                if (!app::run_graphics_settings(terminal,graphics_picker_options(),selected,ports,
+                    [&](app::CallerGraphicsChoice mode) {
+                        if (current_graphics!=terminal.selected_graphics) {
+                            application::caller_event(application::CallerActivityKind::graphics_change,
+                                current_graphics+" to "+terminal.selected_graphics);
+                            current_graphics=terminal.selected_graphics;
+                        }
+                        ready.graphics=mode==app::CallerGraphicsChoice::ascii ? app::GraphicsMode::ascii : app::GraphicsMode::ansi;
+                    })) return std::nullopt;
                 return std::string{};
             }
             if(action==app::MenuAction::other_boards){
@@ -905,7 +954,10 @@ public:
                 int previous{};
                 const std::shared_ptr<app::CallerAssignment>& state;
                 ~RestoreDoorLatency() {
-                    if(changed && setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &previous, sizeof(previous)) != 0)
+                    if(!changed || setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &previous, sizeof(previous)) == 0)
+                        return;
+                    const int error = errno;
+                    if(!terminal_door_reset(error, state->stopping.load()))
                         state->cleanup_health->failed = true;
                 }
             } latency{socket, false, 0, assignment};
@@ -1064,7 +1116,11 @@ void LinuxCallerEngine::end_calls_for_external_event() {
     }
 }
 bool LinuxCallerEngine::stop()noexcept{return impl_->stop();}
-bool LinuxCallerEngine::set_draining(bool value){return impl_->listener&&impl_->listener->set_draining(value);}
+bool LinuxCallerEngine::set_draining(bool value,std::uint64_t deadline){
+    if(!impl_->listener||!impl_->listener->set_draining(value))return false;
+    impl_->graceful_deadline.store(value?deadline:0);
+    return true;
+}
 bool LinuxCallerEngine::revoke(const app::SessionRevocationCommand& value){return !impl_->registry||impl_->registry->revoke(value);}
 app::Phase3aRateGateResult LinuxCallerEngine::web_authentication_admission(const app::Phase3aRateScopeSet& scopes,std::int64_t now){
     return impl_->rates?impl_->rates->try_admission(scopes,now):app::Phase3aRateGateResult{};

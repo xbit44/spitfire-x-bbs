@@ -184,7 +184,7 @@ application::StorageStatus SqliteAccountRepository::resolve_file_intake(const ap
 application::StorageStatus SqliteAccountRepository::recover_file_intake(const application::FileConfigurationActor& a) {
     return impl_->write("hold interrupted uploads without publication or credit",4096,[a](sqlite3* db){
         message_detail::config_authority(db,a);
-        SqliteStatement q(db,"UPDATE sfx_file_intake SET state=5,detail='Interrupted upload; reconcile private staging and intended destination' WHERE state IN(0,1,2) AND session_id IN(SELECT session_id FROM sfx_account_sessions WHERE completed_utc_seconds IS NOT NULL)","private durable recovery, no filesystem deletion");q.step();return SQLITE_OK;
+        SqliteStatement q(db,"UPDATE sfx_file_intake SET state=5,detail='Interrupted upload; reconcile private staging and intended destination' WHERE state IN(0,1,2) AND EXISTS(SELECT 1 FROM sfx_account_sessions s WHERE s.session_id=sfx_file_intake.session_id AND s.completed_utc_seconds IS NOT NULL)","private durable recovery, no filesystem deletion");q.step();return SQLITE_OK;
     });
 }
 #include "sqlite_file_intake_purge.inc"

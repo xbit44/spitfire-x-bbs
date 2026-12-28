@@ -20,9 +20,9 @@ namespace sfx::adapters::storage::internal {
 void secure_lineage_sql(sqlite3_context*,int,sqlite3_value**) noexcept;
 
 inline constexpr int sfx_application_id = 0x53465842;
-inline constexpr int required_sqlite_version = 3'053'004;
+inline constexpr int required_sqlite_version = 3'055'000;
 inline constexpr const char* required_sqlite_source_id =
-    "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc";
+    "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985";
 
 class StorageFailure final : public std::runtime_error {
 public:
@@ -90,7 +90,8 @@ application::StorageStatus verify_database_file(
     const std::filesystem::path& database_file,
     std::chrono::milliseconds busy_timeout,
     const std::vector<SqliteMigration>& approved_migrations,
-    std::int32_t* schema_version = nullptr);
+    std::int32_t* schema_version = nullptr,
+    const std::function<bool()>& cancelled = {});
 
 struct InternalBackupResult {
     application::StorageStatus status;
@@ -102,7 +103,9 @@ InternalBackupResult backup_database(
     sqlite3* source,
     const std::filesystem::path& destination_file,
     std::chrono::milliseconds busy_timeout,
-    const std::vector<SqliteMigration>& approved_migrations);
+    const std::vector<SqliteMigration>& approved_migrations,
+    const std::function<bool()>& cancelled = {},
+    bool release_snapshot = false);
 
 enum class WriteDurability : std::uint8_t {
     durable,
@@ -116,6 +119,9 @@ struct WriteRequest {
     std::size_t estimated_bytes{1};
     WriteDurability durability{WriteDurability::durable};
     std::function<int(sqlite3*)> apply;
+    // Interruptible SQL can roll back the entire transaction, including
+    // released savepoints. Never group this request with regular saves.
+    bool isolated{false};
 };
 
 // Fixed, SQL-only guards for the dedicated retention singleton; no caller
@@ -160,7 +166,7 @@ public:
     std::future<application::StorageStatus> submit(WriteRequest request);
     std::future<application::StorageStatus> submit_ftn_retention_expiry(std::shared_ptr<application::FtnRetentionRemoval>);
     application::StorageStatus checkpoint(bool truncate);
-    InternalBackupResult backup_to(const std::filesystem::path& destination_file);
+    application::StorageStatus backup_barrier();
     application::StorageStatus shutdown();
     application::StorageStatus reset_after_offline_recovery();
     application::StorageHealth health() const;

@@ -1,4 +1,5 @@
 #include "sfx/platform/win32/file_backup.hpp"
+#include "sfx/platform/win32/portable_file_bindings.hpp"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -148,6 +149,7 @@ std::unique_ptr<FileContentRestore> FileContentRestore::preview(const Path& root
 }
 FileContentRestoreResult FileContentRestore::execute(const app::FileConfiguration& config,const archive::CancelCheck& cancel){
     FileContentRestoreResult result;auto& p=*impl_;
+    std::vector<RestoredFileProof> restored;
     try{
         ins::require(!p.consumed&&same_configuration(p.configuration,config),"file_restore_configuration_changed_or_reused");p.consumed=true;
         for(std::size_t i=0;i<p.items.size();++i){const auto& item=p.items[i];const auto& f=p.files[i];ins::require(!cancelled(cancel),"file_restore_cancelled");
@@ -161,6 +163,7 @@ FileContentRestoreResult FileContentRestore::execute(const app::FileConfiguratio
                 confirmed_cancel_before_publication=streamed.error==archive::Error::cancelled;
                 ins::require(streamed.ok(),"file_restore_member_read_failed");const auto identity=output.identity([&](auto,auto){return !cancelled(cancel);});
                 ins::require(identity.bytes==f.bytes&&digest(identity)==f.sha256,"file_restore_member_hash_failed");output.rename_to(destination,f.name);++result.restored;
+                restored.push_back({output.path(),output.native_object_identity(),identity});
             }catch(...){
                 // No async child remains here. Only a positively requested,
                 // completed cancellation permits exact owned scratch cleanup.
@@ -174,6 +177,11 @@ FileContentRestoreResult FileContentRestore::execute(const app::FileConfiguratio
         }
         result.completed=true;result.diagnostic="Contents restored without overwrite/delete. Catalog identities are unchanged; use File Manager Inspect/Reconcile before serving restored files.";
     }catch(const std::exception& e){if(result.diagnostic.empty())result.diagnostic=e.what();}catch(...){result.diagnostic="file_restore_incomplete_review_destination";}
+    try{bind_restored_files(p.root,p.owner,restored);}
+    catch(...){
+        result.completed=false;
+        result.diagnostic="Files written. Could not confirm the saved file identities. Keep the board stopped and inspect the restore.";
+    }
     return result;
 }
 } // namespace sfx::platform::win32

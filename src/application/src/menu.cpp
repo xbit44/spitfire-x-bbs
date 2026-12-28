@@ -58,10 +58,10 @@ const std::array<MenuDefinition,12> definitions{{
         {'G',"Goodbye / Logoff",Action::goodbye},
         {'/',"Quick Goodbye / Logoff",Action::quick_goodbye}}},
     {Id::settings,"YOUR INFO / SETTINGS MENU","your",Id::main,{}, {
-        {'P',"Change Password",Action::password}, {'G',"Graphics",Action::graphics},
+        {'P',"Change Password",Action::password}, {'G',"Graphics & Encoding",Action::graphics},
         {'F',"File Transfer",Action::transfer_preference}, {'H',"Hot-Key Mode",Action::hotkey}, {'S',"Scan Preferences",Action::file_settings},
         {'C',"Change Color",Action::color}, {'W',"Fullscreen Editor",Action::editor_settings},
-        {'U',"Terminal Encoding",Action::encoding}, {'N',"Node Chat Availability",Action::chat_dnd},
+        {'N',"Node Chat Availability",Action::chat_dnd},
         {'L',"Logon / Logoff Notices",Action::chat_notices}, {'E',"Edit Caller Profile",Action::caller_profile},
         {'?',"System Help",Action::help}, {'Q',"Main Menu",Action::open,Id::main}}},
     {Id::file_groups,"FILE GROUPS","fgrp",Id::files,"No File Groups are configured.", {

@@ -244,16 +244,18 @@ void State::preview_held_purge(){
     }
     std::wstring listed;
     std::uint64_t total{};
+    bool missing_only=true;
     for(const auto& item:held_purges){
+        if(item.proof.staging||item.proof.placed)missing_only=false;
         const auto bytes=(item.proof.staging?item.proof.staging->bytes:0)+(item.proof.placed?item.proof.placed->bytes:0);
         total+=bytes;
         listed+=wide(item.upload.filename)+L" ["+area_label(item.upload.area)+L"] — ";
-        listed+=item.proof.staging||item.proof.placed?std::to_wstring(bytes)+L" bytes":L"File missing; close record";
+        listed+=item.proof.staging||item.proof.placed?std::to_wstring(bytes)+L" bytes":L"File missing. Close missing record";
         listed+=L"\n";
     }
     listed+=L"\nSelected: "+std::to_wstring(held_purges.size())+L". Total retained: "+std::to_wstring(total)+L" bytes.\n";
-    listed+=L"Permanently remove the retained files and close the selected held upload records?";
-    if(!show_readonly(window,appearance,L"Purge Held Uploads",listed,true)){held_purges.clear();return;}
+    listed+=missing_only?L"Close the selected missing records? No files will be removed.":L"Permanently remove the retained files and close the selected held upload records?";
+    if(!show_readonly(window,appearance,missing_only?(held_purges.size()==1?L"Close missing record":L"Close missing records"):L"Purge Held Uploads",listed,true)){held_purges.clear();return;}
     held_index=held_finished=0;report.clear();next_held_purge();
 }
 void State::next_held_purge(){

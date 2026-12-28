@@ -64,6 +64,7 @@ public:
     bool deny_capacity(std::string_view notice) noexcept;
     void finish_shell(bool normal_logoff) noexcept;
     void enable_menu_polling() noexcept;
+    std::string terminal_io_status() const;
     bool message_binary_mode(bool enabled) noexcept;
     void message_binary_deadline(std::uint64_t deadline) noexcept;
     bool ansi_terminal() const noexcept;
@@ -82,6 +83,11 @@ private:
     friend class AlphaSshBackend;
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    // Only the stream owner records terminal failures. A poll timeout or
+    // temporary lack of credit does not end the session.
+    void terminal_io_failure(const char* step, long long code) noexcept;
+    const char* terminal_step_{};
+    long long terminal_code_{};
     bool menu_polling_{};
 };
 

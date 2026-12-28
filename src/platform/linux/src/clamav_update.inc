@@ -92,7 +92,21 @@ std::uint32_t run_vendor(std::size_t program, int engine,std::vector<Pinned>& im
     std::vector<int> allowed,std::vector<std::string> arguments,const std::function<void()>& poll,
     const std::function<void()>& pending,bool& reaped,std::string& transcript){
     std::vector<char*> argv;for(auto& arg:arguments)argv.push_back(arg.data());argv.push_back(nullptr);
-    std::string libraries="LD_LIBRARY_PATH="+descriptor_path(engine),temporary="TMPDIR="+descriptor_path(scratch.directory.get());char locale[]="LC_ALL=C";char* environment[]{locale,libraries.data(),temporary.data(),nullptr};
+    std::string libraries="LD_LIBRARY_PATH="+descriptor_path(engine),temporary="TMPDIR="+descriptor_path(scratch.directory.get());char locale[]="LC_ALL=C";
+    // Only FreshClam needs network trust. Use trusted OS paths and never
+    // inherit a caller or service account's certificate overrides.
+    std::string ca;
+    if(program==1){
+        for(const auto* path:{"/etc/ssl/certs/ca-certificates.crt","/etc/pki/tls/certs/ca-bundle.crt","/etc/ssl/ca-bundle.pem","/etc/ssl/cert.pem"}){
+            struct stat info{};
+            if(::stat(path,&info)==0&&S_ISREG(info.st_mode)&&info.st_size>0&&info.st_uid==0&&
+               (info.st_mode&0022)==0&&::access(path,R_OK)==0){
+                ca=std::string("CURL_CA_BUNDLE=")+path;
+                break;
+            }
+        }
+    }
+    char* environment[]{locale,libraries.data(),temporary.data(),ca.empty()?nullptr:ca.data(),nullptr};
     UpdatePipe output,error;FD null(open("/dev/null",O_RDONLY|O_CLOEXEC));require(bool(null),"clamav_update_input");
     const int executable=images[program].file.get();allowed.insert(allowed.end(),{engine,scratch.directory.get(),scratch.budget.get(),gate,executable});std::sort(allowed.begin(),allowed.end());allowed.erase(std::unique(allowed.begin(),allowed.end()),allowed.end());
     rlimit limit{};require(getrlimit(RLIMIT_NOFILE,&limit)==0&&limit.rlim_max<=1048576&&allowed.back()<static_cast<int>(limit.rlim_max),"clamav_update_descriptors");
@@ -183,7 +197,9 @@ LinuxClamAvUpdateResult update_linux_clamav(const std::filesystem::path& root,st
         // This small data file is never treated as a successful verification.
         if(!absent(next.get(),"freshclam.dat")){Pinned vendor(next.get(),"freshclam.dat",4096,live);const auto bytes=read_private_file(next.get(),"freshclam.dat",4096);vendor.verify();publish_private_file(previous.get(),"freshclam.dat",bytes,true);}
         if(result.exit_code!=0){std::string lower=transcript;std::transform(lower.begin(),lower.end(),lower.begin(),[](unsigned char c){return static_cast<char>(c>='A'&&c<='Z'?c-'A'+'a':c);});
-            require(lower.find("cool-down")==std::string::npos&&lower.find("cooldown")==std::string::npos&&lower.find("429")==std::string::npos&&lower.find("403")==std::string::npos,"clamav_update_vendor_cooldown");throw std::runtime_error("clamav_update_vendor_failed");}
+            require(lower.find("cool-down")==std::string::npos&&lower.find("cooldown")==std::string::npos&&lower.find("429")==std::string::npos&&lower.find("403")==std::string::npos,"clamav_update_vendor_cooldown");
+            require(lower.find("ssl ca cert")==std::string::npos&&lower.find("download failed (77)")==std::string::npos,"clamav_update_ca_bundle_unavailable");
+            throw std::runtime_error("clamav_update_vendor_failed");}
         auto next_pins=pin_databases(next.get(),live,true);const auto next_hashes=fingerprints(next_pins);
         // A successful FreshClam 'already current' exit need not load an existing
         // database. Independently load all three through the pinned scanner before

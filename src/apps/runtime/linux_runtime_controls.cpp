@@ -22,6 +22,7 @@ app::AlphaControlResponse LinuxRuntimeHost::command_lifecycle(const app::AlphaLi
     if(request.command==app::AlphaLifecycleCommandKind::cancel_drain){
         if(!drain_deadline_)return {Code::invalid_request,"drain_no_longer_cancellable"};
         if(!engine->set_draining(false))return {Code::recovery_required,"admission_not_quiescent"};
+        if(external_events_)external_events_->pause(false);
         drain_deadline_.reset();if(jobs_)jobs_->pause(false);lifecycle_diagnostic_="drain_cancelled";
         if(journal_)journal_->emit({app::OperationalKind::drain_cancelled,{}, {}});
         return {Code::ok,lifecycle_diagnostic_};
@@ -30,7 +31,8 @@ app::AlphaControlResponse LinuxRuntimeHost::command_lifecycle(const app::AlphaLi
     if(drain_deadline_||!current.listening||current.draining)return {Code::invalid_request,"runtime_not_ready_to_drain"};
     const auto now=clock_.monotonic_millis(),duration=static_cast<std::uint64_t>(request.timeout_seconds)*1000;
     if(now>UINT64_MAX-duration)return {Code::invalid_request,"drain_deadline_exhausted"};
-    if(!engine->set_draining(true))return {Code::recovery_required,"admission_not_quiescent"};
+    if(!engine->set_draining(true,now+duration))return {Code::recovery_required,"admission_not_quiescent"};
+    if(external_events_)external_events_->pause(true);
     if(jobs_)jobs_->pause(true);
     drain_deadline_=now+duration;lifecycle_diagnostic_="draining_new_callers_refused";
     pending_ticket_=0;pending_callers_.clear();
@@ -45,7 +47,8 @@ void LinuxRuntimeHost::tick_controls(){
     std::lock_guard<std::recursive_mutex> lock(operations_);
     if(!drain_deadline_)return;
     const auto engine=std::atomic_load(&engine_);if(!engine){drain_deadline_.reset();return;}
-    const bool finished=engine->status().pool.active==0&&(!jobs_||!jobs_->busy());
+    const bool finished=engine->status().pool.active==0&&(!jobs_||!jobs_->busy())&&
+        (!external_events_||!external_events_->busy());
     if(finished||clock_.monotonic_millis()>=*drain_deadline_){
         const auto stopped=stop_owned_bbs();
         if(stopped.response.code!=Code::ok){journal_fault_=stopped.response.diagnostic_code;drain_deadline_.reset();}

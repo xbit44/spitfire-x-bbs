@@ -22,7 +22,7 @@ public:
     void set_external_event_gate(bool held, std::int64_t cutoff_utc);
     void end_calls_for_external_event();
     bool stop() noexcept;
-    bool set_draining(bool);
+    bool set_draining(bool,std::uint64_t deadline=0);
     bool revoke(const application::SessionRevocationCommand&);
     application::StorageStatus clear_throttle(const application::LocalThrottleClearRequest&,const application::AuthenticationAuditContext&);
     application::Phase3aRateGateResult web_authentication_admission(const application::Phase3aRateScopeSet&,std::int64_t now);

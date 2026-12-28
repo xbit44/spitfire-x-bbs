@@ -22,12 +22,21 @@ LinuxFileManager::LinuxFileManager(app::IFileStorage& db,app::FileConfigurationA
     removed_(FilePayloadDirectory::private_store(installation_/"data"/"fileremoved",bindings_)),boundary_(std::move(boundary)){
     require(storage_.file_configuration(actor_).succeeded(),"file_manager_authority_required");
 }
-FilePayloadDirectory LinuxFileManager::area(const app::FileConfiguration& config,app::FileAreaId id)const{
+static FilePayloadDirectory manager_area(const std::filesystem::path& installation_,const std::shared_ptr<IFilePayloadBindings>& bindings_,
+    const app::FileConfiguration& config,app::FileAreaId id){
     const auto found=std::find_if(config.areas.begin(),config.areas.end(),[id](const auto& a){return a.area.id==id;});
     require(found!=config.areas.end(),"file_manager_area_unavailable");
     std::vector<std::filesystem::path> others;for(const auto& a:config.areas)if(!(a.area.id==id))others.push_back(std::filesystem::u8path(a.storage_path));
     return FilePayloadDirectory::area(installation_,std::filesystem::u8path(found->storage_path),others,
         {"bin","config","data","display","backup","logs","work","doors","botgate"},bindings_);
+}
+FilePayloadDirectory LinuxFileManager::area(const app::FileConfiguration& config,app::FileAreaId id)const{
+    return manager_area(installation_,bindings_,config,id);
+}
+void describe_held_uploads(const std::filesystem::path& installation_,const std::shared_ptr<IFilePayloadBindings>& bindings_,
+    const application::HeldUploadReview& review,application::FileManagementReadSnapshot& page){
+    review.describe(page,[&]{return FilePayloadDirectory::private_store(installation_/"data"/"fileintake",bindings_);},
+        [&](const auto& config,auto id){return manager_area(installation_,bindings_,config,id);});
 }
 struct FileUnregisteredScan::Impl {
     app::IFileStorage& storage;

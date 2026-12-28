@@ -24,6 +24,7 @@ public:
     ~ExternalEventRunner();
     bool start(bool board_start);
     void stop() noexcept;
+    void pause(bool);
     bool busy() const noexcept;
     std::string activity() const;
 

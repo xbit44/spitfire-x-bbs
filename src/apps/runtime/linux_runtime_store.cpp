@@ -394,7 +394,7 @@ app::AlphaControlResponse LinuxRuntimeStore::prepare_copied_file_bindings(const 
     bool retry{};
     try{retry=state_==State::ready&&file_bindings_&&file_bindings_->deferred_records()!=0;}
     catch(const std::exception& error){return recover(error.what());}
-    if((!retry&&(state_!=State::recovery_required||diagnostic_!="linux_file_map_prepare_required"||file_bindings_))||
+    if((!retry&&(state_!=State::recovery_required||!host::FilePreparationRequired::matches(diagnostic_)||file_bindings_))||
         !ownership_||!storage_||(retry&&file_bindings_.use_count()!=1))
         return {Code::invalid_request,"copied_file_prepare_not_available"};
     try {
