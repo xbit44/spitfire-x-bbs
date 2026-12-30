@@ -84,7 +84,7 @@
                             owner.journal->problem(AttentionKind::work_preserved,"Door "+std::to_string(launch.door.id)+" / Node "+std::to_string(caller.node)+(result.retained_location.empty()?" / Node or startup files":" / "+result.retained_location),"door_work_incomplete_preserved");
                         // Persist bounded machine diagnostics in the existing sysop log.
                         // Never emit commands, environment/session data or raw exceptions.
-                        if(result.diagnostic.rfind("door_dos_",0)==0&&result.diagnostic.size()<=96&&
+                        if((result.diagnostic.rfind("door_dos_",0)==0||result.diagnostic.rfind("door_shell_",0)==0)&&result.diagnostic.size()<=96&&
                            std::all_of(result.diagnostic.begin(),result.diagnostic.end(),[](unsigned char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_';})){
                             auto context=log_context;context.resource_id=launch.door.id;context.resource_name=launch.door.name;context.diagnostic_code=result.diagnostic;
                             owner.add_log(OperationalKind::stage_changed,std::move(context),OperationalOutcome::unavailable);

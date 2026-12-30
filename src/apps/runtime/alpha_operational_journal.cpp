@@ -165,11 +165,26 @@ void AlphaOperationalJournal::emit(app::OperationalEvent event) noexcept {
     try {
         std::lock_guard<std::mutex> serial(file_mutex_);
         if (stopping_ && event.kind!=app::OperationalKind::flood_aggregate) return;
+        const auto reject = [this, kind=event.kind](const char* reason) noexcept {
+            if (rejected_ != UINT64_MAX) ++rejected_;
+            rejection_utc_ = std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            rejected_kind_ = static_cast<unsigned>(kind);
+            rejection_reason_ = reason;
+            mark_event_failed();
+        };
         if (origin_ == UINT64_MAX || delivery_ == UINT64_MAX) {
-            health_.fetch_or(app::operational_log_event_rejected); return;
+            reject("sequence"); return;
         }
         if (event.context.epoch.valid() && event.context.epoch != epoch_) {
-            health_.fetch_or(app::operational_log_event_rejected); return;
+            reject("epoch"); return;
+        }
+        // Reuse the ordinary shutdown record. Never recursively emit from a failure path.
+        if (event.kind == app::OperationalKind::runtime_stopped && rejected_ &&
+            event.context.diagnostic_code.empty()) {
+            event.context.diagnostic_code = "rejections_" + std::to_string(rejected_) +
+                "_utc_" + std::to_string(rejection_utc_) + "_kind_" +
+                std::to_string(rejected_kind_) + "_" + rejection_reason_;
         }
         sounds_->observe(event,platform::network::monotonic_millis());
         const auto now=platform::network::monotonic_millis()/1000;
@@ -185,7 +200,7 @@ void AlphaOperationalJournal::emit(app::OperationalEvent event) noexcept {
             std::chrono::system_clock::now().time_since_epoch()).count();
         auto entry = app::make_operational_entry(delivery_ + 1, utc, std::move(event));
         const auto record = app::encode_operational_record(entry);
-        if (record.empty()) { health_.fetch_or(app::operational_log_event_rejected); return; }
+        if (record.empty()) { reject("encoding"); return; }
         switch(entry.event->kind) {
             case app::OperationalKind::botgate_passed: gate_count(1);break;
             case app::OperationalKind::botgate_failed: gate_count(2);break;
@@ -226,7 +241,7 @@ void AlphaOperationalJournal::emit(app::OperationalEvent event) noexcept {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (!records_.append({entry.sequence, record})) {
-                health_.fetch_or(app::operational_log_event_rejected); return;
+                reject("backlog"); return;
             }
             ++delivery_; // successful deliveries are contiguous; rejected input consumes no cursor
             app::observe_operational_reporting(reporting_,entry);
@@ -424,7 +439,7 @@ void AlphaOperationalJournal::problem(app::AttentionKind kind,std::string resour
         if(notice.diagnostic=="file_identity_snapshot_unresolved_preserved")
             context.resource_name=notice.resource+". See BBS Health Check.";
         else
-            context.resource_name=(kind==app::AttentionKind::work_preserved?"Unconfirmed work preserved: ":kind==app::AttentionKind::door_bulletin_unavailable?"Door Bulletin source unavailable: ":"Saved connection unavailable: ")+notice.resource+(kind==app::AttentionKind::door_bulletin_unavailable?". Review HEYSYSOP.LOG and Doors > Door Bulletins.":". Review HEYSYSOP.LOG and BBS Health Check.");
+            context.resource_name=app::operational_attention_summary(kind,notice.resource);
         emit({app::OperationalKind::file_maintenance_problem,app::OperationalOutcome::unavailable,std::move(context)});
     }catch(...){mark_event_failed();}
 }

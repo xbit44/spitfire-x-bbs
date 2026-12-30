@@ -10,7 +10,8 @@ struct DoorSessionPorts {
     const MenuSessionPorts& menu;
     std::function<std::optional<MessageActor>()> actor;
     std::function<std::optional<DoorEnd>(const DoorLaunch&)> launch;
-    std::function<void(DoorId,DoorAutomaticEvent,DoorEnd)> event_outcome{};
+    // Snapshot the authorized label at launch. Never re-query a changed catalog on return.
+    std::function<void(DoorId,std::string,DoorAutomaticEvent,DoorEnd)> event_outcome{};
     DoorBulletinRefresh bulletin_refresh{};
 };
 std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts&);

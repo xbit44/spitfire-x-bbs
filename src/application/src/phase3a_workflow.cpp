@@ -1538,6 +1538,8 @@ private:
             }
         }
 
+        if (dependencies_.stages) dependencies_.stages->login_accepted(
+            account.account_id, durable_session_id_, *account.display_name);
         if (const auto stop = present_caller_information(
                 account, pre_commit_statistics.last_successful_login_utc_seconds);
             stop.has_value()) {

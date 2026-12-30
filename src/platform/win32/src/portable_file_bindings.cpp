@@ -4,6 +4,7 @@
 #include "sfx/platform/win32/service_file_owner.hpp"
 #include <sddl.h>
 #include <sodium.h>
+#include <sqlite3.h>
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -67,8 +68,25 @@ std::optional<Snapshot> read_snapshot(const fs::path& root,const PortableBoardKe
     auto h=open(path,false);LARGE_INTEGER size{};require(GetFileSizeEx(h.get(),&size)&&size.QuadPart>=0&&size.QuadPart<=max_bytes,"file_identity_snapshot_size_invalid");std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size.QuadPart));DWORD read{};require(ReadFile(h.get(),bytes.data(),static_cast<DWORD>(bytes.size()),&read,nullptr)&&read==bytes.size(),"file_identity_snapshot_read_failed");return decode(bytes,key);}
 void publish(const fs::path& root,const std::wstring& owner,const Snapshot& snapshot,const PortableBoardKey& key,const fs::path& output={}){
     const auto target=output.empty()?root/L"Config"/snapshot_leaf:output;require(output.empty()||(same(output.parent_path(),root/L"Work")&&output.filename().native().rfind(L"file-identities-",0)==0),"file_identity_output_scope_invalid");const auto text=encode(snapshot,key);auto pins=pin_path(root,target.lexically_relative(root));const auto staging=target.parent_path()/(L"file-identities-"+inst::unique_id()+L".pending");const auto sddl=L"O:"+owner+L"D:P(A;;FA;;;"+owner+L")(A;;FA;;;SY)(A;;FA;;;BA)";PSECURITY_DESCRIPTOR raw{};require(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(),SDDL_REVISION_1,&raw,nullptr),"file_identity_output_security_failed");inst::Descriptor descriptor(raw);SECURITY_ATTRIBUTES security{sizeof(security),raw,FALSE};Handle file;
-    {ServiceFileOwnerScope scope(owner);require(scope.valid(),"file_identity_output_owner_unavailable");file.reset(CreateFileW(native(staging).c_str(),GENERIC_WRITE|DELETE,FILE_SHARE_READ,&security,CREATE_NEW,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr));}
-    require(file.get()!=INVALID_HANDLE_VALUE,"file_identity_output_create_failed");DWORD written{};require(WriteFile(file.get(),text.data(),static_cast<DWORD>(text.size()),&written,nullptr)&&written==text.size()&&FlushFileBuffers(file.get()),"file_identity_output_incomplete_prior_preserved");const auto destination=native(target);std::vector<unsigned char> buffer(sizeof(FILE_RENAME_INFO)+(destination.size()+1)*sizeof(wchar_t));auto* rename=reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());rename->ReplaceIfExists=output.empty()?TRUE:FALSE;rename->RootDirectory=nullptr;rename->FileNameLength=static_cast<DWORD>(destination.size()*sizeof(wchar_t));std::copy(destination.begin(),destination.end(),rename->FileName);require(SetFileInformationByHandle(file.get(),FileRenameInfo,rename,static_cast<DWORD>(buffer.size()))&&FlushFileBuffers(file.get()),"file_identity_output_publication_failed_prior_preserved");
+    {ServiceFileOwnerScope scope(owner);require(scope.valid(),"file_identity_output_owner_unavailable");file.reset(CreateFileW(native(staging).c_str(),GENERIC_WRITE|FILE_READ_ATTRIBUTES|DELETE,FILE_SHARE_READ,&security,CREATE_NEW,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr));}
+    require(file.get()!=INVALID_HANDLE_VALUE,"file_identity_output_create_failed");
+    // CREATE_NEW and exclusive write/delete sharing bind this attempt to
+    // this handle. Never reopen by name or search for older pending files.
+    struct PendingOutput {
+        HANDLE handle;
+        bool published{};
+        ~PendingOutput() noexcept {
+            if(published)return;
+            BY_HANDLE_FILE_INFORMATION info{};
+            if(!GetFileInformationByHandle(handle,&info)||info.nNumberOfLinks!=1||
+               (info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)))return;
+            FILE_DISPOSITION_INFO disposition{TRUE};
+            (void)SetFileInformationByHandle(handle,FileDispositionInfo,&disposition,sizeof(disposition));
+        }
+    } pending{file.get()};
+    DWORD written{};require(WriteFile(file.get(),text.data(),static_cast<DWORD>(text.size()),&written,nullptr)&&written==text.size()&&FlushFileBuffers(file.get()),"file_identity_output_incomplete_prior_preserved");const auto destination=native(target);std::vector<unsigned char> buffer(sizeof(FILE_RENAME_INFO)+(destination.size()+1)*sizeof(wchar_t));auto* rename=reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());rename->ReplaceIfExists=output.empty()?TRUE:FALSE;rename->RootDirectory=nullptr;rename->FileNameLength=static_cast<DWORD>(destination.size()*sizeof(wchar_t));std::copy(destination.begin(),destination.end(),rename->FileName);require(SetFileInformationByHandle(file.get(),FileRenameInfo,rename,static_cast<DWORD>(buffer.size())),"file_identity_output_publication_failed_prior_preserved");
+    pending.published=true;
+    require(FlushFileBuffers(file.get()),"file_identity_output_published_flush_unconfirmed");
 }
 void cancelled(const std::function<bool()>& check){require(!check||!check(),"file_identity_snapshot_cancelled_prior_preserved");}
 Record inspect(const fs::path& root,const std::string& relative,Handle& held,const std::function<bool()>& check,const Record* previous=nullptr,std::vector<Handle>* retained_directories=nullptr){
@@ -77,6 +95,141 @@ Record inspect(const fs::path& root,const std::string& relative,Handle& held,con
     crypto_hash_sha256_state hash{};crypto_hash_sha256_init(&hash);std::array<unsigned char,65536> data{};std::uint64_t total{};for(;;){cancelled(check);DWORD n{};require(ReadFile(held.get(),data.data(),static_cast<DWORD>(data.size()),&n,nullptr),"file_identity_capture_read_failed");if(!n)break;total+=n;require(total<=out.bytes,"file_identity_capture_changed");crypto_hash_sha256_update(&hash,data.data(),n);}require(total==out.bytes&&GetFileInformationByHandle(held.get(),&after)&&after.dwVolumeSerialNumber==before.dwVolumeSerialNumber&&after.nFileIndexHigh==before.nFileIndexHigh&&after.nFileIndexLow==before.nFileIndexLow&&ticks(after.ftLastWriteTime)==out.written&&((std::uint64_t(after.nFileSizeHigh)<<32)|after.nFileSizeLow)==out.bytes,"file_identity_capture_changed");crypto_hash_sha256_final(&hash,out.digest.data());if(retained_directories)*retained_directories=std::move(pins);return out;
 }
 void note(PortableFileBindingResult& result,std::string code){++result.deferred;if(result.diagnostics.size()<32)result.diagnostics.push_back(std::move(code));}
+
+// A removal can commit before the stopped snapshot is published. Recover only
+// the metadata of that exact original. This never grants permission to touch
+// the payload, replay mail, or update a receipt.
+using RecoveryKey = std::pair<std::string,std::string>;
+struct ExpiryCandidate {
+    const Record* record{};
+    std::string network, leaf;
+    bool seen{}, confirmed{};
+};
+
+bool processed_path(const Record& entry, std::string& network, std::string& leaf) {
+    constexpr std::string_view prefix = "FTN/Processed/";
+    if (entry.relative.compare(0,prefix.size(),prefix)!=0) return false;
+    const auto split=entry.relative.find('/',prefix.size());
+    if (split==std::string::npos || entry.relative.find('/',split+1)!=std::string::npos) return false;
+    network=entry.relative.substr(prefix.size(),split-prefix.size());
+    leaf=entry.relative.substr(split+1);
+    return !network.empty() && !leaf.empty() && safe_relative(normalized(fs::u8path(entry.relative)));
+}
+
+bool definitely_absent(const fs::path& root,const Record& entry) {
+    // Extended Windows paths require backslashes even for a stored generic name.
+    const auto path=native(root/normalized(fs::u8path(entry.relative)));
+    return GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES && GetLastError()==ERROR_FILE_NOT_FOUND;
+}
+
+bool read_expiry_proof(const fs::path& root,std::map<RecoveryKey,ExpiryCandidate>& candidates,
+                       const std::function<bool()>& check) {
+    const auto relative=fs::path(L"Data")/L"SFX.DB";
+    auto parents=pin_path(root,relative);
+    const auto file=root/relative;
+    // Include committed WAL frames after an unclean exit. Never create a
+    // database, follow a redirected sidecar or use an immutable main-file view.
+    std::vector<Handle> pins;
+    for (const auto* suffix : {L"",L"-wal",L"-shm",L"-journal"}) {
+        const fs::path path(file.native()+suffix);
+        if (*suffix && GetFileAttributesW(native(path).c_str())==INVALID_FILE_ATTRIBUTES &&
+            GetLastError()==ERROR_FILE_NOT_FOUND) continue;
+        pins.push_back(open(path,false,FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE));
+    }
+    sqlite3* raw{};
+    const auto rc=sqlite3_open_v2(file.u8string().c_str(),&raw,SQLITE_OPEN_READONLY|SQLITE_OPEN_NOMUTEX,nullptr);
+    std::unique_ptr<sqlite3,decltype(&sqlite3_close_v2)> db(raw,sqlite3_close_v2);
+    if(rc!=SQLITE_OK || !raw || sqlite3_db_readonly(raw,"main")!=1) return false;
+    if(sqlite3_exec(raw,"PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;",nullptr,nullptr,nullptr)!=SQLITE_OK) return false;
+    struct Budget {const std::function<bool()>& cancel; ULONGLONG start;};
+    Budget budget{check,GetTickCount64()};
+    sqlite3_progress_handler(raw,4096,[](void* context) noexcept -> int {
+        const auto& b=*static_cast<Budget*>(context);
+        try {return GetTickCount64()-b.start>3000 || (b.cancel && b.cancel());}
+        catch(...) {return 1;}
+    },&budget);
+
+    // One read transaction for the entire batch. Include unsuccessful,
+    // incomplete and duplicate rows so they cannot look like unique proof.
+    constexpr auto sql=R"sql(
+        SELECT r.volume,r.native_id,r.network,i.wire_name,lower(hex(r.ingress_id)),
+               r.byte_count,r.sha256,
+               i.network=r.network AND i.state=4 AND i.proof IN (1,2,3,5)
+               AND i.declared_size=r.byte_count AND i.received_bytes=r.byte_count
+               AND i.content_sha256=r.sha256 AND n.volume=r.volume AND n.file_id=r.native_id
+               AND n.checkpoint_bytes=r.byte_count AND n.prefix_sha256=r.sha256
+               AND e.volume=r.volume AND e.native_id=r.native_id AND e.byte_count=r.byte_count
+               AND e.sha256=r.sha256 AND e.protection_revision=r.protection_revision
+               AND e.deadline=r.deadline AND r.deadline>0 AND e.prepared_utc>=r.deadline
+               AND e.outcome=1 AND e.native_error=0 AND e.outcome_utc>=e.prepared_utc
+          FROM sfx_ftn_retained_originals r
+          LEFT JOIN sfx_ftn_ingress i ON i.receipt_id=r.ingress_id
+          LEFT JOIN sfx_ftn_ingress_native n ON n.receipt_id=r.ingress_id
+          LEFT JOIN sfx_ftn_expiry_intents e ON e.ingress_id=r.ingress_id
+    )sql";
+    sqlite3_stmt* statement{};
+    if(sqlite3_prepare_v2(raw,sql,-1,&statement,nullptr)!=SQLITE_OK) return false;
+    std::unique_ptr<sqlite3_stmt,decltype(&sqlite3_finalize)> query(statement,sqlite3_finalize);
+    auto text=[&](int col) {
+        const auto* value=sqlite3_column_text(statement,col);
+        const int size=sqlite3_column_bytes(statement,col);
+        require(value && size>0 && size<=128,"file_expiry_invalid_key");
+        return std::string(reinterpret_cast<const char*>(value),static_cast<std::size_t>(size));
+    };
+    int step{};
+    while((step=sqlite3_step(statement))==SQLITE_ROW) {
+        const auto found=candidates.find({text(0),text(1)});
+        if(found==candidates.end()) continue;
+        auto& match=found->second;
+        if(match.seen){match.confirmed=false;continue;}
+        match.seen=true;
+        const auto& original=*match.record;
+        if(sqlite3_column_int(statement,7)!=1 || text(2)!=match.network ||
+           sqlite3_column_int64(statement,5)!=static_cast<sqlite3_int64>(original.bytes) ||
+           sqlite3_column_bytes(statement,6)!=32) continue;
+        const auto* digest=static_cast<const unsigned char*>(sqlite3_column_blob(statement,6));
+        if(!digest || !std::equal(original.digest.begin(),original.digest.end(),digest)) continue;
+        const auto wire=text(3),id=text(4);
+        const auto dot=wire.rfind('.');
+        const auto ext=dot==std::string::npos?std::string{}:wire.substr(dot);
+        match.confirmed=match.leaf==wire || match.leaf==id+".dat" ||
+            (ext.size()<=16 && match.leaf==wire.substr(0,dot).substr(0,128-33-ext.size())+"-"+id+ext);
+    }
+    return step==SQLITE_DONE;
+}
+
+bool reconcile_expired(const fs::path& root,Snapshot& snapshot,const std::function<bool()>& check,
+                       std::vector<std::vector<Handle>>& retained) {
+    std::map<RecoveryKey,ExpiryCandidate> candidates;
+    for(const auto& entry:snapshot.records) {
+        cancelled(check);
+        ExpiryCandidate candidate;
+        if(!processed_path(entry,candidate.network,candidate.leaf) || !definitely_absent(root,entry)) continue;
+        candidate.record=&entry;
+        candidates.emplace(RecoveryKey{entry.logical_volume,entry.logical_id},std::move(candidate));
+    }
+    if(candidates.empty()) return false;
+    try {if(!read_expiry_proof(root,candidates,check)) return false;}
+    catch(...) {cancelled(check);return false;}
+    std::set<RecoveryKey> retire;
+    for(const auto& pair:candidates) {
+        cancelled(check);
+        if(!pair.second.confirmed) continue;
+        const auto& entry=*pair.second.record;
+        try {
+            auto pins=pin_path(root,normalized(fs::u8path(entry.relative)));
+            if(!definitely_absent(root,entry)) continue;
+            retained.push_back(std::move(pins));
+            retire.insert(pair.first);
+        } catch(...) {continue;}
+    }
+    if(retire.empty()) return false;
+    auto& list=snapshot.records;
+    list.erase(std::remove_if(list.begin(),list.end(),[&](const Record& entry) {
+        return retire.count({entry.logical_volume,entry.logical_id})!=0;
+    }),list.end());
+    return true;
+}
 }
 PortableFileBindingResult configure_portable_file_bindings(const fs::path& root)noexcept{
     PortableFileBindingResult result;
@@ -103,6 +256,32 @@ PortableFileBindingResult configure_portable_file_bindings(const fs::path& root)
         }
     }catch(const std::exception& error){result.diagnostics.push_back(error.what());}
     std::lock_guard<std::mutex> lock(context_mutex);active_context.reset();return result;
+}
+PortableFileBindingResult recover_portable_ftn_bindings(const fs::path& root,const std::wstring& owner)noexcept{
+    std::lock_guard<std::mutex> lock(publication_mutex);
+    // Only the authoritative runtime calls this at startup, before FTN jobs.
+    // The diagnostic and offline configuration readers remain read-only.
+    bool failed=false;
+    try{
+        auto key=load_portable_board_key(root);
+        if(key){
+            auto snapshot=read_snapshot(root,*key.value);
+            if(snapshot && same(snapshot->root,root)){
+                const auto actual=root_identity(root);
+                std::vector<std::vector<Handle>> pins;
+                if(snapshot->volume==actual.first && snapshot->root_id==actual.second &&
+                   reconcile_expired(root,*snapshot,{},pins)){
+                    publish(root,owner,*snapshot,*key.value,{});
+                }
+            }
+        }
+    }catch(...){failed=true;}
+    auto result=configure_portable_file_bindings(root);
+    if(failed && result.state==PortableFileBindingState::ready && !result.deferred){
+        ++result.deferred;
+        result.diagnostics.push_back("file_expiry_publication_incomplete");
+    }
+    return result;
 }
 application::FileObjectIdentity portable_logical_file_identity(const fs::path& path,HANDLE file){BY_HANDLE_FILE_INFORMATION info{};require(GetFileInformationByHandle(file,&info),"file_identity_current_handle_unavailable");const auto id=(std::uint64_t(info.nFileIndexHigh)<<32)|info.nFileIndexLow;application::FileObjectIdentity actual{std::to_string(info.dwVolumeSerialNumber),std::to_string(id)};std::shared_ptr<const Context> context;{std::lock_guard<std::mutex> lock(context_mutex);context=active_context;}if(!context||!inside(path,context->snapshot.root)||!owned_relative(relative_under(path,context->snapshot.root)))return actual;const auto found=context->objects.find({info.dwVolumeSerialNumber,id,ticks(info.ftCreationTime)});return found==context->objects.end()?actual:found->second;}
 fs::path resolve_portable_owned_path(const fs::path& root,const fs::path& input){
@@ -244,9 +423,18 @@ PortableFileBindingResult refresh_portable_file_snapshot(const fs::path& root,co
         }
         // Retain inactive expected-byte/logical-ID evidence through partial
         // scans and publication. Inactive entries never enter the live mapping.
-        if(prior)for(const auto& record:prior->records)if(used.find({record.logical_volume,record.logical_id})==used.end()&&retired.find({record.logical_volume,record.logical_id})==retired.end()){
+        Snapshot absent;
+        if(prior) for(const auto& record:prior->records){
+            const RecoveryKey id{record.logical_volume,record.logical_id};
+            if(used.count(id)) continue;
+            if(retired.count(id) && record.relative.compare(0,14,"FTN/Processed/")!=0) continue;
+            absent.records.push_back(record);
+        }
+        reconcile_expired(root,absent,check,captured_directories);
+        for(auto& record:absent.records){
             if(record.active)note(result,"file_identity_previous_object_unconfirmed_preserved:"+record.relative);
-            auto preserved=record;preserved.active=false;next.records.push_back(std::move(preserved));
+            record.active=false;
+            next.records.push_back(std::move(record));
         }
         require(next.records.size()<=max_records,"file_identity_snapshot_count_limit");cancelled(check);
         publish(root,owner,next,*key.value,output);result.state=PortableFileBindingState::ready;result.published=true;

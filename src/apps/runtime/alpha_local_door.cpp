@@ -277,12 +277,54 @@ app::DoorDropContext drop_context(const LocalDoorCaller& caller,const app::DoorD
     return context;
 }
 struct LaunchCommand {Path executable;std::wstring line;Handle pin;};
+// Only the fixed OS interpreter may have Windows servicing hard links.
+// Pin the native view seen by this process, then confirm the actual filename
+// and file ID against the system alias. Never consult PATH or COMSPEC.
+void system_shell(LaunchCommand& result){
+    // Keep the directory buffer below 64 KiB in bytes. In the 32-bit
+    // system view a capacity of 32768 WCHARs can return a size but no path.
+    std::array<wchar_t,32767> system{},resolved{},final_path{};
+    const auto count=GetSystemDirectoryW(system.data(),static_cast<UINT>(system.size()));
+    require(count&&count<system.size()&&system[0]&&system[count]==0,"door_shell_system_directory");
+    BOOL redirected=FALSE;
+#ifndef _WIN64
+    require(IsWow64Process(GetCurrentProcess(),&redirected),"door_shell_process_view");
+#endif
+    if(redirected){
+        const auto n=GetSystemWow64DirectoryW(resolved.data(),static_cast<UINT>(resolved.size()));
+        require(n&&n<resolved.size()&&resolved[0]&&resolved[n]==0,"door_shell_system_view");
+    }
+    const auto parent=safe_directory(Path(redirected?resolved.data():system.data()));
+    result.executable=parent/L"cmd.exe";
+    const auto alias=Path(system.data())/L"cmd.exe";
+    const auto pin=[](const Path& path){
+        return Handle(CreateFileW(path.c_str(),GENERIC_READ|READ_CONTROL,FILE_SHARE_READ,
+            nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+    };
+    result.pin=pin(result.executable);
+    require(result.pin.get()!=INVALID_HANDLE_VALUE,"door_shell_open");
+    const auto handle=result.pin.get();
+    BY_HANDLE_FILE_INFORMATION info{},view{};
+    require(GetFileType(handle)==FILE_TYPE_DISK&&GetFileInformationByHandle(handle,&info)&&
+        info.nNumberOfLinks&&!(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)),
+        "door_shell_file_type");
+    const auto n=GetFinalPathNameByHandleW(handle,final_path.data(),static_cast<DWORD>(final_path.size()),
+        FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
+    const auto expected=L"\\\\?\\"+result.executable.native();
+    require(n&&n<final_path.size()&&!_wcsicmp(final_path.data(),expected.c_str()),"door_shell_path");
+    auto system_alias=pin(alias);
+    require(system_alias.get()!=INVALID_HANDLE_VALUE&&GetFileInformationByHandle(system_alias.get(),&view)&&
+        !(view.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))&&
+        view.dwVolumeSerialNumber==info.dwVolumeSerialNumber&&view.nFileIndexHigh==info.nFileIndexHigh&&
+        view.nFileIndexLow==info.nFileIndexLow,"door_shell_identity");
+}
 LaunchCommand command(const std::string& input,const Path& startup,bool shell){
     LaunchCommand result;auto value=wide(input);require(!value.empty(),"door_command_empty");
-    if(shell){std::array<wchar_t,32768> system{};const auto n=GetSystemDirectoryW(system.data(),static_cast<UINT>(system.size()));require(n&&n<system.size(),"door_system_directory");result.executable=Path(system.data())/L"cmd.exe";result.line=L"\""+result.executable.native()+L"\" /D /S /C \""+value+L"\"";}
+    if(shell){system_shell(result);result.line=L"\""+result.executable.native()+L"\" /D /S /C \""+value+L"\"";}
     else{int count{};auto argv=CommandLineToArgvW(value.c_str(),&count);require(argv&&count>0,"door_command_quotes");const Path program(argv[0]);LocalFree(argv);result.executable=program.is_absolute()?program:startup/program;if(result.executable.extension().empty())result.executable+=L".exe";result.line=std::move(value);}
     result.executable=std::filesystem::absolute(result.executable).lexically_normal();(void)safe_directory(result.executable.parent_path());
-    result.pin=inst::open_object(result.executable,false,GENERIC_READ|READ_CONTROL,FILE_SHARE_READ);DWORD type{};require(GetBinaryTypeW(result.executable.c_str(),&type)&&(type==SCS_32BIT_BINARY||type==SCS_64BIT_BINARY),"door_native_program_required");return result;
+    if(!shell)result.pin=inst::open_object(result.executable,false,GENERIC_READ|READ_CONTROL,FILE_SHARE_READ);
+    DWORD type{};require(GetBinaryTypeW(result.executable.c_str(),&type)&&(type==SCS_32BIT_BINARY||type==SCS_64BIT_BINARY),"door_native_program_required");return result;
 }
 std::wstring environment(const Path& node,const std::map<std::string,std::string>& extra={}){
     std::array<wchar_t,32768> windows{},system{};auto n=GetWindowsDirectoryW(windows.data(),static_cast<UINT>(windows.size()));require(n&&n<windows.size(),"door_windows_directory");n=GetSystemDirectoryW(system.data(),static_cast<UINT>(system.size()));require(n&&n<system.size(),"door_system_directory");
@@ -412,7 +454,10 @@ app::DoorProgramResult run_alpha_local_door(const Path& root,const std::wstring&
             while(WaitForSingleObject(cleanup.process.get(),0)==WAIT_TIMEOUT&&GetTickCount64()<until){(void)output.read();if(const auto stop=channel.stop())if(*stop==app::DoorEnd::shutdown||*stop==app::DoorEnd::operator_terminated||*stop==app::DoorEnd::calling_time||*stop==app::DoorEnd::inactivity)break;Sleep(2);}
             DWORD exit_code{};result.cleanup_command_failed=!GetExitCodeProcess(cleanup.process.get(),&exit_code)||exit_code!=0;
             result.cleanup_complete=cleanup.stop();
-        }catch(...){result.cleanup_command_failed=true;result.cleanup_complete=cleanup.stop();}
+        }catch(...){
+            if(door.program.command_shell)result.diagnostic="door_shell_cleanup_failed";
+            result.cleanup_command_failed=true;result.cleanup_complete=cleanup.stop();
+        }
     }
     try{
         if(disposable_door_result(result)){if(!files.finish()){result.cleanup_complete=false;result.work_preserved=true;}}

@@ -228,14 +228,15 @@ int main(){try{
     }
     {Session s;auto& d=s.storage.c.doors.front();d.automatic_event=app::DoorAutomaticEvent::logon;d.event_only=true;s.storage.c.entries={{0,1,app::DoorEntryKind::door,1,"Event",""}};
         check(s.storage.door_menu({},0).value->entries.empty(),"event-only absent from caller choices");
-        auto second=d;second.id=2;second.name="Second event";s.storage.c.doors.push_back(second);std::vector<unsigned> seen;unsigned outcomes{};
-        app::DoorSessionPorts p{s.storage,s.menu,[]()->std::optional<app::MessageActor>{return app::MessageActor{};},[&](const app::DoorLaunch& l)->std::optional<app::DoorEnd>{seen.push_back(l.door.id);return app::DoorEnd::returned;},[&](auto,auto,auto){++outcomes;}};
-        check(app::run_door_events(p,app::DoorAutomaticEvent::logon)&&seen==std::vector<unsigned>({1,2})&&outcomes==2,"events run once each in permanent-ID order without requiring a menu placement");
+        auto second=d;second.id=2;second.name="Second event";s.storage.c.doors.push_back(second);std::vector<unsigned> seen;std::vector<std::string> labels;const auto first=s.storage.c.doors.front().name;
+        app::DoorSessionPorts p{s.storage,s.menu,[]()->std::optional<app::MessageActor>{return app::MessageActor{};},[&](const app::DoorLaunch& l)->std::optional<app::DoorEnd>{seen.push_back(l.door.id);return app::DoorEnd::returned;},[&](auto id,std::string name,auto,auto){labels.push_back(std::to_string(id)+":"+name);}};
+        check(app::run_door_events(p,app::DoorAutomaticEvent::logon)&&seen==std::vector<unsigned>({1,2})&&labels==std::vector<std::string>({"1:"+first,"2:Second event"}),"events run once each in permanent-ID order without requiring a menu placement");
         seen.clear();check(app::run_door_events(p,app::DoorAutomaticEvent::logoff)&&seen.empty(),"only matching event runs");
         p.launch=[&](const auto&)->std::optional<app::DoorEnd>{++s.launches;return app::DoorEnd::caller_disconnected;};
         check(!app::run_door_events(p,app::DoorAutomaticEvent::logon)&&s.launches==1,"carrier loss prevents later event launch and does not recurse into logoff");
         p.launch=[&](const auto&)->std::optional<app::DoorEnd>{++s.launches;++s.storage.c.revision;return app::DoorEnd::returned;};s.launches=0;
         check(app::run_door_events(p,app::DoorAutomaticEvent::logon)&&s.launches==1,"catalog change refuses remaining captured events");
+        check(labels.back()=="2:Door 2","refused launch retains the permanent number without querying revised definitions");
         p.launch=[&](const auto&)->std::optional<app::DoorEnd>{++s.launches;return app::DoorEnd::busy;};s.launches=0;
         check(app::run_door_events(p,app::DoorAutomaticEvent::logon)&&s.launches==2,"busy event skips without failing caller logon");
     }

@@ -1,6 +1,6 @@
 SPITFIRE-X BBS SOFTWARE CREDITS AND SOURCE
 
-Spitfire-X BBS v1.0.0b35 for Linux x86-64 and FreeBSD amd64
+Spitfire-X BBS v1.0.0b36 for Linux x86-64 and FreeBSD amd64
 Components vary by platform. The optional ClamAV package described
 below is available on Linux only.
 

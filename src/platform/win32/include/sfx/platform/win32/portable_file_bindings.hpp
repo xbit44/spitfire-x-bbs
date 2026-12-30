@@ -17,6 +17,8 @@ struct PortableFileBindingResult {
 // Read-only process context. A namespace binding never grants mutation, replay,
 // successful completion or cleanup. Actual operations retain current native pins.
 PortableFileBindingResult configure_portable_file_bindings(const std::filesystem::path&)noexcept;
+// Called before the Windows runtime starts producers. No diagnostic reader writes.
+PortableFileBindingResult recover_portable_ftn_bindings(const std::filesystem::path&,const std::wstring&)noexcept;
 // Retained before the first key is published, bound to the exact original
 // local root. Missing map on an established/copied root never grants this.
 bool portable_file_initialization_pending(const std::filesystem::path&)noexcept;

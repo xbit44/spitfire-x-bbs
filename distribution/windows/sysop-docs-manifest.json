@@ -6,7 +6,7 @@
     },
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "A61063D78EBA42562B1E1B85B8BBADFA152F980B22C211A9584EAD8901D347A0"
+      "sha256": "7D25C8F0654296FE6E5F4D31684C67E42C1FA99D59BBB53E166791436C27A396"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -26,15 +26,15 @@
     },
     {
       "path": "docs/sysop/customization-reference.html",
-      "sha256": "753118DF4E8DB9E79AD66153FF8A77A76577EDDAF3D3E04EC7D8353F0AD3D729"
+      "sha256": "25F50A2F4211AE336FEAE945D96F9A78F48B14E41AA055DBFAF1531F3A4972E7"
     },
     {
       "path": "docs/sysop/daily-operation.html",
-      "sha256": "3D2B7CFB44E5B25CE18B7F0887E25FD22679FC981AEF2BE045E4930F90AA7238"
+      "sha256": "A087467E98ABB95D1DB3613807C4501575DFD833997F2E1FB997569564F81FFD"
     },
     {
       "path": "docs/sysop/doors.html",
-      "sha256": "15313339200A2B1D839B3FC833011C804E26DC7CB44AA97FF152F137003E5E36"
+      "sha256": "63B8CDDAC80776A7BA292941F0E20DBDD723A4E6F4F671BFFCE9FC0AFD6F9BE5"
     },
     {
       "path": "docs/sysop/external-binkd-profile.html",
@@ -54,7 +54,7 @@
     },
     {
       "path": "docs/sysop/ftn-networks.html",
-      "sha256": "657439B5FE380D2416D16BE253824FA67DFCECACB189331E0085945E013B58D2"
+      "sha256": "2523706E40DAF2B07E19536E8D4F0A8C29D39DCDA1036DA1564BA4D497301B5E"
     },
     {
       "path": "docs/sysop/get-ready.html",

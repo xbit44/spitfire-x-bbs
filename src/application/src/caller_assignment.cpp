@@ -77,6 +77,7 @@ std::uint64_t CallerAssignment::begin_door(DoorId id,std::string_view name,DoorE
     try{std::string activity(name),details=(kind==DoorExecutionKind::rlogin?"Native outbound RLogin; Door ":kind==DoorExecutionKind::telnet?"Native outbound Telnet; Door ":"Local program; Door ")+std::to_string(id);
         (void)callbacks_.invoke([&]{std::lock_guard<std::mutex> lock(mutex_);
         if(retired_||!node_.caller_connected||!node_.account_id||node_.door_id||door_sequence_==UINT64_MAX)return;
+        activity_before_door_=std::move(node_.activity);
         node_.activity=std::move(activity);node_.details=std::move(details);
         node_.door_id=id;node_.door_launch_sequence=++door_sequence_;terminated_door_=0;node_.state=core::NodeState::door;result=node_.door_launch_sequence;
     });}catch(...){return 0;}return result;
@@ -84,7 +85,7 @@ std::uint64_t CallerAssignment::begin_door(DoorId id,std::string_view name,DoorE
 void CallerAssignment::end_door(std::uint64_t launch) noexcept {
     try{std::lock_guard<std::mutex> lock(mutex_);if(retired_||!launch||node_.door_launch_sequence!=launch)return;
         node_.door_id=0;node_.door_launch_sequence=0;terminated_door_=0;
-        if(node_.caller_connected){node_.state=core::NodeState::online;node_.activity="Door Menu";node_.details="Authenticated caller";}
+        if(node_.caller_connected){node_.state=core::NodeState::online;node_.activity=std::move(activity_before_door_);node_.details="Authenticated caller";}
     }catch(...){cleanup_health->failed=true;}
 }
 bool CallerAssignment::request_door_termination(std::uint64_t launch) noexcept {
@@ -141,7 +142,7 @@ void CallerAssignment::authenticated(std::string name, AccountId account_id) {
         node_.caller_handle = std::move(name);
         node_.account_id = account_id;
         node_.state = core::NodeState::online;
-        node_.activity = label(CallerStage::main_menu);
+        node_.activity = "Logging on";
         node_.details = "Authenticated caller";
     });
 }

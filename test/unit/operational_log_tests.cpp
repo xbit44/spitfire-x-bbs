@@ -1,4 +1,5 @@
 #include "sfx/application/operational_log.hpp"
+#include "sfx/application/caller_journal.hpp"
 #include "sfx/application/local_control_protocol.hpp"
 #include "sfx/application/hostname_lookup.hpp"
 #include <iostream>
@@ -22,7 +23,119 @@ app::OperationalContext caller(unsigned node = 1) {
 app::AlphaOperationalLogEntry entry(app::OperationalKind kind = app::OperationalKind::connection_assigned) {
     return app::make_operational_entry(1, 1788731908, {kind, {}, caller()});
 }
+void live_log_views() {
+    using K=app::OperationalKind;
+    using O=app::OperationalOutcome;
+    using S=app::CallerStage;
+    std::vector<app::AlphaOperationalLogEntry> rows;
+    auto add=[&](K kind,app::OperationalContext ctx,O outcome=O::none){
+        ctx.origin_sequence=rows.size()+1;
+        rows.push_back(app::make_operational_entry(ctx.origin_sequence,1788731908,{kind,outcome,ctx}));
+    };
+    auto a=caller(),b=caller(2);
+    add(K::connection_assigned,a);
+    add(K::connection_assigned,b);
+    require(app::live_log_visibility(rows,false,0)==std::vector<bool>({true,true}),"show pending sessions");
+    for (const auto stage:{S::graphics,S::identity,S::authentication,S::system_password,S::caller_information}){
+        a.stage=stage;
+        add(K::stage_changed,a);
+    }
+    add(K::session_persisted,a);
+    add(K::connection_ended,b,O::disconnected);
+    add(K::assignment_released,b);
+    a.account_id=21; a.durable_session_id=id(8); a.caller="Fixture Sysop";
+    add(K::authenticated,a);
+    a.stage=S::main_menu;
+    add(K::stage_changed,a);
+    a.resource_id=3;a.resource_name="Test Door";
+    for(const auto* code:{"door_entered","door_returned","door_logon_returned"}){
+        a.diagnostic_code=code;
+        add(K::stage_changed,a,O::normal);
+    }
+    a.diagnostic_code="door_logoff_launch_failed";
+    add(K::stage_changed,a,O::unavailable);
+    auto show=app::live_log_visibility(rows,false,0);
+    require(show==std::vector<bool>({true,false,false,false,false,false,false,false,true,false,true,true,true,true,false,true}),
+        "two interleaved sessions, retain both summary outcomes and actual failure");
+    require(app::live_log_visibility(rows,true,0)==std::vector<bool>(rows.size(),true),"full detail retained");
+    require(app::live_log_visibility({rows[14]},false,0)[0],"do not hide lone automatic result after clearing");
+    const auto rendered=app::render_live_log_line(rows[12],{},false);
+    require(rendered.find("Entered Test Door")!=std::string::npos &&
+        rendered.find("normal logoff")==std::string::npos &&
+        app::render_live_log_line(rows[13],{},false).find("Returned from Test Door")!=std::string::npos &&
+        app::render_live_log_line(rows[12],{},true)==app::render_operational_line(rows[12],{}),"normal and detailed Door text");
+    rows.clear();
+    add(K::connection_assigned,b);
+    ++b.generation;
+    add(K::connection_ended,b);
+    require(app::live_log_visibility(rows,false,0)[0],"node reuse never conceals another connection");
+    b.generation--; b.epoch=id(5);
+    add(K::connection_ended,b);
+    require(app::live_log_visibility(rows,false,0)[0],"do not match across restarts");
+    rows.clear();
+    for(auto k:{K::authentication_denied,K::duplicate_denied,K::botgate_blocked,K::assignment_quarantined,
+                K::file_maintenance_problem,K::session_failed,K::account_administration}) add(k,b);
+    for(bool detail:{false,true})for(unsigned filter=0;filter<=4;++filter)
+        require(app::live_log_visibility(rows,detail,filter)==std::vector<bool>(rows.size(),true),"safety always visible");
+    rows.clear();
+    add(K::connection_assigned,b);add(K::authenticated,a);add(K::runtime_started,{});
+    require(app::live_log_visibility(rows,false,1)==std::vector<bool>({true,false,false}) &&
+            app::live_log_visibility(rows,true,2)==std::vector<bool>({false,true,false}) &&
+            app::live_log_visibility(rows,false,4)==std::vector<bool>({false,false,true}),"category selection remains independent");
+}
+
+void door_records() {
+    using A = app::AttentionKind;
+    const auto roundtrip = [](app::OperationalKind kind, const app::OperationalContext& ctx) {
+        auto item = app::make_operational_entry(1,1788731908,{kind,{},ctx});
+        return app::decode_operational_record(app::encode_operational_record(item),1);
+    };
+    for (auto kind : {A::work_preserved,A::saved_connection_unavailable,A::door_bulletin_unavailable}) {
+        const std::size_t room = kind==A::work_preserved ? 57u : kind==A::saved_connection_unavailable ? 55u : 45u;
+        for (const auto size : {room,room+1,std::size_t{160}}) {
+            app::OperationalContext ctx;
+            ctx.epoch=id(1);ctx.origin_sequence=1;ctx.resource_id=1;
+            ctx.resource_name=app::operational_attention_summary(kind,std::string(size,'x'));
+            require(ctx.resource_name.size()==128 && ctx.resource_name.find("HEYSYSOP.LOG")!=std::string::npos &&
+                (ctx.resource_name.find("[...]")!=std::string::npos)==(size>room),"attention summary boundary and full log pointer");
+            const auto item=roundtrip(app::OperationalKind::file_maintenance_problem,ctx);
+            require(item && item->event->context.resource_name==ctx.resource_name,"bounded summary survives typed journal");
+            ctx.resource_name+='x';
+            require(!roundtrip(app::OperationalKind::file_maintenance_problem,ctx),"oversized raw summary still rejected");
+        }
+    }
+    for (const auto wire : {app::OperationalTransport::telnet,app::OperationalTransport::ssh}) {
+        app::OperationalContext before;
+        before.epoch=id(1);before.origin_sequence=1;before.attempt=2;before.source_ip="127.0.0.1";
+        before.transport=wire;before.diagnostic_code="filter_exemption";
+        const auto exempt=app::OperationalKind::botgate_bypassed;
+        require(roundtrip(exempt,before).has_value(),"filter exemption precedes allocation on both transports");
+        require(!roundtrip(app::OperationalKind::botgate_passed,before),"ordinary challenge still requires assignment");
+        auto bad=before;bad.attempt=0;
+        require(!roundtrip(exempt,bad),"exemption requires attempt");
+        bad=before;bad.transport=app::OperationalTransport::none;
+        require(!roundtrip(exempt,bad),"exemption requires transport");
+        bad=before;bad.node=1;
+        require(!roundtrip(exempt,bad),"exemption cannot invent a node");
+        bad=before;bad.source_ip.clear();
+        require(!roundtrip(exempt,bad),"exemption requires address");
+        bad=before;bad.diagnostic_code="other";
+        require(!roundtrip(exempt,bad),"ordinary bypass cannot omit assignment");
+        require(roundtrip(exempt,caller()).has_value(),"assigned bypass still round-trips");
+    }
+    auto ctx=caller();ctx.diagnostic_code="door_logon_launch_failed";
+    const auto unknown=roundtrip(app::OperationalKind::stage_changed,ctx);
+    require(unknown && app::render_operational_line(*unknown,{}).find("Logon Door lookup failed")!=std::string::npos,
+        "unknown Door has an explicit lookup failure without a fictitious ID");
+    ctx.resource_id=7;
+    require(!roundtrip(app::OperationalKind::stage_changed,ctx),"Door ID without a label remains invalid");
+    ctx.resource_name="Door 7";
+    const auto refused=roundtrip(app::OperationalKind::stage_changed,ctx);
+    require(refused && app::render_operational_line(*refused,{}).find("Door Door")==std::string::npos,
+        "numbered fallback is readable");
+}
 void goldens_and_classification() {
+    door_records();
     for(auto kind:{app::OperationalKind::external_event_finished,app::OperationalKind::external_event_problem}) {
         app::OperationalContext ctx;
         ctx.epoch=id(1);ctx.origin_sequence=1;ctx.resource_id=5;
@@ -342,6 +455,7 @@ int main() {
         require(app::operational_filter_group(view)==item.second,"aggregate retains originating filter category");
     }
     try {
+        live_log_views();
         goldens_and_classification(); bounds_and_rejections(); legacy_and_independent_sinks();
         operating_reporting(); administration_reporting();
         std::cout << "SFX L1 operational log tests PASS assertions=" << assertions << '\n'; return 0;

@@ -427,6 +427,7 @@ constexpr UINT IDC_MONITOR_VIEW = 5108;
 constexpr UINT IDC_LOG_PAUSE = 5109;
 constexpr UINT IDC_LOG_CLEAR = 5110;
 constexpr UINT IDC_LOG_FILTER = 5116;
+constexpr UINT IDC_LOG_DETAIL = 5117;
 constexpr UINT IDC_NODE_HEADER = 5111;
 
 std::wstring utf8_to_wide(const std::string& value) {
@@ -1491,6 +1492,8 @@ struct AppState {
     HWND log_clear_button{nullptr};
     HWND log_filter{nullptr};
     int selected_log_filter{};
+    HWND log_detail{nullptr};
+    bool detailed_logs{};
     HWND stats_view{nullptr};
     HWND botgate_view{nullptr};
     HWND terminal_view{nullptr};
@@ -2899,13 +2902,13 @@ void show_selected_page(AppState& state, bool interacted, bool refresh) {
     const bool nodes = selected == 0;
     const bool node_view = selected >= 5 &&
         static_cast<std::size_t>(selected - 5) < state.open_node_views.size();
-    const std::array<HWND, 20> page_controls{{state.binkp.window,state.node_list,
+    const std::array<HWND, 21> page_controls{{state.binkp.window,state.node_list,
         state.open_node_button, state.notice_button, state.disable_all_nodes_button, state.enable_all_nodes_button,
         state.bulk_node_status, state.confirm_disable_all_button, state.cancel_disable_all_button,
         state.monitor_view, state.events_view,
         state.log_view, state.log_pause_button, state.log_clear_button,
         state.stats_view, state.terminal_view, state.node_header,
-        state.modem_strip,state.log_filter,state.botgate_view}};
+        state.modem_strip,state.log_filter,state.log_detail,state.botgate_view}};
     const HWND captured = GetCapture();
     const HWND focused = GetFocus();
     bool focused_page_control = false;
@@ -2941,6 +2944,7 @@ void show_selected_page(AppState& state, bool interacted, bool refresh) {
         activate(state.log_pause_button);
         activate(state.log_clear_button);
         activate(state.log_filter);
+        activate(state.log_detail);
     } else if (selected == 3) {
         activate(state.stats_view);
     } else if (selected == 4) {
@@ -3219,15 +3223,15 @@ void logon_to_node(AppState& state, const std::uint16_t number) {
 bool handle_node_page_key(AppState& state, HWND target, UINT message, WPARAM key) {
     if(state.startup_pending)return false;
     if (message == WM_KEYDOWN && panel_page(state.tab) == 2) {
-        const std::array<HWND, 5> order{state.tab, state.log_view, state.log_pause_button,
-            state.log_clear_button, state.log_filter};
+        const std::array<HWND, 6> order{state.tab, state.log_view, state.log_pause_button,
+            state.log_clear_button, state.log_filter, state.log_detail};
         const auto found = std::find(order.begin(), order.end(), target);
         if (target != state.window && found == order.end()) return false;
         if (key == VK_TAB) {
             const auto focused = std::find(order.begin(), order.end(), GetFocus());
             const auto index = focused == order.end() ? 0U :
                 (static_cast<unsigned>(focused - order.begin()) +
-                    ((GetKeyState(VK_SHIFT) & 0x8000) ? 4U : 1U)) % 5U;
+                    ((GetKeyState(VK_SHIFT) & 0x8000) ? order.size()-1 : 1U)) % order.size();
             SetFocus(order[index]);
             return true;
         }
@@ -4356,7 +4360,7 @@ void rebuild_ui_fonts(AppState& state, const UINT dpi) {
     for (HWND control : {state.subheading, state.tab, state.node_list,
             state.open_node_button, state.notice_button, state.disable_all_nodes_button, state.enable_all_nodes_button,
             state.bulk_node_status, state.confirm_disable_all_button, state.cancel_disable_all_button, state.events_view,
-            state.log_view, state.log_pause_button, state.log_clear_button,state.log_filter,
+            state.log_view, state.log_pause_button, state.log_clear_button,state.log_filter,state.log_detail,
             state.stats_view, state.botgate_view, state.setup_button, state.service_button, state.node_header, state.status_bar})
         SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(regular), TRUE);
     if (state.list_header != nullptr)
@@ -4432,6 +4436,8 @@ void layout(AppState& state, const int width, const int height) {
         page.bottom - button_height, scaled(state.window, 116), button_height, TRUE);
     MoveWindow(state.log_filter,page.left+scaled(state.window,230),page.bottom-button_height,
         scaled(state.window,165),scaled(state.window,180),TRUE);
+    MoveWindow(state.log_detail,page.left+scaled(state.window,403),page.bottom-button_height,
+        scaled(state.window,138),scaled(state.window,120),TRUE);
     MoveWindow(state.stats_view, page.left, page.top, page.right - page.left,
         page.bottom - page.top, TRUE);
     MoveWindow(state.botgate_view,page.left,page.top,page.right-page.left,page.bottom-page.top,TRUE);
@@ -4834,6 +4840,11 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             for (const auto* name:{L"All events",L"Connections",L"Callers",L"BotGate",L"System"})
                 SendMessageW(state->log_filter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
             SendMessageW(state->log_filter,CB_SETCURSEL,0,0);
+            state->log_detail=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,
+                0,0,0,0,window,reinterpret_cast<HMENU>(IDC_LOG_DETAIL),state->instance,nullptr);
+            for (const auto* name:{L"Normal",L"Detailed"})
+                SendMessageW(state->log_detail,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+            SendMessageW(state->log_detail,CB_SETCURSEL,0,0);
             state->stats_view = CreateWindowExW(0, kStatisticsClass, L"",
                 WS_CHILD | WS_CLIPSIBLINGS,
                 0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_STATS_VIEW), state->instance, state);
@@ -5824,6 +5835,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                     if (!state->logs_paused) {
                         state->log_view_initialized = false;
                         update_status(*state);
+                    }
+                    return 0;
+                case IDC_LOG_DETAIL:
+                    if (HIWORD(wparam)==CBN_SELCHANGE) {
+                        state->detailed_logs=SendMessageW(state->log_detail,CB_GETCURSEL,0,0)==1;
+                        state->log_view_initialized=false;
+                        if (!state->logs_paused) refresh_live_logs(*state);
                     }
                     return 0;
                 case IDC_LOG_FILTER:

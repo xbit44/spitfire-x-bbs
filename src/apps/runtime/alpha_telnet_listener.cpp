@@ -1103,6 +1103,17 @@ public:
             } else if (value != application::CallerStage::cleanup)
                 log(application::OperationalKind::stage_changed);
         }
+        void login_accepted(application::AccountId id, application::Identifier128 admitted,
+                            std::string_view display) noexcept override {
+            if (log_context.account_id || id<=0 || id!=log_context.verified_account_id ||
+                !admitted.valid() || admitted!=log_context.durable_session_id ||
+                state->stopping.load() || state->cleanup_health->failed.load()) return;
+            try {
+                log_context.caller.assign(display);
+                log_context.account_id=id;
+                this->log(application::OperationalKind::authenticated);
+            } catch (...) { owner.journal->mark_event_failed(); }
+        }
         void observation(application::CallerWorkflowObservation what, application::AccountId account,
             application::Identifier128 session = {}) noexcept override {
             if (what == application::CallerWorkflowObservation::registration_committed) {
@@ -1888,7 +1899,9 @@ public:
             };
             ports.file_action=[&](MenuAction action,MenuId menu)->std::optional<FileSessionEffect>{if(!file_live()||!write_all(modal_stream,"\r\n"))return {};return files.action(action,menu);};
             ports.file_navigation=[&](MenuId from,MenuId to){return files.leave(from,to);};
-            ports.menu_entered=[&](MenuId menu){trace_menu=static_cast<unsigned>(menu);state->menu_entered(menu);chat_refresh();};
+            ports.menu_entered=[&](MenuId menu){trace_menu=static_cast<unsigned>(menu);
+                if(menu==MenuId::main)stage(application::CallerStage::main_menu);
+                state->menu_entered(menu);chat_refresh();};
             ports.chat=[&](MenuAction action)->std::optional<ChatExit>{return chat.menu_action(action);};
             ports.login_file_scan=[&]{return files.login_scan();};
             ports.artwork=[&](const TrustedDisplaySelectionRequest& request) {
@@ -2408,13 +2421,7 @@ public:
                     authenticated_afk_minutes = owner.configuration.caller_afk_minutes;
                     state->authenticated(ready->display_name,ready->account_id);
                 }
-                log_context.caller = ready->display_name; log_context.account_id = ready->account_id;
-                log_context.durable_session_id = ready->durable_session_id;
-                log_context.correlation_id = ready->correlation_id;
-                log(application::OperationalKind::authenticated);
                 durable->logon();
-                stage(application::CallerStage::main_menu);
-
                 menus_active=true;
                 if (owner.caller_interlock) owner.caller_interlock(AlphaCallerBoundary::menu);
                 try {

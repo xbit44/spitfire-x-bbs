@@ -80,6 +80,11 @@ private:
     std::atomic<std::uint64_t> attempts_{0};
     std::array<std::atomic<std::uint64_t>,7> gate_counts_{};
     std::uint64_t gate_started_{};
+    // Protected by file_mutex_. Only fixed metadata is retained, never the rejected payload.
+    std::uint64_t rejected_{};
+    std::int64_t rejection_utc_{};
+    unsigned rejected_kind_{};
+    const char* rejection_reason_{"none"};
     std::atomic<std::uint8_t> health_{0};
     bool blocked_append_{false};
     std::condition_variable changed_, flushed_;
