@@ -1,9 +1,12 @@
 #include "sfx/application/operational_log.hpp"
 #include "sfx/application/hostname_lookup.hpp"
+#include "sfx/application/caller_journal.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <limits>
+#include <map>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -173,6 +176,29 @@ std::string_view caller_stage_label(CallerStage value) noexcept {
     }
     return "Invalid stage";
 }
+std::string operational_attention_summary(AttentionKind kind, std::string_view resource) {
+    std::string_view prefix, suffix = ". Review HEYSYSOP.LOG and BBS Health Check.";
+    switch (kind) {
+        case AttentionKind::work_preserved: prefix = "Unconfirmed work preserved: "; break;
+        case AttentionKind::saved_connection_unavailable: prefix = "Saved connection unavailable: "; break;
+        case AttentionKind::door_bulletin_unavailable:
+            prefix = "Door Bulletin source unavailable: ";
+            suffix = ". Review HEYSYSOP.LOG and Doors > Door Bulletins.";
+            break;
+        default: return {};
+    }
+    // Shorten the display label only. Leave invalid input to the existing validator.
+    if (!printable(resource, 160)) return std::string(prefix) + std::string(resource) + std::string(suffix);
+    if (prefix.size() + suffix.size() + 5 > kOperationalResourceMaximum) return "Review HEYSYSOP.LOG.";
+    const auto room = kOperationalResourceMaximum - prefix.size() - suffix.size();
+    std::string line(prefix);
+    if (resource.size() > room) {
+        line += resource.substr(0, room - 5);
+        line += "[...]";
+    } else line += resource;
+    line += suffix;
+    return line;
+}
 std::string_view operational_log_health_text(std::uint8_t health) noexcept {
     if (health & operational_log_write_failed)
         return "WARNING: SFXRuntime.log could not be written/protected. Live entries continue; file history may be incomplete.";
@@ -270,8 +296,7 @@ std::string_view operational_level(OperationalKind k) noexcept {
         k == OperationalKind::runtime_failed || k == OperationalKind::listener_failed) return "ERROR";
     return operational_sysop_attention(k) ? "WARNING" : "INFO";
 }
-std::string operational_message(const OperationalEvent& e) {
-    const auto& c = e.context;
+static std::string operational_prefix(const OperationalContext& c) {
     std::string line;
     if (c.node) line = "Node " + std::to_string(c.node) + " ";
     if (c.transport != OperationalTransport::none) line += std::string(transport(c.transport)) + " ";
@@ -279,6 +304,11 @@ std::string operational_message(const OperationalEvent& e) {
     if (!c.hostname.empty()) line += c.hostname + " ";
     if (!c.source_ip.empty()) line += "[" + c.source_ip + "] ";
     if (!line.empty()) { line.pop_back(); line += ": "; }
+    return line;
+}
+std::string operational_message(const OperationalEvent& e) {
+    const auto& c = e.context;
+    auto line = operational_prefix(c);
     switch (e.kind) {
         case OperationalKind::listener_ready: line += "listener ready on port " + std::to_string(c.local_port); break;
         case OperationalKind::listener_stopping: line += "listener shutdown requested"; break;
@@ -290,7 +320,13 @@ std::string operational_message(const OperationalEvent& e) {
         case OperationalKind::socket_failed: line += "connection rejected - socket setup failed"; break;
         case OperationalKind::ssh_setup_ended: line += "SSH setup ended"; break;
         case OperationalKind::stage_changed:
-            if(c.resource_id && c.diagnostic_code.rfind("door_",0)==0)line+="Door "+c.resource_name+": "+c.diagnostic_code;
+            if(c.resource_id && c.diagnostic_code.rfind("door_",0)==0){
+                const auto number="Door "+std::to_string(c.resource_id);
+                line+=(c.resource_name==number?number:"Door "+c.resource_name)+": "+c.diagnostic_code;
+            }
+            else if(!c.resource_id && (c.diagnostic_code=="door_logon_launch_failed" ||
+                                      c.diagnostic_code=="door_logoff_launch_failed"))
+                line+=c.diagnostic_code=="door_logon_launch_failed"?"Logon Door lookup failed":"Logoff Door lookup failed";
             else line += caller_stage_label(c.stage);
             break;
         case OperationalKind::authentication_denied: line += "login denied"; break;
@@ -379,7 +415,7 @@ bool valid_operational_entry(const AlphaOperationalLogEntry& e) noexcept {
             c.account_id < 0 || c.committed_account_id < 0 || c.verified_account_id < 0 ||
             c.stage > CallerStage::cleanup || !c.columns || c.columns > 4096 || !c.rows || c.rows > 4096 ||
             !printable(c.caller, 30) || !printable(c.attempted_name, 30) ||
-            !printable(c.resource_name, event.kind==OperationalKind::file_maintenance_problem&&(c.diagnostic_code=="clamav_detection_deleted"||c.diagnostic_code=="clamav_detection_retained")?600:(event.kind==OperationalKind::external_event_started || event.kind==OperationalKind::external_event_finished || event.kind==OperationalKind::external_event_problem)?256:128) ||
+            !printable(c.resource_name, event.kind==OperationalKind::file_maintenance_problem&&(c.diagnostic_code=="clamav_detection_deleted"||c.diagnostic_code=="clamav_detection_retained")?600:(event.kind==OperationalKind::external_event_started || event.kind==OperationalKind::external_event_finished || event.kind==OperationalKind::external_event_problem)?256:kOperationalResourceMaximum) ||
             c.diagnostic_code.size() > 96 || std::any_of(c.diagnostic_code.begin(), c.diagnostic_code.end(),
                 [](unsigned char b) { return !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'); }) ||
             (!c.source_ip.empty() && !ipv4(c.source_ip)) ||
@@ -409,7 +445,14 @@ bool valid_operational_entry(const AlphaOperationalLogEntry& e) noexcept {
             event.kind == OperationalKind::durable_journal_degraded ||
             (event.kind >= OperationalKind::account_administration && event.kind <= OperationalKind::configuration_saved) ||
             event.kind >= OperationalKind::feed_update_started;
-        if ((!control && !listener && !refusal && !global && !c.generation) ||
+        // The acceptor reports a trusted filter match before attempting node allocation.
+        // A later refusal is possible. Never attribute the match to an invented caller.
+        const bool filter_match = event.kind==OperationalKind::botgate_bypassed &&
+            c.diagnostic_code=="filter_exemption" && !c.generation && !c.node &&
+            c.attempt && !c.source_ip.empty() && c.transport!=OperationalTransport::none &&
+            !c.account_id && !c.verified_account_id && !c.committed_account_id &&
+            !c.durable_session_id.valid() && c.caller.empty();
+        if ((!control && !listener && !refusal && !global && !filter_match && !c.generation) ||
             (control && (!c.node || c.generation || c.attempt || c.transport != OperationalTransport::none)) ||
             ((listener || refusal || global) && (c.node || c.generation || c.account_id || c.committed_account_id ||
                 c.verified_account_id || c.durable_session_id.valid() || !c.caller.empty())) ||
@@ -485,6 +528,87 @@ std::string render_operational_line(const AlphaOperationalLogEntry& e, const std
     return (local ? *local : "BBS time unavailable") + " [" + e.level + "] " +
         (e.event ? e.message : legacy_message(e.message));
 }
+// Display policy only. Never reorder, edit or discard authoritative journal records.
+std::vector<bool> live_log_visibility(const std::vector<AlphaOperationalLogEntry>& entries,
+                                      bool detailed, unsigned group) {
+    using K = OperationalKind;
+    using O = OperationalOutcome;
+    using Key = std::tuple<decltype(Identifier128::bytes), std::uint16_t, std::uint64_t,
+                           std::uint64_t, OperationalTransport>;
+    struct Match {
+        std::optional<std::size_t> accepted;
+        std::uint64_t returned{};
+        bool ended{};
+    };
+    std::map<Key, Match> sessions;
+    std::vector<bool> show(entries.size(), true);
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const auto& entry = entries[i];
+        if (entry.level == "ERROR" || entry.level == "WARNING") continue;
+        if (entry.event) {
+            const auto& e = *entry.event;
+            const auto k = e.kind;
+            if (operational_class(k) == OperationalClass::botgate ||
+                k == K::authentication_denied || k == K::duplicate_denied ||
+                k == K::account_administration || k == K::throttle_cleared ||
+                e.outcome == O::denied || !e.context.attempted_name.empty()) continue;
+        }
+        if (group && operational_filter_group(entry) != group) {
+            show[i] = false;
+            continue;
+        }
+        if (detailed || !entry.event) continue;
+        const auto& e = *entry.event;
+        const auto& c = e.context;
+        const bool ordinary = e.outcome == O::none || e.outcome == O::normal;
+        if (e.kind == K::session_persisted && ordinary) {
+            show[i] = false;
+        } else if (e.kind == K::stage_changed && ordinary && !c.resource_id && c.diagnostic_code.empty()) {
+            switch (c.stage) {
+                case CallerStage::identity: case CallerStage::authentication: case CallerStage::graphics:
+                case CallerStage::system_password: case CallerStage::caller_information:
+                    show[i] = false; break;
+                default: break;
+            }
+        }
+        if (!c.generation || !c.node) continue;
+        const Key key{c.epoch.bytes,c.node,c.generation,c.attempt,c.transport};
+        auto& m = sessions[key];
+        if (e.kind == K::connection_assigned) {
+            if (ordinary) m.accepted = i;
+        } else if (e.kind == K::connection_ended) {
+            // A pending connection is visible until the real outcome arrives.
+            if (!c.account_id && m.accepted) show[*m.accepted] = false;
+            m.ended = true;
+        } else if (e.kind == K::assignment_released) {
+            if (m.ended && ordinary) show[i] = false;
+            sessions.erase(key);
+        } else if (e.kind == K::stage_changed && c.resource_id) {
+            const auto& code = c.diagnostic_code;
+            if (ordinary && (code == "door_logon_returned" || code == "door_logoff_returned")
+                && m.returned == c.resource_id) show[i] = false;
+            // Preserve failures and lone results at the Clear View / eviction boundary.
+            m.returned = ordinary && code == "door_returned" ? c.resource_id : 0;
+        }
+    }
+    return show;
+}
+
+std::string render_live_log_line(const AlphaOperationalLogEntry& entry,
+                                 const std::optional<std::string>& local, bool detailed) {
+    auto line = render_operational_line(entry,local);
+    if (detailed || line.empty() || !entry.event) return line;
+    const auto& e = *entry.event;
+    const auto& c = e.context;
+    if (e.kind != OperationalKind::stage_changed || !c.resource_id ||
+        e.outcome != OperationalOutcome::normal || entry.level != "INFO") return line;
+    const auto& code = c.diagnostic_code;
+    if (code != "door_entered" && code != "door_returned") return line;
+    // Reuse the validated context and clock. A normal Door return is not a BBS logoff.
+    return line.substr(0, line.size() - entry.message.size()) + operational_prefix(c) +
+        (code == "door_entered" ? "Entered " : "Returned from ") + c.resource_name;
+}
+
 std::string_view operational_counter_label(const OperationalCounter counter) noexcept {
     static constexpr std::array<std::string_view,static_cast<std::size_t>(OperationalCounter::count)> names{
         "Connections assigned","Capacity refusals","Source-limit refusals","Authentication denials",

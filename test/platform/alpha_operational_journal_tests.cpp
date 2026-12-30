@@ -97,6 +97,18 @@ void run(const std::filesystem::path& root) {
         journal.emit(stale);
         require(journal.snapshot().back().sequence == retained.back().sequence &&
             (journal.health() & app::operational_log_event_rejected), "wrong Runtime origin rejects rather than being rebound");
+        auto invalid = event(1,1,journal.next_attempt());
+        invalid.context.resource_id=7;
+        invalid.context.diagnostic_code="door_logoff_launch_failed";
+        journal.emit(invalid);
+        journal.emit({app::OperationalKind::runtime_stopped,{},{}});
+        require(journal.flush(),"rejection diagnostic flush");
+        const auto stop=journal.snapshot().back();
+        require(stop.event && stop.event->kind==app::OperationalKind::runtime_stopped &&
+            stop.event->context.diagnostic_code.find("rejections_2_utc_")==0 &&
+            stop.event->context.diagnostic_code.find("_encoding")!=std::string::npos &&
+            stop.event->context.diagnostic_code.find("door_logoff")==std::string::npos &&
+            (journal.health() & app::operational_log_event_rejected),"bounded last rejection metadata, no rejected payload or warning reset");
         require(win::WindowsStorageDaclPolicy(sid).assess(path, win::StorageDaclObjectKind::file).status.succeeded(),
             "typed journal retains exact protected-file DACL");
     }

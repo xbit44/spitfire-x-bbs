@@ -327,12 +327,15 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
 bool run_door_events(const DoorSessionPorts& ports,DoorAutomaticEvent event){
     if(event==DoorAutomaticEvent::none||!ports.actor||!ports.launch)return false;
     const auto actor=ports.actor();if(!actor)return false;const auto candidates=ports.storage.door_events(*actor,event);
-    if(!candidates||!candidates.value){if(ports.event_outcome)ports.event_outcome(0,event,DoorEnd::launch_failed);return true;}
+    if(!candidates||!candidates.value){if(ports.event_outcome)ports.event_outcome(0,{},event,DoorEnd::launch_failed);return true;}
     for(const auto id:candidates.value->doors){
         const auto current=ports.actor();if(!current)return false;
         const auto launch=ports.storage.door_event_launch(*current,{id,event,candidates.value->revision});
-        if(!launch||!launch.value){if(ports.event_outcome)ports.event_outcome(id,event,DoorEnd::launch_failed);continue;}
-        const auto result=ports.launch(*launch.value);if(!result)return false;if(ports.event_outcome)ports.event_outcome(id,event,*result);
+        if(!launch||!launch.value){if(ports.event_outcome)ports.event_outcome(id,"Door "+std::to_string(id),event,DoorEnd::launch_failed);continue;}
+        const auto result=ports.launch(*launch.value);if(!result)return false;if(ports.event_outcome){
+            const auto& name=launch.value->door.name;
+            ports.event_outcome(id,name.empty()?"Door "+std::to_string(id):name,event,*result);
+        }
         switch(*result){case DoorEnd::caller_disconnected:case DoorEnd::game_disconnect:case DoorEnd::shutdown:case DoorEnd::authority_lost:case DoorEnd::calling_time:case DoorEnd::inactivity:return false;default:break;}
     }return true;
 }

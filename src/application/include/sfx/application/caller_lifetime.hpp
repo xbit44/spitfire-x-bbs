@@ -20,6 +20,9 @@ public:
     virtual void stage(CallerStage value) noexcept = 0;
     // Outcome-only observations: never accept prompt text or credential input.
     virtual void observation(CallerWorkflowObservation, AccountId, Identifier128 = {}) noexcept {}
+    // Successful account admission, before interactive greeting. This is
+    // presentation only. It neither publishes access nor invokes login hooks.
+    virtual void login_accepted(AccountId, Identifier128, std::string_view) noexcept {}
     // Narrow journal observations; claimed names are validated, never credentials
     // or raw input. They do not grant or update authenticated identity.
     virtual void attention(AttentionKind, AccountId, std::string_view = {}, std::uint16_t = 0) noexcept {}

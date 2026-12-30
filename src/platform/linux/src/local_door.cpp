@@ -296,6 +296,14 @@ app::DoorProgramResult launch(const fs::path& startup,const fs::path& node,const
         spawn(child,program,cwd,args,environment,in,out,error.child.get(),socket_io?duplex.child.get():-1);started=true;input.child.reset();output.child.reset();error.child.reset();if(!serial_pty)duplex.child.reset();
         const int reader=(socket_io||pty||serial_pty)?duplex.parent.get():output.parent.get(),writer=(socket_io||pty||serial_pty)?duplex.parent.get():input.parent.get();
         std::string to_game,to_caller;Keys keys{discard,door.program.binary_io};if(!keys.append(prefix,to_game)){result.end=app::DoorEnd::escaped;}else result.end=app::DoorEnd::returned;
+        // A native STDIO child can close its terminal before exit. This is
+        // independent of the caller transport and of socket/DOS hangup policy.
+        const bool stdio_child=!dos&&!socket_io;
+        std::optional<Time> drain_until;
+        const auto stop_input=[&]{
+            if(!drain_until)drain_until=Clock::now()+std::chrono::seconds(5);
+            to_game.clear();
+        };
         bool closed{},exited{};Time exit_at{},blocked=Clock::now(),next_serial_byte{};const auto cleanup_limit=Clock::now()+std::chrono::seconds(30);
         for(;;){
             if(result.end==app::DoorEnd::escaped)break;
@@ -305,14 +313,21 @@ app::DoorProgramResult launch(const fs::path& startup,const fs::path& node,const
             if(!closed&&to_caller.size()<65536){const auto n=read(reader,b.data(),std::min(b.size(),65536-to_caller.size()));if(n>0){to_caller.append(b.data(),static_cast<std::size_t>(n));progress=true;}else if(n==0||(n<0&&errno==EIO&&(pty||serial)))closed=true;else if(n<0&&errno!=EAGAIN&&errno!=EINTR)throw std::runtime_error("door_child_read_failed");}
             if(!cleanup&&!to_caller.empty()){const auto written=channel.write(to_caller);need(app::valid_interactive_stream_write_result(to_caller.size(),written),"door_channel_write_invalid");if(written.outcome!=app::InteractiveStreamOutcome::completed&&written.outcome!=app::InteractiveStreamOutcome::timed_out){result.end=app::DoorEnd::caller_disconnected;break;}to_caller.erase(0,written.bytes_written);progress|=written.bytes_written!=0;}else if(cleanup)to_caller.clear();
             if(!exited&&child.exited()){exited=true;exit_at=Clock::now();}if(progress&&exited)exit_at=Clock::now();if(exited&&to_caller.empty()&&(closed||Clock::now()-exit_at>std::chrono::seconds(1)))break;
+            if(stdio_child&&pty&&closed&&!exited)stop_input();
+            if(!exited&&drain_until&&Clock::now()>=*drain_until){
+                result.end=app::DoorEnd::backpressure_timeout;
+                result.diagnostic="door_stdio_exit_timeout";
+                break;
+            }
             if(!exited&&!cleanup&&to_game.size()<65536){const auto read=channel.read(std::min<std::size_t>(4096,65536-to_game.size()));need(app::valid_interactive_stream_read_result(std::min<std::size_t>(4096,65536-to_game.size()),read),"door_channel_read_invalid");if(read.outcome!=app::InteractiveStreamOutcome::completed&&read.outcome!=app::InteractiveStreamOutcome::timed_out){result.end=app::DoorEnd::caller_disconnected;break;}if(!read.bytes.empty()){if(channel.keyboard)channel.keyboard();progress=true;if(!keys.append(read.bytes,to_game)){result.end=app::DoorEnd::escaped;break;}}}
             // Some legacy DOS readers lose closely spaced characters. Optional
             // serial pacing keeps caller bursts queued without sleeping through
             // stop/deadline checks or delaying output/native/standard I/O.
             const bool paced=serial&&options.dos_serial_input_interval_ms!=0;
-            keys.flush(to_game);if(!exited&&!to_game.empty()&&(!paced||Clock::now()>=next_serial_byte)){
+            keys.flush(to_game);if(drain_until)to_game.clear();if(!exited&&!to_game.empty()&&(!paced||Clock::now()>=next_serial_byte)){
                 const auto count=paced?std::size_t{1}:to_game.size();const auto n=socket_io?send(writer,to_game.data(),count,MSG_NOSIGNAL):write(writer,to_game.data(),count);
                 if(n>0){to_game.erase(0,static_cast<std::size_t>(n));progress=true;if(paced)next_serial_byte=Clock::now()+std::chrono::milliseconds(options.dos_serial_input_interval_ms);}
+                else if(n<0&&stdio_child&&(errno==EIO||errno==EPIPE))stop_input();
                 else if(n<0&&errno!=EAGAIN&&errno!=EINTR){result.end=closed&&settings.can_disconnect?app::DoorEnd::game_disconnect:app::DoorEnd::returned;break;}
             }
             if(closed&&!exited&&socket_io){result.end=settings.can_disconnect?app::DoorEnd::game_disconnect:app::DoorEnd::returned;break;}

@@ -177,6 +177,17 @@ public:
             if(value==app::CallerStage::registration&&!registration_started){registration_started=true;log(app::OperationalKind::registration_started);}
             else if(value!=app::CallerStage::cleanup)log(app::OperationalKind::stage_changed);
         }
+        void login_accepted(app::AccountId id, app::Identifier128 admitted,
+                            std::string_view display) noexcept override {
+            if (log_context.account_id || id<=0 || id!=log_context.verified_account_id ||
+                !admitted.valid() || admitted!=log_context.durable_session_id ||
+                assignment->stopping.load() || assignment->cleanup_health->failed.load()) return;
+            try {
+                log_context.caller.assign(display);
+                log_context.account_id=id;
+                this->log(app::OperationalKind::authenticated);
+            } catch (...) { owner.journal->mark_event_failed(); }
+        }
         void observation(app::CallerWorkflowObservation what,app::AccountId id,app::Identifier128 durable={})noexcept override{
             if(what==app::CallerWorkflowObservation::registration_committed){log_context.committed_account_id=id;log(app::OperationalKind::registration_committed);return;}
             if(what==app::CallerWorkflowObservation::duplicate_denied){log_context.verified_account_id=id;log(app::OperationalKind::duplicate_denied);return;}
@@ -508,8 +519,6 @@ public:
             durable->activity(ready.durable_session_id,activity,{});
         });
         auto assignment=caller.assignment;assignment->authenticated(ready.display_name,ready.account_id);
-        caller.log_context.account_id=ready.account_id;caller.log_context.caller=ready.display_name;caller.log_context.durable_session_id=ready.durable_session_id;
-        caller.log(app::OperationalKind::authenticated); // The journal emits the typed login sound once.
         durable->logon();
         MenuModalStream guarded(igs.stream(),[&]{return caller.tick();},[&]{caller.keyboard();});
         app::StreamCallerTerminalOptions terminal_options{
@@ -903,7 +912,9 @@ public:
         ports.door_bulletin_updates=[&](std::int64_t previous)->std::optional<std::vector<app::DoorBulletinNotice>>{const auto actor=message_actor();if(!actor)return {};const auto result=database().door_bulletin_changes(*actor,previous);return result&&result.value?result.value:std::nullopt;};
         ports.notifications=[&]{return notifications;};
         ports.utc_now=[&]{return clock.unix_seconds();};
-        ports.menu_entered=[&](app::MenuId menu){assignment->menu_entered(menu);(void)chat_refresh();};
+        ports.menu_entered=[&](app::MenuId menu){
+                if(menu==app::MenuId::main)caller.stage(app::CallerStage::main_menu);
+                assignment->menu_entered(menu);(void)chat_refresh();};
         app::DoorSessionPorts doors{database(),ports,{},{},{}};
         const auto bulletin_sources=host::door_bulletin_sources(root,store.file_bindings(),[weak=std::weak_ptr<AlphaOperationalJournal>(journal)](app::DoorBulletinId id,std::string_view diagnostic){if(const auto log=weak.lock())log->problem(app::AttentionKind::door_bulletin_unavailable,"Door Bulletin "+std::to_string(id.value),std::string(diagnostic));});
         doors.bulletin_refresh=[&](app::DoorBulletinId id,app::TrustedDisplaySelectionRequest request,std::int64_t revision){const auto actor=message_actor();if(!actor)return app::DoorBulletinRefreshResult{{app::StorageErrorCode::permission_denied,"Caller session ended"},{},{},{}};return app::refresh_door_bulletin(database(),{false,*actor},id,std::move(request),bulletin_sources,revision);};
@@ -1085,8 +1096,8 @@ public:
             return "Returned from "+authorized.value->door.name+".";
         };
         ports.door_commands=primary_door_commands;ports.door_command=primary_door_launch;
-        doors.event_outcome=[&](app::DoorId id,app::DoorAutomaticEvent event,app::DoorEnd end){
-            record_door(id,"Door "+std::to_string(id),std::string(event==app::DoorAutomaticEvent::logon?"door_logon_":"door_logoff_")+app::door_result_code(end),end);
+        doors.event_outcome=[&](app::DoorId id,std::string name,app::DoorAutomaticEvent event,app::DoorEnd end){
+            record_door(id,std::move(name),std::string(event==app::DoorAutomaticEvent::logon?"door_logon_":"door_logoff_")+app::door_result_code(end),end);
         };
         ports.door_event=[&](app::DoorAutomaticEvent event){
             if(!caller.tick())return false;

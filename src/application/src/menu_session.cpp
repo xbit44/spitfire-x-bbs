@@ -174,7 +174,7 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
             for(const auto& command:door_commands->commands)if(static_cast<unsigned char>(command.key)==key&&available_door_command_key(location,command.key))return &command;
             return nullptr;
         };
-        if(published_location!=location){
+        if(!confirming_logoff && published_location!=location){
             if(ports.menu_entered)ports.menu_entered(location);
             if(location==MenuId::main) caller_event(CallerActivityKind::main_menu);
             else {

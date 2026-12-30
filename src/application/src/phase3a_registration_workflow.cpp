@@ -1025,6 +1025,8 @@ private:
                     dependencies_.clock.unix_seconds()).succeeded())
                 return finish(Phase3aWorkflowCode::storage_failure);
         }
+        if (dependencies_.stages) dependencies_.stages->login_accepted(
+            account.account_id, durable_session_id_, *account.display_name);
         if (const auto stop = caller_information(account,
                 pre_commit_statistics.last_successful_login_utc_seconds); stop.has_value())
             return finish(*stop);

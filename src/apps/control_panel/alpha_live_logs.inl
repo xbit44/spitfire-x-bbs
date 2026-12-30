@@ -43,15 +43,20 @@ void refresh_live_logs(AppState& state) {
         std::wstring logs = L"Time: " + utf8_to_wide(state.status.bbs_time_zone) +
             L" (BBS local; structured diagnostics retain UTC)\r\n";
         std::vector<std::pair<CHARRANGE, COLORREF>> colors;
+        std::vector<app::AlphaOperationalLogEntry> rows;
+        rows.reserve(entries.size());
         for (const auto& encoded : entries) {
-            const auto entry = *app::decode_operational_record(encoded.record, encoded.sequence);
-            if (entry.sequence <= state.logs_cleared_through) continue;
-            if (state.selected_log_filter) {
-                if (app::operational_filter_group(entry)!=static_cast<unsigned>(state.selected_log_filter)) continue;
-            }
+            if (encoded.sequence <= state.logs_cleared_through) continue;
+            rows.push_back(*app::decode_operational_record(encoded.record, encoded.sequence));
+        }
+        const auto visible = app::live_log_visibility(rows, state.detailed_logs,
+            static_cast<unsigned>(state.selected_log_filter));
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            if (!visible[i]) continue;
+            const auto& entry = rows[i];
             const LONG begin = log_selection_position(logs);
-            logs += utf8_to_wide(app::render_operational_line(entry,
-                state.log_time.format(entry.utc_seconds))) + L"\r\n";
+            logs += utf8_to_wide(app::render_live_log_line(entry,
+                state.log_time.format(entry.utc_seconds), state.detailed_logs)) + L"\r\n";
             const COLORREF color = entry.level == "ERROR" ? kErrorColor :
                 (entry.level == "WARNING" ? kAmberColor : kTextColor);
             colors.push_back({{begin, log_selection_position(logs)}, color});

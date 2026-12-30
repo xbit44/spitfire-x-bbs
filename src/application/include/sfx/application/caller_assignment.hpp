@@ -64,6 +64,7 @@ private:
     ControlPanelTerminalMirror mirror_;
     CallerDiagnostic diagnostic_{CallerDiagnostic::none};
     bool retired_{false};
+    std::string activity_before_door_;
     std::uint64_t door_sequence_{},terminated_door_{};
 };
 

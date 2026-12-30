@@ -12,6 +12,11 @@
 
 namespace sfx::application {
 
+enum class AttentionKind : std::uint8_t;
+inline constexpr std::size_t kOperationalResourceMaximum = 128;
+// The complete attention record is delivered independently to HEYSYSOP.LOG.
+std::string operational_attention_summary(AttentionKind kind, std::string_view resource);
+
 inline constexpr std::size_t kOperationalRecordMaximum = 1280;
 inline constexpr std::size_t kOperationalPresentationMaximum = 640;
 inline constexpr std::uint64_t kOperationalFileMaximum = 10U * 1024U * 1024U; // default, configurable
@@ -126,6 +131,11 @@ OperationalClass operational_class(OperationalKind kind) noexcept;
 std::string_view operational_kind_label(OperationalKind kind) noexcept;
 // 1 Connections, 2 Callers, 3 BotGate, 4 System; legacy entries are System.
 unsigned operational_filter_group(const AlphaOperationalLogEntry&) noexcept;
+// Policies for the Sysop display. The input is a single, ordered view after Clear View.
+std::vector<bool> live_log_visibility(const std::vector<AlphaOperationalLogEntry>&,
+                                      bool detailed, unsigned group);
+std::string render_live_log_line(const AlphaOperationalLogEntry& entry,
+                                 const std::optional<std::string>& local, bool detailed);
 bool operational_sysop_attention(OperationalKind kind) noexcept;
 std::string_view operational_level(OperationalKind kind) noexcept;
 std::string operational_message(const OperationalEvent& event);

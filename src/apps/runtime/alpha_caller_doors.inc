@@ -123,8 +123,8 @@ DoorSessionPorts doors{owner.storage,ports,message_actor,{}};
                     visit.finish(rlogin_result_code(result.end));
                     return door_end(result.end);
                 };
-                doors.event_outcome=[&](DoorId id,DoorAutomaticEvent event,DoorEnd end){
-                    auto context=log_context;context.resource_id=id;
+                doors.event_outcome=[&](DoorId id,std::string name,DoorAutomaticEvent event,DoorEnd end){
+                    auto context=log_context;context.resource_id=id;context.resource_name=std::move(name);
                     context.diagnostic_code=std::string(event==DoorAutomaticEvent::logon?"door_logon_":"door_logoff_")+door_result_code(end);
                     owner.add_log(OperationalKind::stage_changed,std::move(context),end==DoorEnd::returned?OperationalOutcome::normal:OperationalOutcome::cancelled);
                 };

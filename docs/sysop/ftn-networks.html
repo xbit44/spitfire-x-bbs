@@ -179,6 +179,8 @@
 </section>
 
 <section id="originals"><h2>Keep processed originals</h2>
+<p>On Windows, SFX checks the saved removal receipt when an interruption leaves an expired original in the recovery records. Only a confirmed removal with an exact match and an absent file can clear that record. If the warning remains, stop the BBS and run BBS Health Check. Keep the backup and the remaining files for review. Do not replay mail to clear the warning.</p>
+<p>If Windows blocks an update to the file identity snapshot, close the program holding it open and retry. Run BBS Health Check after the retry. Keep existing pending files for review. Do not remove them by hand.</p>
 <p>Each new network starts with Keep processed incoming originals On and 30 days. Days accepts 0–65535, with 0 meaning Forever. Turning Keep Off affects future successful processing; it does not immediately remove all existing retained originals.</p>
 <p>When a shorter period would shorten protection for existing processed originals, Save opens a review. It shows each affected network, originals due now, those expiring later, those previously kept Forever, and the new expiry-date range in the BBS time zone. Confirm only after reviewing those counts. Cancel leaves the saved settings and protection dates unchanged and keeps your edits unsaved.</p>
 <p>The confirmed save applies the exact reviewed originals and the other settings together. Later arrivals are not silently added to that review. Originals still needed for processing, forwarding or recovery remain held. Imported messages and published files remain; their own retention and file-area settings are separate.</p>

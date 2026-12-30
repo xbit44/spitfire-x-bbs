@@ -657,7 +657,7 @@ AlphaControlResponse AlphaRuntimeHost::start() {
         try{credential_issues=platform::win32::prepare_portable_credentials(installation_root_,owner_sid_,*ftn.value,*doors.value).issues;}
         catch(const std::exception&){credential_issues.push_back({"Board connection credentials","portable_credential_metadata_unavailable_preserved"});}
     }
-    auto file_bindings=platform::win32::configure_portable_file_bindings(installation_root_);
+    auto file_bindings=platform::win32::recover_portable_ftn_bindings(installation_root_,owner_sid_);
     if(file_bindings.state==platform::win32::PortableFileBindingState::missing&&platform::win32::portable_file_initialization_pending(installation_root_))
         file_bindings=platform::win32::refresh_portable_file_snapshot(installation_root_,owner_sid_);
     if(!service_owner_sid_.empty()) {
@@ -693,7 +693,7 @@ AlphaControlResponse AlphaRuntimeHost::start() {
         auto path=file_bindings.first_unresolved_path;
         constexpr std::string_view label="File recovery record needs review";
         constexpr std::size_t max_path_size=128-label.size()-3-std::string_view(". See BBS Health Check.").size();
-        const bool include_path=path.size()<=max_path_size&&
+        const bool include_path=!path.empty()&&path.size()<=max_path_size&&
             std::none_of(path.begin(),path.end(),[](unsigned char c){return c<32||c>=127;});
         auto resource=std::string(label);
         if(include_path)resource+=" ("+path+")";
