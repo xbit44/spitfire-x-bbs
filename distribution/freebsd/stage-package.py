@@ -35,6 +35,8 @@ def native_executable(source):
 
 
 def want_stock(name):
+    if name == "docs/linux_dos_doors.txt":
+        return False
     if name in ("spitfire-x", "prepare-sfx", "sfx-config", "sfx-top", "bin/sfx-top"):
         return True
     if name.startswith(("bin/tzdata/", "config/", "display/", "web/")):
@@ -76,6 +78,15 @@ def stage(project, build, starters, starter_source, asset_tar, output, revision,
                     raise ValueError(f"Stock asset checksum mismatch: {name}")
             else:
                 raise ValueError(f"Invalid stock asset kind: {kind}")
+            if name == "web/index.html":
+                root_tag = b'<html lang="en">'
+                if data.count(root_tag) != 1:
+                    raise ValueError("Missing control panel platform marker")
+                data = data.replace(root_tag, b'<html lang="en" data-platform="freebsd">')
+            if name in ("docs/doors/newswire-x-rss/sysop.txt", "docs/doors/sfxguess32/sysop.txt"):
+                data = (b"SFX FREEBSD INTEGRATION\n"
+                        b"Use the native program in doors/ and the FreeBSD Sysop Wiki.\n"
+                        b"The original notes below describe Linux builds and tests.\n\n" + data)
             payload[name] = (data, row["policy"], row["mode"])
 
     for name in ("sfxruntime", "sfxweb"):

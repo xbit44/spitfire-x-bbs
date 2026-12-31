@@ -47,10 +47,52 @@ void cancel_captured_database(const std::filesystem::path& root){
     app::ScheduledRun run;run.job_id=app::kBackupJobId;run.run_id=std::string(31,'A')+"1";
     const auto snapshot=root/"work"/host::layout::owned_name("scheduler-database-"+run.run_id+".sqlite");
     check(!std::filesystem::exists(snapshot),"fresh deterministic cancellation marker");
-    const auto result=rt::execute_linux_backup(root,storage,bindings,{},operational,durable,"capture-cancellation-fixture",run,[&]{return std::filesystem::exists(snapshot);});
-    check(result.first==app::ScheduledJobResult::failed&&result.second=="backup_journal_capture_cancelled_work_preserved","cancel after actual DB cut refuses precisely without retry");
-    check(std::filesystem::exists(snapshot)&&storage.validate_backup(snapshot).succeeded(),"cancelled capture retains genuine valid DB work for diagnosis");
-    std::string detail;check(durable->capture_backup_files([&]{return operational->capture_backup_files([]{return true;});},detail),"cancellation released both writer fences");
+    const auto journal_marker=[&]{
+        return root/"work"/host::layout::owned_name("journal-"+run.run_id+"-0.snapshot");
+    };
+    const auto execute=[&](const std::function<bool()>& cancel){
+        return rt::execute_linux_backup(root,storage,bindings,{},operational,durable,
+            "capture-cancellation-fixture",run,cancel);
+    };
+    const auto fences_released=[&]{
+        std::string detail;
+        check(durable->capture_backup_files([&]{
+            return operational->capture_backup_files([]{return true;});
+        },detail),"cancellation released both writer fences");
+    };
+    // Journal capture holds the read snapshot before the database copy starts.
+    const auto first=journal_marker();
+    check(!std::filesystem::exists(first),"fresh journal cancellation marker");
+    const auto capture=execute([&]{return std::filesystem::exists(first);});
+    const std::string capture_cancelled="backup_journal_snapshot_failed: logs/callers.log: "
+        "backup_journal_capture_cancelled_work_preserved";
+    if(capture.second!=capture_cancelled)
+        std::cerr<<"capture outcome "<<static_cast<int>(capture.first)<<" "<<capture.second<<"\n";
+    check(capture.first==app::ScheduledJobResult::failed&&
+          capture.second==capture_cancelled,
+          "journal cancellation reports the interrupted capture");
+    check(std::filesystem::exists(first)&&std::filesystem::file_size(first)==0&&!std::filesystem::exists(snapshot),
+          "interrupted capture preserves journal work before opening the copy");
+    fences_released();
+
+    run.run_id.back()='2';
+    const auto second=journal_marker();
+    const auto copy=root/"work"/host::layout::owned_name("scheduler-database-"+run.run_id+".sqlite");
+    check(!std::filesystem::exists(second)&&!std::filesystem::exists(copy),"fresh copy markers");
+    const auto copied=execute([&]{return std::filesystem::exists(copy);});
+    if(copied.second!="database backup cancelled")
+        std::cerr<<"copy outcome "<<static_cast<int>(copied.first)<<" "<<copied.second<<"\n";
+    check(copied.first==app::ScheduledJobResult::failed&&copied.second=="database backup cancelled",
+          "copy cancellation reports the interrupted database copy");
+    check(std::filesystem::exists(second)&&!std::filesystem::exists(copy),
+          "copy cancellation preserves journal work and removes the incomplete database");
+    fences_released();
+
+    run.run_id.back()='3';
+    const auto retried=execute([]{return false;});
+    if(retried.first!=app::ScheduledJobResult::success)std::cerr<<"retry "<<retried.second<<"\n";
+    check(retried.first==app::ScheduledJobResult::success,"new backup succeeds after both interruptions");
+    check(std::filesystem::exists(first)&&std::filesystem::exists(second),"retry leaves previous evidence intact");
     durable->stop();check(operational->flush(),"writers resume and flush cancellation reporting");durable.reset();operational.reset();
     check(storage.shutdown().succeeded(),"cancellation fixture closes normally");
 }
@@ -93,7 +135,19 @@ int main(int argc,char** argv){try{
     const auto second=clock.unix_seconds();while(clock.unix_seconds()==second)std::this_thread::sleep_for(std::chrono::milliseconds(10));
     check(job_command(runtime,T::scheduler_run_request,app::encode_scheduler_run_request({}),T::scheduler_run_response).code==app::LocalControlResponseCode::ok,"actual typed online backup admitted");
     (void)finish_backup(runtime,2);check(runtime.bbs_owned()&&runtime.status().lifecycle.active_work.caller_sessions==0,"online backup retains BBS ownership");
-    check(job_command(runtime,T::message_maintenance_run_request,app::encode_message_maintenance_kind(app::MessageMaintenanceKind::integrity),T::message_maintenance_run_response).code==app::LocalControlResponseCode::ok,"actual typed online integrity check admitted");
+    // The automatic retention job may legitimately take the next scheduler slot.
+    // Only a busy refusal is safe to retry. Never submit another accepted job.
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+    for(;;){
+        const auto admitted=job_command(runtime,T::message_maintenance_run_request,
+            app::encode_message_maintenance_kind(app::MessageMaintenanceKind::integrity),
+            T::message_maintenance_run_response);
+        if(admitted.code==app::LocalControlResponseCode::ok)break;
+        if(admitted.code!=app::LocalControlResponseCode::invalid_request||
+           admitted.diagnostic_code!="scheduler_work_already_active"||std::chrono::steady_clock::now()>=deadline)
+            throw std::runtime_error("online integrity admission: "+admitted.diagnostic_code);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     app::MessageMaintenanceStatus integrity;
     for(unsigned i=0;i<1000;++i){const auto value=app::decode_message_maintenance_status(exchange(runtime,T::message_maintenance_query_request,app::encode_message_maintenance_kind(app::MessageMaintenanceKind::integrity),T::message_maintenance_query_response));check(value.has_value(),"typed maintenance status decodes");integrity=*value;if(!integrity.state.active&&integrity.latest)break;std::this_thread::sleep_for(std::chrono::milliseconds(10));}
     check(integrity.available&&integrity.latest&&integrity.latest->outcome==app::MessageMaintenanceOutcome::success&&!integrity.shared_verification_required,"actual typed integrity result from SQLite");

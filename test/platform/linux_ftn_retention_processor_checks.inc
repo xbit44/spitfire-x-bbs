@@ -14,6 +14,12 @@
     {auto original_file=processed.read(changed_name,true);bytes=original_file.read(0,65536);original_file.rename_to(bad,changed_name);}
     app::FilePayloadIdentity new_identity;
     {auto replacement=processed.create(changed_name,bytes.size());replacement.append(bytes.data(),bytes.size());new_identity=replacement.identity();}
+    // A same-named file in another network's folder must survive the page.
+    const auto sibling=root/"ftn"/"processed"/"another";
+    check(::mkdir(sibling.c_str(),0700)==0,"create separate network folder");
+    const auto unrelated=sibling/processed_name(due_original);
+    std::filesystem::copy_file(root/"ftn"/"processed"/"test"/processed_name(due_original),unrelated);
+    const auto sibling_size=std::filesystem::file_size(unrelated);
     app::Identifier128 after;
     *cancellation=true;const auto cancelled_page=native::process_ftn_retention_page(db,installation,cancellation,after);
     check(cancelled_page.examined==0&&!after.valid()&&!processed.absent(processed_name(due_original)),"cancelled processor does not enumerate or mutate custody");*cancellation=false;
@@ -24,6 +30,7 @@
     }
     for(unsigned i=0;i<8&&!processed.absent(processed_name(due_original));++i)(void)native::process_ftn_retention_page(db,installation,cancellation,after);
     check(processed.absent(processed_name(due_original)),"bounded processor expires exact due original after reader releases");
+    check(sibling_size>0&&std::filesystem::file_size(unrelated)==sibling_size,"unrelated network retains its copy");
     check(!processed.absent(processed_name(protected_original)),"future-only Off never removes previously protected Forever original");
     check(processed.absent(processed_name(pending_original)),"exact present old intent reconciles before fresh controlled dispatch");
     check(processed.read(changed_name).identity().file_id==new_identity.file_id&&bad.read(changed_name).identity().file_id==changed_original.native.file_id,"processor never adopts changed same-name object or touches displaced original");

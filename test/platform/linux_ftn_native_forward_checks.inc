@@ -5,7 +5,7 @@
         downstream.credentials.tic=*native::protect_ftn_secret(root.u8string(),net.code,downstream.code,native::FtnCredentialKind::tic,"down-tic");
         c.links.push_back(downstream);c.permissions.push_back({net.code,downstream.code,"TEST.FILES",true,false,true,false});
         check(db.change_ftn_configuration(owner,id(next++).bytes,c).succeeded(),"owner enables exact downstream file Send");c=*db.ftn_configuration(owner).value;
-        const auto outgoing=native::FilePayloadDirectory::private_store(root/L"FTN"/L"Outbound"/L"TEST",bindings);
+        const auto outgoing=native::FilePayloadDirectory::private_store(root/L"ftn"/L"outbound"/L"test",bindings);
         const auto acknowledge=[&](const Input& source){
             const auto generation=id(next++),claim=id(next++);auto jobs=db.claim_ftn_jobs(owner,"TEST","DOWN",generation,claim,64,false);
             check(jobs&&jobs.value->size()==1&&jobs.value->front().kind==app::FtnOutboundKind::payload,"native producer queues payload while TIC waits for matching GOT");

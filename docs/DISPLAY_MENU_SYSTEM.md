@@ -403,13 +403,12 @@ Stock handlers are canonical. If future approved customization observes, augment
 
 The default display/menu package must remain recognizably Spitfire and must not require scripting to function. Extensibility may later let advanced Sysops alter selected caller-facing behavior, but SFX must not become a generic scripting host with a Spitfire skin.
 
-## Update README stock display inventory - owner direction October26
+## Stock display changes in an update
 
-Every authorized update README includes Display/menu changes with exact stock
-ANS/ASC filenames, visible changes, actual install-relative destinations and
-archive locations for loose reference files in Display-Updates/. Compare actual
-shipping bytes with the prior delivered package. Distinguish runtime-generated
-screens and state when no stock displays changed. Sysops can extract/edit/merge
-stock references; installed custom ANS/ASC files stay untouched. For current
-customization instructions, see the [customization reference](sysop/customization-reference.html).
-This is a future packaging/review rule, not a build/package/live-copy GO.
+Compare the finished stock ANS and ASC files with the preceding public release.
+Use the same Display & Menu Changes list in README.txt and WHATS-NEW.md.
+Identify changed filenames, variants, keys and generated menus separately.
+Give the exact source and installed paths. Windows supplies stock files under
+Display/. Unix supplies them under payload/display/ for the installed display/
+folder. Back up custom files before merging any changes. If the files match,
+say so explicitly. See the [customization reference](sysop/customization-reference.html).

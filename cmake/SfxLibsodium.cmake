@@ -1,11 +1,23 @@
-set(SFX_LIBSODIUM_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libsodium/1.0.22")
-set(SFX_LIBSODIUM_INCLUDE "${SFX_LIBSODIUM_ROOT}/include")
+set(SFX_LIBSODIUM_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libsodium/1.0.23")
+# Keep the upstream source pristine. Windows generates a full version.h,
+# while the Unix static build needs its own configured minimal version.h.
+set(SFX_LIBSODIUM_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/third-party/libsodium-1.0.23-headers")
+
+function(sfx_stage_sodium_headers)
+    file(COPY "${SFX_LIBSODIUM_ROOT}/source/src/libsodium/include/"
+        DESTINATION "${SFX_LIBSODIUM_INCLUDE}" FILES_MATCHING PATTERN "*.h")
+endfunction()
 
 if(MSVC)
+    sfx_stage_sodium_headers()
+    configure_file("${SFX_LIBSODIUM_ROOT}/source/builds/msvc/version.h"
+        "${SFX_LIBSODIUM_INCLUDE}/sodium/version.h" COPYONLY)
+    # Upstream MSBuild writes version.h under its own source directory.
+    set(sodium_work "${CMAKE_CURRENT_BINARY_DIR}/third-party/sodium-src")
     set(SFX_LIBSODIUM_MSVC_PROJECT
-        "${SFX_LIBSODIUM_ROOT}/source/builds/msvc/vs2022/libsodium/libsodium.vcxproj")
+        "${sodium_work}/builds/msvc/vs2022/libsodium/libsodium.vcxproj")
     set(SFX_LIBSODIUM_MSVC_BUILD
-        "${CMAKE_CURRENT_BINARY_DIR}/third-party/libsodium-1.0.22-msvc")
+        "${CMAKE_CURRENT_BINARY_DIR}/third-party/libsodium-1.0.23-msvc")
     set(SFX_LIBSODIUM_MSVC_LIBRARY
         "${SFX_LIBSODIUM_MSVC_BUILD}/lib/libsodium.lib")
     add_custom_command(
@@ -13,6 +25,8 @@ if(MSVC)
         COMMAND ${CMAKE_COMMAND} -E make_directory
             "${SFX_LIBSODIUM_MSVC_BUILD}/lib"
             "${SFX_LIBSODIUM_MSVC_BUILD}/obj"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${SFX_LIBSODIUM_ROOT}/source" "${sodium_work}"
         COMMAND "${CMAKE_VS_MSBUILD_COMMAND}" "${SFX_LIBSODIUM_MSVC_PROJECT}"
             /nologo
             /m
@@ -24,10 +38,10 @@ if(MSVC)
             /p:IntDir=${SFX_LIBSODIUM_MSVC_BUILD}/obj/
             /p:WindowsTargetPlatformVersion=${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}
         DEPENDS
-            "${SFX_LIBSODIUM_ROOT}/artifacts/libsodium-1.0.22.tar.gz"
-            "${SFX_LIBSODIUM_MSVC_PROJECT}"
+            "${SFX_LIBSODIUM_ROOT}/artifacts/libsodium-1.0.23.tar.gz"
+            "${SFX_LIBSODIUM_ROOT}/source/builds/msvc/vs2022/libsodium/libsodium.vcxproj"
             "${CMAKE_CURRENT_LIST_FILE}"
-        COMMENT "Building pinned libsodium 1.0.22 from unmodified source (v143 Win32 static /MT)"
+        COMMENT "Building pinned libsodium 1.0.23 from unmodified source (v143 Win32 static /MT)"
         VERBATIM
     )
     add_custom_target(sfx_libsodium_external DEPENDS "${SFX_LIBSODIUM_MSVC_LIBRARY}")
@@ -65,9 +79,10 @@ else()
         endif()
         message(STATUS "Compatible installed libsodium unavailable. Building bundled libsodium.")
     endif()
+    sfx_stage_sodium_headers()
     include(ExternalProject)
     find_program(SFX_MAKE_EXECUTABLE make REQUIRED)
-    set(SFX_LIBSODIUM_BUILD "${CMAKE_CURRENT_BINARY_DIR}/third-party/libsodium-1.0.22")
+    set(SFX_LIBSODIUM_BUILD "${CMAKE_CURRENT_BINARY_DIR}/third-party/libsodium-1.0.23")
     ExternalProject_Add(sfx_libsodium_external
         SOURCE_DIR "${SFX_LIBSODIUM_ROOT}/source"
         BINARY_DIR "${SFX_LIBSODIUM_BUILD}"
@@ -82,7 +97,9 @@ else()
         # The dependency uses its own make and job count, independent of the parent generator.
         BUILD_COMMAND ${CMAKE_COMMAND} -E env --unset=MAKEFLAGS --unset=MFLAGS
             "${SFX_MAKE_EXECUTABLE}" -j2
-        INSTALL_COMMAND ""
+        INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${SFX_LIBSODIUM_BUILD}/src/libsodium/include/sodium/version.h"
+            "${SFX_LIBSODIUM_INCLUDE}/sodium/version.h"
         UPDATE_COMMAND ""
         BUILD_BYPRODUCTS "${SFX_LIBSODIUM_BUILD}/src/libsodium/.libs/libsodium.a"
     )

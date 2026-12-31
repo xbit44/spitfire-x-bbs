@@ -17,9 +17,9 @@
     await([&]{return !std::filesystem::exists(folder/"1.MSG")&&!std::filesystem::exists(folder/"stored-game.bin");},"real GOT plus joined stored scanner alone completes original KillSent and KFS");
     const auto incoming=server.db->pending_ftn_ingress({true,{}},64);const auto found=std::find_if(incoming.value->begin(),incoming.value->end(),[](const auto& item){return item.file.name=="stored-game.bin";});
     check(found!=incoming.value->end()&&found->network=="TEST"&&found->link=="PEER","received game payload retains configured network and authenticated peer");
-    auto file=native::FilePayloadDirectory::private_store(server.root/"FTN/Inbound",server.receipt.bindings).read(found->file.name);const auto actual=file.read(0,body.size());
+    auto file=native::FilePayloadDirectory::private_store(server.root/"ftn/inbound",server.receipt.bindings).read(found->file.name);const auto actual=file.read(0,body.size());
     check(std::string_view(reinterpret_cast<const char*>(actual.data()),actual.size())==body,"actual peer retains every game attachment byte after sender cleanup");
-    sfx::adapters::storage::internal::SqliteConnection read(client.root/"Data/SFX.DB",SQLITE_OPEN_READONLY,std::chrono::milliseconds(100),false);
+    sfx::adapters::storage::internal::SqliteConnection read(client.root/"data/sfx.db",SQLITE_OPEN_READONLY,std::chrono::milliseconds(100),false);
     sfx::adapters::storage::internal::SqliteStatement delivered(read.get(),"SELECT count(*) FROM sfx_ftn_outbound WHERE wire_name='stored-game.bin' AND state=3","actual game delivery receipt");
     check(delivered.row()&&delivered.int64(0)==1,"one committed actual game delivery, no repeated scanner duplicate");
 }

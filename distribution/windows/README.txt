@@ -23,43 +23,43 @@ Spitfire-X BBS [VERSION]
                                    
                     Win 7 SP1, Win10, Win11, Linux, FreeBSD
 
-Display/menu changes
-Compared with SFX-1.0.0b34-Windows-x86.zip
+Updating from b36 to b37
+Extract the whole download into an empty folder outside the board.
+Read the Sysop Wiki before installing. Open Docs\Sysop\wiki.html.
+After installation use Help > SFX Wiki or open
+Docs\Sysop\wiki.html.
 
-Changed stock screens
-  Display/your.ans  ANSI     G now reads Graphics & Encoding.
-  Display/your.asc  Text     G now reads Graphics & Encoding.
-No added or retired screens. No security-specific changes.
+Stop the BBS, including the service if used. Close the Control Panel,
+SFXConfig and File Manager. Stop any separate mailer. Make a verified
+copy of the entire stopped board, including local documentation.
+Setup's upgrade ZIP covers selected files. It can omit local Wiki edits.
+Run SFX-BBS-Setup.exe and select the existing board folder. Leave both
+removal choices clear. Keep your backup and follow Setup's result.
 
-Setup preserves your artwork. Back up your local files. Compare these
-copies in the update archive with the two files above. Merge the label
-or deliberately replace the local files if you want the stock screens.
-  Display-Updates/Display/your.ans
-  Display-Updates/Display/your.asc
+After startup, check the version and BBS Health Check. Try an existing
+login, a Door and a file transfer. Review Live Logs and the next backup.
+Setup keeps edited Wiki pages. Search uses the supplied index, so an
+older article can differ. Choose Read matching text in search results
+or compare the article in the extracted guide before merging local notes.
 
-SFX draws the Graphics & Encoding choices, chat borders and archive viewer.
-From Your Info / Settings use G instead of the old separate U command.
-Choose 6 Auto, 7 CP437 or 8 UTF-8. Match your terminal. Press Q to return.
-An older screen labeled Graphics still works.
+Display & Menu Changes
+Compared with SFX-1.0.0b36-Windows-x86.zip
+No stock ANSI or ASCII display changes in this release.
+Generated menus keep the b36 commands. No screen edits are needed.
+Stock and installed screens are in Display/.
+Keep custom artwork. To restore a stock screen, back up your files
+first and copy only the matching .ans and .asc files for that screen.
 
 Windows Setup omits SFX Guess on new boards. Updates leave the game,
 scores and menu entries in place. Disable an entry if the game is missing.
 
-NEWSWIRE-X RSS SECURITY UPDATE
-After updating, open the Door from your menu. Select an HTTPS feed,
-press R to refresh, then open the feed and an article.
-Check the results for your Door folder. Setup checks NewsWire-X-RSS,
-the short newswire folder and saved native paths under Doors. Unix uses
-lowercase paths. Verify wrappers and external locations manually.
-Stop SFX and all Door sessions. Back up your board and run Setup.
-Setup updates recognized stock programs including November releases
-to Mbed TLS 3.6.8 (CVE-2026-115490). It also refreshes the stock November
-CA file. Removed files stay removed. Setup keeps your feeds and settings.
-Check custom builds, alternate paths and custom trust before use. See
-Optional/NewsWire-X-RSS for manual repair. Test an HTTPS feed and article.
-Leave the Door disabled if the security update fails.
-
-
+NewsWire-X RSS
+Check your Door path and any custom CA bundle. The installer updates
+recognized stock files and leaves custom copies for review. For manual
+repair read Optional/NewsWire-X-RSS/README.txt.
+After restarting, select an HTTPS feed, press R and open an article.
+If verification fails, keep the Door disabled while checking the program,
+CA file and system clock. See Doors in the Sysop Wiki.
 
                      ------------------------------------------
                       >>> Release Date   [RELEASE DATE]   <<<  

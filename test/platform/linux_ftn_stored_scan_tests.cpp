@@ -21,6 +21,11 @@ void change_local_bytes(const std::filesystem::path& path,std::string_view bytes
     native::FileDescriptor file(open(path.c_str(),O_WRONLY|O_TRUNC|O_NOFOLLOW|O_CLOEXEC));
     check(file&&write(file.get(),bytes.data(),bytes.size())==static_cast<ssize_t>(bytes.size())&&fsync(file.get())==0,"change only isolated local source bytes");
 }
+static auto linux_settings(const std::filesystem::path& data){
+    auto options=settings(data);
+    options.layout_profile=sfx::adapters::storage::SqliteStorageLayoutProfile::linux_lowercase_v1;
+    return options;
+}
 #include "linux_ftn_stored_portability_checks.inc"
 }
 int main(int argc,char** argv){try{
@@ -31,7 +36,7 @@ int main(int argc,char** argv){try{
     {auto config=native::open_owned_directory(root/"config");const std::string first="SFX_LINUX_FIRST_RUN=1\n";native::publish_private_file(config.get(),"first-run.v1",{first.begin(),first.end()},false);}
     check(bool((sfx::test::mark_provisioned_linux_fixture(root),native::initialize_fresh_portable_board_key(root))),"local game fixture portable board key");
     auto bindings=native::LinuxFilePayloadBindings::initialize_fresh(root);native::FtnInstallation installed{root,bindings};
-    sfx::test::FakeStoragePathPolicy paths;auto options=settings(root/"data");storage::SqliteStorage db(options,paths);
+    sfx::test::FakeStoragePathPolicy paths;auto options=linux_settings(root/"data");storage::SqliteStorage db(options,paths);
     check(bool(db.start())&&bool(db.shutdown()),"initialize current stored-message schema");const auto database=root/"data/sfx.db";seed(database);check(bool(db.start()),"start isolated managed store");
     const app::MessageConfigurationActor owner{true,{}};auto config=*db.ftn_configuration(owner).value;
     app::FtnNetwork network;network.code="TEST";network.name="Local games";network.address="2:100/2@test";network.enabled=true;network.msg_netmail_directory=(root/"ftn/NetMail").string();
@@ -51,7 +56,7 @@ int main(int argc,char** argv){try{
     const auto copied=root.parent_path()/(root.filename().string()+"-copied");check(!std::filesystem::exists(copied),"fresh copied stored-message board");std::filesystem::copy(root,copied,std::filesystem::copy_options::recursive);
     {
         auto copied_bindings=native::LinuxFilePayloadBindings::prepare(copied);native::FtnInstallation copy{copied,copied_bindings};
-        storage::SqliteStorage copied_db(settings(copied/"data"),paths);check(bool(copied_db.start()),"open copied managed queue");
+        storage::SqliteStorage copied_db(linux_settings(copied/"data"),paths);check(bool(copied_db.start()),"open copied managed queue");
         const auto copied_config=copied_db.ftn_configuration(owner);std::string after;
         const auto copied_scan=native::scan_ftn_stored_messages(copied_db,*copied_config.value,copy,after,[]{return true;});
         check(!copied_scan.failed&&!copied_scan.queued&&scalar(copied/"data/sfx.db","SELECT count(*) FROM sfx_ftn_outbound")==1,"copy and Prepare keep exact pending request and portable identity without duplicate queue");

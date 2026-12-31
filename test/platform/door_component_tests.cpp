@@ -78,5 +78,78 @@ int wmain(int argc,wchar_t** argv)try{
         check(!fs::exists(retired.image)&&!fs::exists(retired.records/L"component.journal"),"last-consumer retirement resumes before/after empty state without phantom component");
         {auto c=inst::DoorComponentChange::prepare(retired,consumer,image,policy,sd.get());check(c->identity().introduced,"recovered retirement permits clean later introduction");c->rollback();}
     }
+    {
+        using Tx=inst::DoorComponentChange;
+        auto lab=location(L"registered-recovery");
+        auto item=receipt(3);
+        inst::create_directory(item.root,sd.get());
+        inst::create_directory(item.root/L"Bin",sd.get());
+        auto root_handle=inst::open_object(item.root,true);
+        auto bin=inst::open_object(item.root/L"Bin",true);
+        item.root_id=inst::file_id(root_handle.get());
+        item.volume=inst::volume_serial(root_handle.get());
+        item.bin_id=inst::file_id(bin.get());
+        const auto pending=lab.records/L"component.journal";
+        const auto state=lab.records/L"component.receipt";
+        auto hold=Tx::reserve(lab,item.id,sd.get());
+        refuses([&]{Tx::reserve(lab,second.id,sd.get());},"reserved slot holds lock");
+        const auto partial=lab.records/L"journal.new-interrupted";
+        inst::create_file(partial,{'S','F'},sd.get());
+        auto tx=Tx::prepare(lab,item,image,policy,sd.get(),false,std::move(hold));
+        item.door_component=tx->identity();
+        tx.reset();
+        const auto bytes=inst::read_file(pending,65536);
+        inst::DoorRecoveryChecks probe;
+        probe.lookup=[&](const auto&){return item;};
+        probe.bound=[](const auto&,const auto&)->inst::Receipt{throw std::runtime_error("locked");};
+        auto recover=[&]{Tx::recover_registered(lab,sd.get(),probe);};
+        refuses(recover,"unreadable ID requires retry");
+        check(inst::read_file(pending,65536)==bytes && fs::exists(lab.image),"keep locked evidence");
+        probe.bound=[&](const auto&,const auto&){return item;};
+        recover();
+        check(!fs::exists(pending) && fs::exists(lab.image) && fs::exists(partial),"retry commits and ignores partial staging");
+        Tx::prepare(lab,item,{},policy,sd.get(),true).reset();
+        item.committed=false;
+        refuses(recover,"preparation cannot complete Setup retirement");
+        bool retired=false;
+        probe.retire=[&](const auto& r){retired=inst::encode_receipt(item)==inst::encode_receipt(r);};
+        recover();
+        check(retired && !fs::exists(lab.image) && !fs::exists(pending),"finish proved removal");
+        inst::create_file(pending,{'S','F'},sd.get());
+        refuses(recover,"legacy truncated journal kept");
+        check(fs::file_size(pending)==2 && fs::exists(state),"keep malformed journal unchanged");
+    }
+    {
+        using Tx=inst::DoorComponentChange;
+        const auto lab=location(L"capacity");
+        auto consumer=[&](unsigned n){
+            auto r=receipt(1);
+            const auto suffix=std::to_wstring(n);
+            r.id=std::wstring(32-suffix.size(),L'B')+suffix;
+            r.root=root/(L"consumer-"+suffix);
+            r.root_id+=n;r.bin_id+=n;
+            return r;
+        };
+        for(unsigned n=1;n<=128;++n){
+            const auto r=consumer(n);
+            auto hold=Tx::reserve(lab,r.id,sd.get());
+            Tx::prepare(lab,r,image,policy,sd.get(),false,std::move(hold))->commit();
+        }
+        auto current=consumer(1);
+        const auto record=lab.records/L"component.receipt";
+        const auto before=inst::read_file(record,2*1024*1024);
+        refuses([&]{Tx::reserve(lab,consumer(129).id,sd.get());},"refuse new registration before mutation");
+        ++current.generation;
+        auto hold=Tx::reserve(lab,current.id,sd.get());
+        auto update=Tx::prepare(lab,current,image,policy,sd.get(),false,std::move(hold));
+        current.door_component=update->identity();
+        check(fs::file_size(lab.records/L"component.journal")>1024*1024,"exercise full encoded journal");
+        update->rollback();update.reset();
+        check(before==inst::read_file(record,2*1024*1024),"restored full state");
+        Tx::prepare(lab,current,image,policy,sd.get())->commit();
+        Tx::prepare(lab,current,{},policy,sd.get(),true)->commit();
+        Tx::prepare(lab,consumer(129),image,policy,sd.get())->commit();
+        check(!fs::exists(lab.records/L"component.journal"),"reuse slot after retirement");
+    }
     std::cout<<"PASS "<<checks<<" actual isolated file/lock/journal/component checks; production_policy="<<production<<"; synthetic installation receipts; no real System32/registry writes\n";return 0;
 }catch(const std::exception& e){std::cerr<<"FAIL after "<<checks<<": "<<e.what()<<'\n';return 1;}

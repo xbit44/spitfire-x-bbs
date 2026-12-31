@@ -43,6 +43,24 @@ std::wstring text(HWND window, int control) {
 }
 void error(HWND window, const char* code, const std::wstring& parent = {}) {
     const std::string ascii(code);
+    if (ascii == "installation_discovery_inconclusive" || ascii == "installation_discovery_changed" ||
+        ascii == "installation_discovery_enumeration_failed" || ascii == "installation_discovery_record_unreadable" ||
+        ascii == "installation_discovery_record_invalid") {
+        const auto message = L"Setup could not verify all required installation records.\n\n"
+            L"Close other Setup windows, check the original drives and retry. For maintenance, select the existing "
+            L"board folder. Keep the board, its backups and Windows registrations intact.\n\nDiagnostic: " +
+            std::wstring(ascii.begin(),ascii.end());
+        MessageBoxW(window,message.c_str(),L"Spitfire-X BBS Setup",MB_OK | MB_ICONWARNING);
+        return;
+    }
+    if (ascii.rfind("door_component_",0)==0) {
+        std::wstring message = ascii=="door_component_consumer_limit"
+            ? L"All 128 shared DOS component registrations are in use. Remove an unused installation through Setup before adding another."
+            : L"Setup could not safely finish the shared DOS component operation. Close other Setup windows, reconnect the original drives and retry. Keep the component records, board files and backups. If the problem continues, contact support with this diagnostic.";
+        message += L"\n\nDiagnostic: " + std::wstring(ascii.begin(),ascii.end());
+        MessageBoxW(window,message.c_str(),L"Spitfire-X BBS Setup",MB_OK | MB_ICONWARNING);
+        return;
+    }
     if (ascii == "installation_recorded_target_unavailable_restore_drive_or_choose_existing_installation" ||
         ascii == "setup_uninstall_provenance_mismatch_preserve_data" ||
         ascii == "setup_uninstall_missing_original_volume_or_folder_changed" ||
@@ -119,14 +137,17 @@ INT_PTR CALLBACK dialog(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
         SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(ui->small_icon.get()));
         SendDlgItemMessageW(window, IDC_ROOT, CB_LIMITTEXT, 160, 0);
         try {
-            ui->installations=ui->removal_id.empty()?install::registered_installations():
+            bool partial = false;
+            ui->installations=ui->removal_id.empty()?install::registered_installations({},false,{},&partial):
                 install::registered_installations({ui->removal_id});
             const auto& installations=ui->installations;
-            const auto suggested=install::suggested_installation_root(installations);
+            const auto suggested=partial ? install::Path{} : install::suggested_installation_root(installations);
             SetDlgItemTextW(window,IDC_ROOT,suggested.c_str());
             for(const auto& entry:installations)
                 SendDlgItemMessageW(window,IDC_ROOT,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(entry.receipt.root.c_str()));
-            if(installations.empty()&&ui->removal_id.empty()) SetDlgItemTextW(window,IDC_ROOT,L"C:\\SFX");
+            if (partial) {
+                SetDlgItemTextW(window,IDC_PROGRESS,L"Some records could not be verified. Choose a verified board for maintenance. Check the original drives and retry before installing a new board.");
+            } else if(installations.empty()&&ui->removal_id.empty()) SetDlgItemTextW(window,IDC_ROOT,L"C:\\SFX");
             else if(!suggested.empty()) {
                 const auto selected=std::find_if(installations.begin(),installations.end(),[&](const auto& entry){
                     return !_wcsicmp(entry.receipt.root.c_str(),suggested.c_str());});
@@ -242,8 +263,6 @@ INT_PTR CALLBACK dialog(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
             if (backup_choice == IDNO) plan.backup.clear();
         }
         if(ui->close_after_checks||ui->closed)return TRUE;
-        if(plan.operation==setup::Operation::fresh && install::recorded_installation_root(ui->installations,plan.root))
-            throw std::runtime_error("installation_recorded_target_unavailable_restore_drive_or_choose_existing_installation");
         if(plan.operation==setup::Operation::uninstall && ui->requested_full_removal)
             plan.operation=setup::Operation::uninstall_full;
         setup::Options options;

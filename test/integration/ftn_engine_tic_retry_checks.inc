@@ -4,7 +4,12 @@
         app::Identifier128 rejected_id;
         await([&]{const auto pending=server.db->pending_ftn_ingress(owner,64);if(!pending)return false;const auto found=std::find_if(pending.value->begin(),pending.value->end(),[](const auto& r){return r.file.name=="review-engine.tic";});if(found==pending.value->end())return false;rejected_id=found->id;const auto held=server.db->review_ftn_tic(owner,rejected_id);return held&&held.value->has_value()&&(**held.value).reason=="ftn_tic_not_authorized";},"sole worker durably latches actual rejected TIC without changing transport custody");
         auto restore_permission=std::find_if(server.config.permissions.begin(),server.config.permissions.end(),[](const auto& p){return p.network=="TEST"&&p.link=="PEER"&&p.tag=="ENGINE.FILES"&&p.file_echo;});restore_permission->receive=true;server.save(2303);server.apply();server.ready();
-        const auto before_review=server.db->review_ftn_tic(owner,rejected_id);check(before_review&&before_review.value->has_value()&&!std::filesystem::exists(server.root/L"Files/General/review-engine.dat")&&!(**before_review.value).retry,"corrected owner policy leaves original explicitly review-required");
+#ifdef _WIN32
+        const auto retry_file=server.root/L"Files/General/review-engine.dat";
+#else
+        const auto retry_file=server.root/"files/general/review-engine.dat";
+#endif
+        const auto before_review=server.db->review_ftn_tic(owner,rejected_id);check(before_review&&before_review.value->has_value()&&!std::filesystem::exists(retry_file)&&!(**before_review.value).retry,"corrected owner policy leaves original explicitly review-required");
         app::FtnTicRetryRequest retry{id(2304),rejected_id,{},server.config.revision,(**before_review.value).review};check(server.db->request_ftn_tic_retry(owner,retry).succeeded(),"host owner submits exact retained review to existing sole processor");
-        await([&]{const auto state=server.db->review_ftn_tic(owner,rejected_id);return state&&state.value->has_value()&&(**state.value).retry&&(**state.value).retry->finished&&(**state.value).retry->processed&&std::filesystem::exists(server.root/L"Files/General/review-engine.dat");},"actual engine processes explicit exact TIC retry without direct native test invocation");
+        await([&]{const auto state=server.db->review_ftn_tic(owner,rejected_id);return state&&state.value->has_value()&&(**state.value).retry&&(**state.value).retry->finished&&(**state.value).retry->processed&&std::filesystem::exists(retry_file);},"actual engine processes explicit exact TIC retry without direct native test invocation");
         const auto finished=server.db->review_ftn_tic(owner,rejected_id);check((**finished.value).receipt.proof==app::FtnIngressProof::inbound_cram&&(**finished.value).receipt.state==app::FtnIngressState::processed&&server.db->request_ftn_tic_retry(owner,retry).value->finished,"real-session proof and exact durable retry result survive lost owner reply");

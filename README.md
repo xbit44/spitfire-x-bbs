@@ -34,4 +34,15 @@ Optional SFX Doors and their installation guides are listed in the [Door catalog
 
 ![Spitfire-X BBS Windows Control Panel](screenshots/windows-control-panel-v1.0.0b1.png)
 
-Maintained by [xbit ops](https://github.com/xbit44).
+## About SFX
+
+**Owner:** xbit @ [x-bit.org](https://x-bit.org/info)<br>
+**Co-Authored-By:** `OpenAI Codex (GPT-6.3 Astra)`
+
+Spitfire-X was born out of a love for Mike Woltz’s [original SPITFIRE BBS](https://x-bit.org/spitfire/). Our goal was to recreate the look, feel and simplicity that made SPITFIRE special, while bringing it into the modern era with today's technology.
+
+Written entirely from the ground up, Spitfire-X carries forward Mike’s vision with the features, security and cross-platform support expected of a modern BBS.
+
+If you ran a SPITFIRE board back in the day, we hope firing up Spitfire-X feels like coming home.
+
+*In memory of Mike Woltz (1945–2022), creator of SPITFIRE BBS.*

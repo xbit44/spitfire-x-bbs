@@ -938,6 +938,32 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     endif()
 endif()
 
+# These Linux checks need no prepared board, network peer or external assets.
+if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    foreach(check IN ITEMS
+        botgate_signal
+        botgate_tls
+        browser_terminal
+        caller_registry
+        child_thread_policy
+        ftn_crypto
+        listener_reconfigure
+        local_logon
+        local_time
+        system_monitor
+        web_binkp
+        web_caller_actions
+        web_file_manager
+        web_ftn_drafts
+        web_ftn_held
+        web_ftn_records
+        web_ftn_transfer
+        web_sessions
+    )
+        add_test(NAME sfx.platform.linux_${check} COMMAND sfx_linux_${check}_tests)
+    endforeach()
+endif()
+
 if(BUILD_TESTING AND (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     add_executable(sfx_shared_telnet_stream_tests test/platform/shared_telnet_stream_tests.cpp)
     target_include_directories(sfx_shared_telnet_stream_tests PRIVATE src/apps/runtime src/platform/common/include)
@@ -1629,6 +1655,9 @@ if(WIN32)
         sfx_configure_test_executable(sfx_message_receive_host_tests)
     endif()
 
+    add_executable(sfx_door_component_tests EXCLUDE_FROM_ALL test/platform/door_component_tests.cpp)
+    target_link_libraries(sfx_door_component_tests PRIVATE sfx_installation_win32)
+    sfx_configure_test_executable(sfx_door_component_tests)
     add_executable(sfx_installer_contract_tests EXCLUDE_FROM_ALL test/platform/installer_contract_tests.cpp)
     add_executable(sfx_setup_backup_followup_tests EXCLUDE_FROM_ALL test/platform/setup_backup_followup_probe.cpp)
     add_executable(sfx_setup_backup_followup_contracts EXCLUDE_FROM_ALL test/platform/setup_backup_followup_contracts.cpp)
@@ -1636,7 +1665,7 @@ if(WIN32)
     sfx_configure_test_executable(sfx_setup_backup_followup_contracts)
     target_link_libraries(sfx_setup_backup_followup_tests PRIVATE sfx_archive)
     target_compile_definitions(sfx_setup_backup_followup_tests PRIVATE SFX_FOLLOWUP_UPDATED SODIUM_STATIC)
-    target_include_directories(sfx_setup_backup_followup_tests PRIVATE third_party/libsodium/1.0.22/include)
+    target_link_libraries(sfx_setup_backup_followup_tests PRIVATE sfx::libsodium)
     sfx_configure_test_executable(sfx_setup_backup_followup_tests)
     target_link_libraries(sfx_installer_contract_tests PRIVATE sfx_installation_win32)
     sfx_configure_test_executable(sfx_installer_contract_tests)
@@ -2705,7 +2734,7 @@ if(BUILD_TESTING)
     add_executable(sfx_authentication_kdf_tests
         test/integration/authentication_kdf_tests.cpp
     )
-    target_link_libraries(sfx_authentication_kdf_tests PRIVATE sfx::authentication)
+    target_link_libraries(sfx_authentication_kdf_tests PRIVATE sfx::authentication sfx::libsodium)
     sfx_configure_test_executable(sfx_authentication_kdf_tests)
     add_test(NAME sfx.integration.authentication_kdf COMMAND sfx_authentication_kdf_tests)
 
@@ -3398,7 +3427,7 @@ if(BUILD_TESTING)
             test/platform/rc10_stock_menu_tests.cpp
             src/apps/setup/clamav_download.cpp src/apps/setup/clamav_maintenance.cpp
             src/apps/setup/setup.manifest "${SFX_SETUP_PAYLOAD}/payload.rc")
-        target_include_directories(sfx_rc10_stock_menu_tests PRIVATE src/apps/setup "${SFX_SETUP_PAYLOAD}")
+        target_include_directories(sfx_rc10_stock_menu_tests PRIVATE src/apps/setup "${SFX_SETUP_PAYLOAD}" "${SFX_STOCK_CONFIG_INCLUDE}")
         target_link_libraries(sfx_rc10_stock_menu_tests PRIVATE sfx_alpha_win32 sfx_account_administration_win32 sfx_clamav_component_win32 sfx_file_backup_win32 sfx::archive shell32 ole32 uuid version winhttp)
         target_compile_definitions(sfx_rc10_stock_menu_tests PRIVATE WINVER=0x0601 _WIN32_WINNT=0x0601 WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
         sfx_configure_test_executable(sfx_rc10_stock_menu_tests)

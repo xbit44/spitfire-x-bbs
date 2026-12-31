@@ -109,7 +109,10 @@ std::unique_ptr<FtnProcessedExpiry> FtnProcessedExpiry::inspect(const FtnInstall
     const app::FtnRetainedOriginal& original,std::shared_ptr<std::atomic_bool> cancelled){
     require(cancelled&&!cancelled->load()&&original.ingress.valid()&&app::valid_ftn_code(original.network)&&installation.bindings,"ftn_expiry_context_invalid");
     static_cast<void>(open_owned_directory(installation.root));
-    const auto directory=FilePayloadDirectory::private_store(installation.root/"ftn"/"processed"/original.network,installation.bindings);
+    // Keep the original network code in receipts and proofs. Only its disk
+    // component follows the same naming rule as native packet publication.
+    const auto folder=std::filesystem::u8path(layout::owned_name(original.network));
+    const auto directory=FilePayloadDirectory::private_store(installation.root/"ftn"/"processed"/folder,installation.bindings);
     auto result=std::make_unique<Impl>();result->original=original;result->cancelled=std::move(cancelled);
     const auto container=expiry_container(original);
     if(!expiry_absent(directory.impl_->directory.get(),container.c_str())){

@@ -64,6 +64,12 @@ const install::Path legacy_root(section7 ? L"C:\\xtest-sfx-section7-20261004" : 
     const auto initial=install::read_receipt(root,owner);
     if(findings) {
         const auto discovered=install::registered_installations({initial.id});
+        bool recorded_refused = false;
+        try { install::require_fresh_installation_root(root); }
+        catch (const std::runtime_error& e) {
+            recorded_refused = std::string(e.what()) == "installation_recorded_target_unavailable_restore_drive_or_choose_existing_installation";
+        }
+        install::require(recorded_refused, "fresh planning must independently refuse a recorded installation");
         install::require(discovered.size()==1 && discovered.front().available &&
             install::suggested_installation_root(discovered)==root,"actual protected registry discovery selects exact fixture root");
         if(october) {

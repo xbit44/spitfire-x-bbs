@@ -19,7 +19,7 @@ Synchronet-derived/adapted code additionally requires a compatibility and redist
 
 Examples of approved components
 
-- `libsodium/1.0.22`: exact official 1.0.22 source, built unmodified as a private static dependency for Stage 5C; ISC notice and complete provenance are retained beside the source.
+- `libsodium/1.0.23`: the bundled password library uses the official 1.0.23 source. See [the build and license details](libsodium/1.0.23/PROVENANCE.md) for platform options and the ISC notice.
 - `seclists/2026.1`: exact reviewed Strong-mode 10,000-password resource and MIT notice; it is hash-verified before use and has no runtime updater.
 
 See CMake recipes and manifests for pinned inputs and linkage. Each platform includes THIRD_PARTY.txt and matching notices.

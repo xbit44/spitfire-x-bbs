@@ -179,6 +179,7 @@
 </section>
 
 <section id="originals"><h2>Keep processed originals</h2>
+<p>On Linux and FreeBSD, SFX uses the lowercase network code under <code>ftn/processed/</code>. For example, network <code>TEST</code> uses <code>ftn/processed/test/</code>. Starting with b37, the expiry check looks in the same folder as the importer. Older originals that were missed because of letter case can now expire under your saved retention settings. Before upgrading, back up the stopped board if you want to keep a separate copy. Leave the network name and folders as they are.</p>
 <p>On Windows, SFX checks the saved removal receipt when an interruption leaves an expired original in the recovery records. Only a confirmed removal with an exact match and an absent file can clear that record. If the warning remains, stop the BBS and run BBS Health Check. Keep the backup and the remaining files for review. Do not replay mail to clear the warning.</p>
 <p>If Windows blocks an update to the file identity snapshot, close the program holding it open and retry. Run BBS Health Check after the retry. Keep existing pending files for review. Do not remove them by hand.</p>
 <p>Each new network starts with Keep processed incoming originals On and 30 days. Days accepts 0–65535, with 0 meaning Forever. Turning Keep Off affects future successful processing; it does not immediately remove all existing retained originals.</p>

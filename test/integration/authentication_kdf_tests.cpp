@@ -1,6 +1,8 @@
 #include "sfx/adapters/authentication/sodium_authentication.hpp"
 #include "sfx/application/authentication_security.hpp"
 
+#include <sodium.h>
+
 #include <algorithm>
 #include <chrono>
 #include <future>
@@ -112,6 +114,20 @@ void cancellation_and_shutdown_test() {
 
 int main() {
     try {
+        require(sodium_init() >= 0, "libsodium initialization failed");
+        require(std::string(sodium_version_string()) == SODIUM_VERSION_STRING &&
+                sodium_library_version_major() == SODIUM_LIBRARY_VERSION_MAJOR &&
+                sodium_library_version_minor() == SODIUM_LIBRARY_VERSION_MINOR,
+                "libsodium header and library versions differ");
+#ifdef SODIUM_LIBRARY_MINIMAL
+        constexpr bool minimal = true;
+#else
+        constexpr bool minimal = false;
+#endif
+        require((sodium_library_minimal() != 0) == minimal,
+                "libsodium header and library feature sets differ");
+        std::cout << "Linked libsodium " << sodium_version_string()
+                  << (minimal ? " minimal" : " full") << " with matching headers\n";
         saturation_test();
         cancellation_and_shutdown_test();
         std::cout << "all SFX Stage 5C KDF concurrency tests passed\n";

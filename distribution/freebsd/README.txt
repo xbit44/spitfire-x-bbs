@@ -4,39 +4,39 @@ This README covers the prebuilt FreeBSD package. For a source build or a
 package staging install, see distribution/freebsd/BUILDING.txt in the SFX
 source tree.
 
-Display/menu changes
-Compared with spitfire-x-1.0.0b34-freebsd-amd64.tar.gz
+Updating from b36 to b37
+Extract the whole download into an empty folder outside the board.
+Read the Sysop Wiki before installing. Open
+payload/docs/sysop/wiki.html.
+After installation use Help > SFX Wiki or open docs/sysop/wiki.html.
 
-Changed stock screens
-  display/your.ans  ANSI     G now reads Graphics & Encoding.
-  display/your.asc  Text     G now reads Graphics & Encoding.
-No added or retired screens. No security-specific changes.
+Stop the BBS and wait for Doors and scheduled jobs to finish. Stop
+management and any separate mailer. Back up the entire stopped board,
+including local documentation. Follow Upgrade an existing FreeBSD board below.
+Check the existing board with --check before --upgrade. Keep the
+verified snapshot path in case you need to undo the update.
 
-Setup preserves your artwork. Back up your local files. Compare these
-copies in the update archive with the two files above. Merge the label
-or deliberately replace the local files if you want the stock screens.
-  Display-Updates/display/your.ans
-  Display-Updates/display/your.asc
+After startup, check the version and BBS Health Check. Try an existing
+login, a Door and a file transfer. Review Live Logs and the next backup.
+Setup keeps edited Wiki pages. Search uses the supplied index, so an
+older article can differ. Choose Read matching text in search results
+or compare the article in the extracted guide before merging local notes.
 
-SFX draws the Graphics & Encoding choices, chat borders and archive viewer.
-From Your Info / Settings use G instead of the old separate U command.
-Choose 6 Auto, 7 CP437 or 8 UTF-8. Match your terminal. Press Q to return.
-An older screen labeled Graphics still works.
+Display & Menu Changes
+Compared with spitfire-x-1.0.0b36-freebsd-amd64.tar.gz
+No stock ANSI or ASCII display changes in this release.
+Generated menus keep the b36 commands. No screen edits are needed.
+Stock screens are in payload/display/. Installed screens are in display/.
+Keep custom artwork. To restore a stock screen, back up your files
+first and copy only the matching .ans and .asc files for that screen.
 
-NewsWire-X RSS security update
-After updating, open the Door from your menu. Select an HTTPS feed,
-press R to refresh, then open the feed and an article.
-Check the results for your Door folder. Setup checks NewsWire-X-RSS,
-the short newswire folder and saved native paths under Doors. Unix uses
-lowercase paths. Verify wrappers and external locations manually.
-Stop SFX, management and all Doors. Back up the board and run the normal
-upgrade. Setup updates recognized stock NewsWire-X RSS programs and the
-November CA bundle separately. It keeps your feeds and settings. If you
-removed a file, Setup leaves it removed. Review custom programs, custom
-trust files and alternate locations before enabling the Door. Check an
-HTTPS feed and an article. See the Sysop Wiki under Doors for details.
-For manual repairs see optional/newswire-x-rss. The supplied program uses
-Mbed TLS 3.6.8 (CVE-2026-115490). The new CA file is dated 2026-12-03.
+NewsWire-X RSS
+Check your Door path and any custom CA bundle. The installer updates
+recognized stock files and leaves custom copies for review. For manual
+repair read optional/newswire-x-rss/README.txt.
+After restarting, select an HTTPS feed, press R and open an article.
+If verification fails, keep the Door disabled while checking the program,
+CA file and system clock. See Doors in the Sysop Wiki.
 
 Requirements
 Use FreeBSD 15.1 amd64, Python 3, and a private directory owned by your
@@ -84,12 +84,12 @@ For optional rc.d startup, see MANUAL-INSTALL.txt.
 Fresh install using the installer
 Extract this TAR outside the board directory. From the extracted folder run:
 
-    python3 install.py --prefix "$HOME/sfx-freebsd"
+    python3 install.py --prefix "$(realpath "$HOME")/sfx-freebsd"
 
 Open the one-time Control Panel link printed by the installer. Complete
 Set Up Your BBS, then choose Start BBS. To get a new link, run:
 
-    "$HOME/sfx-freebsd/spitfire-x" --print-url
+    "$(realpath "$HOME")/sfx-freebsd/spitfire-x" --print-url
 
 Use 127.0.0.1 for local callers. Use the LAN address or 0.0.0.0 for callers
 on the LAN. Caller SSH uses a separate port.
@@ -103,14 +103,24 @@ and HOST. Then paste the complete one-time URL into the browser.
 Upgrade an existing FreeBSD board
 Stop the BBS and close management. From the extracted newer package run:
 
-    "$HOME/sfx-freebsd/spitfire-x" --stop-management
-    python3 install.py --prefix "$HOME/sfx-freebsd" --check
-    python3 install.py --prefix "$HOME/sfx-freebsd" --upgrade
+    "$(realpath "$HOME")/sfx-freebsd/spitfire-x" --stop-management
+    python3 install.py --prefix "$(realpath "$HOME")/sfx-freebsd" --check
+    python3 install.py --prefix "$(realpath "$HOME")/sfx-freebsd" --upgrade
 
-The installer prints the path to the verified pre-upgrade snapshot under
-backup/installer. Use the launcher to reopen management. To undo an
-upgrade, stop management and run install.py with --prefix and
---restore-snapshot SNAPSHOT_FILENAME.
+The installer prints the verified snapshot path under backup/installer.
+Keep that path. Use the launcher to reopen management.
+
+Undoing an update
+Stop the BBS and management again. From the extracted update package,
+set board to your installed folder. Replace SNAPSHOT with the exact
+snapshot filename printed by the installer.
+
+    board="$(realpath "$HOME")/sfx-freebsd"
+    python3 install.py --prefix "$board" --restore-snapshot SNAPSHOT
+
+The installer saves the replaced board in a sibling folder. Keep both
+copies until you have checked startup, callers and mail. Leave backup/
+in place. If the check fails, keep the message and your original backup.
 
 Sysop Console
 Complete first-time board setup in the Control Panel. From the installed
@@ -183,7 +193,7 @@ dashboard backend. bin/tools/sfxfiletransfer and sfxqwktransfer use
 internal protocols. Let SFX start them.
 
 Check logs/system.log for startup and listener activity. Check private
-logs/web-start.log and Linux logs/browser-launch.log for diagnostics.
+logs/web-start.log for management startup diagnostics.
 Redact URLs before sharing. Use a private local path without symlinks.
 SFX checks writes, flushing, atomic replacement and locking. A local lock
 test cannot prove that network storage supports SQLite WAL shared memory.

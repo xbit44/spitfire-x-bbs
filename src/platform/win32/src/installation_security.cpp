@@ -14,6 +14,7 @@
 #include <cwctype>
 #include <chrono>
 #include <limits>
+#include <map>
 #include <stdexcept>
 
 namespace sfx::platform::win32::installation {
@@ -551,6 +552,22 @@ void verify_ftn_directory(const Receipt& receipt){
     require(receipt.ftn_layout&&receipt.program_count==current_program_count&&receipt.ftn_directory_id&&receipt.ftn_volume==receipt.volume,"installation_ftn_capability_missing");
     auto directory=open_object(receipt.root/L"FTN",true,READ_CONTROL|FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE);require(volume_serial(directory.get())==receipt.ftn_volume&&file_id(directory.get())==receipt.ftn_directory_id&&WindowsStorageDaclPolicy(receipt.owner).assess(receipt.root/L"FTN",StorageDaclObjectKind::directory).status.succeeded(),"installation_ftn_boundary_invalid");
 }
+std::optional<Receipt> recovery_registration(const Receipt& expected) {
+    Key parent, key;
+    open_registry_parent(parent);
+    const auto name = receipt_name(expected.id).substr(9);
+    const auto result = RegOpenKeyExW(parent.value, name.c_str(), REG_OPTION_OPEN_LINK,
+        KEY_READ | KEY_WOW64_64KEY, &key.value);
+    if (result == ERROR_FILE_NOT_FOUND) return std::nullopt;
+    require(result == ERROR_SUCCESS, "door_component_registration_unreadable");
+    check_key(key.value, expected.owner);
+    const auto receipt = decode_receipt(key_bytes(key.value));
+    require(receipt.id == expected.id && receipt.owner == expected.owner &&
+            receipt.root == expected.root && receipt.volume == expected.volume &&
+            receipt.root_id == expected.root_id && receipt.bin_id == expected.bin_id,
+            "door_component_registration_mismatch");
+    return receipt;
+}
 Receipt read_receipt(const Path& root, const std::wstring& owner) {
     auto ordinary = ancestry_token(); const auto ancestors = protect_ancestors(root, ordinary.get());
     auto root_handle = open_object(root, true); auto bin_handle = open_object(root / L"Bin", true);
@@ -597,59 +614,110 @@ bool recorded_installation_root(const std::vector<RegisteredInstallation>& insta
     return std::any_of(installations.begin(),installations.end(),[&](const auto& entry){
         return recorded_root_key(entry.receipt.root)==recorded_root_key(root);});
 }
+// Stream names from a bounded snapshot. A changing index is never proof that
+// a path is unused. Only the picker may continue past an unreadable receipt.
+template<class Visit>
+void visit_installation_records(const std::vector<std::wstring>& ids, bool* partial, Visit visit) {
+    Key parent;
+    open_registry_parent(parent);
+    const auto inspect = [&](const std::wstring& name) {
+        Key key;
+        require(RegOpenKeyExW(parent.value, name.c_str(), REG_OPTION_OPEN_LINK,
+            KEY_READ | KEY_WOW64_64KEY, &key.value) == ERROR_SUCCESS,
+            "installation_discovery_record_unreadable");
+        auto record = decode_receipt(key_bytes(key.value));
+        require(receipt_name(record.id) == L"SOFTWARE\\" + name, "installation_discovery_record_invalid");
+        visit(key, std::move(record));
+    };
+    if (!ids.empty()) {
+        for (const auto& id : ids) inspect(receipt_name(id).substr(9));
+        return;
+    }
+    const auto snapshot = [&](FILETIME& time) {
+        DWORD count = 0;
+        require(RegQueryInfoKeyW(parent.value, nullptr, nullptr, nullptr, &count, nullptr, nullptr,
+            nullptr, nullptr, nullptr, nullptr, &time) == ERROR_SUCCESS, "installation_discovery_enumeration_failed");
+        return count;
+    };
+    FILETIME start{}, finish{};
+    const DWORD count = snapshot(start);
+    constexpr std::wstring_view prefix = L"Spitfire-X BBS.Installation.";
+    for (DWORD i = 0; i < count; ++i) {
+        std::array<wchar_t, 256> name{};
+        DWORD length = static_cast<DWORD>(name.size());
+        require(RegEnumKeyExW(parent.value, i, name.data(), &length, nullptr, nullptr, nullptr, nullptr)
+            == ERROR_SUCCESS, "installation_discovery_enumeration_failed");
+        if (std::wstring_view(name.data(), length).substr(0, prefix.size()) != prefix) continue;
+        try {
+            inspect(std::wstring(name.data(), length));
+        } catch (const std::runtime_error&) {
+            if (!partial) throw;
+            *partial = true;
+        }
+    }
+    require(snapshot(finish) == count && start.dwLowDateTime == finish.dwLowDateTime &&
+        start.dwHighDateTime == finish.dwHighDateTime, "installation_discovery_changed");
+}
+
+void require_fresh_installation_root(const Path& root) {
+    const auto wanted = recorded_root_key(root);
+    bool recorded = false;
+    try {
+        visit_installation_records({}, nullptr, [&](const Key& key, const Receipt& record) {
+            if (recorded_root_key(record.root) != wanted) return;
+            // Any operator's matching record reserves this location. Do not
+            // expose its contents or use it as authority to modify a board.
+            check_key(key.value, record.owner);
+            recorded = true;
+        });
+    } catch (const std::runtime_error&) {
+        throw std::runtime_error("installation_discovery_inconclusive");
+    }
+    require(!recorded, "installation_recorded_target_unavailable_restore_drive_or_choose_existing_installation");
+}
+
 std::vector<RegisteredInstallation> registered_installations(const std::vector<std::wstring>& ids,
-    bool include_history, const Path& exact_recorded_root) {
-    const auto owner=operator_sid();
-    Key parent;open_registry_parent(parent);
-    std::vector<std::wstring> names;
-    if(!ids.empty()) {
-        for(const auto& id:ids) names.push_back(receipt_name(id).substr(9)); // strip the SOFTWARE parent
-    } else {
-        constexpr std::wstring_view prefix=L"Spitfire-X BBS.Installation.";
-        for(DWORD index=0;;++index) {
-            std::array<wchar_t,256> name{};DWORD length=static_cast<DWORD>(name.size());
-            const auto result=RegEnumKeyExW(parent.value,index,name.data(),&length,nullptr,nullptr,nullptr,nullptr);
-            if(result==ERROR_NO_MORE_ITEMS) break;
-            require(result==ERROR_SUCCESS || result==ERROR_MORE_DATA,"installation_discovery_enumeration_failed");
-            if(result!=ERROR_SUCCESS) continue;
-            const std::wstring candidate(name.data(),length);
-            if(candidate.compare(0,prefix.size(),prefix)==0) {
-                require(names.size()<256,"installation_discovery_too_many_records");
-                names.push_back(candidate);
+    bool include_history, const Path& exact_recorded_root, bool* partial) {
+    const auto owner = operator_sid();
+    const auto wanted = recorded_root_key(exact_recorded_root);
+    std::vector<RegisteredInstallation> found;
+    std::map<std::wstring, std::size_t> positions;
+    if (partial) *partial = false;
+    // Explicit-ID and history queries must be complete before any retirement.
+    const bool picker = ids.empty() && !include_history && exact_recorded_root.empty();
+    visit_installation_records(ids, picker ? partial : nullptr, [&](const Key& key, Receipt record) {
+        if (record.owner != owner) return;
+        auto path = recorded_root_key(record.root);
+        if (!exact_recorded_root.empty() && path != wanted) return;
+        check_key(key.value, owner);
+        require(record.committed || include_history || picker, "installation_discovery_record_invalid");
+        RegisteredInstallation candidate{std::move(record), false};
+        if (candidate.receipt.committed) {
+            try {
+                const auto root = canonical_root(candidate.receipt.root);
+                const auto bound = read_receipt(root, owner);
+                require(encode_receipt(bound) == encode_receipt(candidate.receipt), "installation_discovery_record_changed");
+                verify_structure(bound, false);
+                candidate.available = true;
+            } catch (const std::exception&) {
+                // Unavailable folders remain visible and never count as fresh.
             }
         }
-    }
-    std::vector<RegisteredInstallation> found;
-    for(const auto& name:names) {
-        Key key;
-        require(RegOpenKeyExW(parent.value,name.c_str(),REG_OPTION_OPEN_LINK,
-            KEY_READ|KEY_WOW64_64KEY,&key.value)==ERROR_SUCCESS,"installation_discovery_record_unreadable");
-        // Decode only a bounded value, then authenticate the record's complete
-        // ACL and owner binding before trusting its path as a UI suggestion.
-        auto record=decode_receipt(key_bytes(key.value));
-        if(record.owner!=owner) continue;
-        if(!exact_recorded_root.empty() &&
-            recorded_root_key(record.root)!=recorded_root_key(exact_recorded_root)) continue;
-        check_key(key.value,owner);
-        require(receipt_name(record.id)==L"SOFTWARE\\"+name && (record.committed||include_history),
-            "installation_discovery_record_invalid");
-        RegisteredInstallation candidate{record,false};
-        if(!record.committed){found.push_back(std::move(candidate));continue;}
-        try {
-            const auto root=canonical_root(record.root);
-            const auto bound=read_receipt(root,owner);
-            require(encode_receipt(bound)==encode_receipt(record),"installation_discovery_record_changed");
-            verify_structure(bound,false);candidate.available=true;
-        } catch(const std::exception&) {
-            // Keep the protected recorded path visible even when the volume is
-            // absent or folder protection has changed. Review must refuse it.
+        if (!include_history) {
+            const auto entry = positions.emplace(std::move(path), found.size());
+            if (!entry.second) {
+                if (candidate.available) found[entry.first->second] = std::move(candidate);
+                return;
+            }
         }
-        // Old protected receipts can name the same BBS after reinstallation.
-        // They are history, not separate targets. Only the receipt bound by the
-        // current installation.id and verified structure may be available.
         found.push_back(std::move(candidate));
+    });
+    if (!include_history) {
+        std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
+            return recorded_root_key(a.receipt.root) < recorded_root_key(b.receipt.root);
+        });
     }
-    return include_history ? std::move(found) : unique_installation_targets(std::move(found));
+    return found;
 }
 Receipt verify_configuration_recovery_entry(const Path& root) {
     require(elevated(), "configuration_recovery_elevation_required");

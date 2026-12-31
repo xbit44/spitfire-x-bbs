@@ -5,6 +5,11 @@ set(sfx_file_helper_dirs src/sbbs3 src/xpdev src/hash src/smblib)
 set(sfx_file_helper_names sfx_linux_main xmodem zmodem nopen date_str telnet
     crc16 crc32 datewrap dirwrap filewrap genwrap ini_file netwrap os_info sockwrap
     str_list threadwrap xpdatetime xpprintf)
+# The locked Linux helpers use job records and inherited descriptors.
+# Neither one reads SEXYZ INI settings.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(REMOVE_ITEM sfx_file_helper_names ini_file)
+endif()
 set(sfx_file_helper_sources)
 foreach(name IN LISTS sfx_file_helper_names)
     set(found FALSE)

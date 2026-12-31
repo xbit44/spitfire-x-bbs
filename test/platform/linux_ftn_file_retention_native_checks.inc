@@ -30,7 +30,7 @@
     const auto forwarding_original_payload=retained_name(forwarding_original.payload),forwarding_original_tic=retained_name(forwarding_original.tic);
     for(unsigned i=0;i<4;++i)tick();
     check(!processed.absent(forwarding_original_payload)&&!processed.absent(forwarding_original_tic),"unacknowledged actual forwarding plan preserves both source originals");
-    auto outgoing_retention=native::FilePayloadDirectory::private_store(root/L"FTN"/L"Outbound"/L"TEST",bindings);
+    auto outgoing_retention=native::FilePayloadDirectory::private_store(root/L"ftn"/L"outbound"/L"test",bindings);
     std::vector<std::pair<std::string,app::FilePayloadIdentity>> independent_copies;
     const auto retention_generation=id(next++),retention_claim=id(next++);
     for(const auto kind:{app::FtnOutboundKind::payload,app::FtnOutboundKind::tic}){

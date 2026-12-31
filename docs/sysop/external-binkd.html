@@ -38,6 +38,7 @@
  <article data-search="article">
 <h1>External BinkD setup and daily use</h1>
 <div class="notice">SFX ships the helper for Windows and Linux. Install stock BinkD separately. The prebuilt FreeBSD package ships with built-in SFX mail handling.</div>
+<p>On Windows, stop SFX and the external mailer and back up your board. Copy <code>Optional\SFXBinkD\SFXBinkD.exe</code> from the extracted ZIP into your board's <code>Bin</code> folder if you use this helper. Setup leaves that step to you. Linux installs <code>bin/sfxbinkd</code>. The FreeBSD package uses the built-in mailer.</p>
 <h2>In this guide</h2><ul class="article-links"><li><a href="#what-binkd-and-sfx-do">What BinkD and SFX do</a></li><li><a href="#choose-the-mailer">Choose the mailer</a></li><li><a href="#place-or-update-the-optional-helper">Place or update the optional helper</a></li><li><a href="#prepare-your-profile">Prepare your profile</a></li><li><a href="#start-from-the-sfx-folder">Start from the SFX folder</a></li><li><a href="#daily-use-and-profile-changes">Daily use and profile changes</a></li><li><a href="#private-binkd-log">Private BinkD log</a></li><li><a href="#areafix-attachments-and-retained-mail">AreaFix, attachments and retained mail</a></li><li><a href="#backup-restore-and-moving-the-board">Backup, restore and moving the board</a></li></ul>
 <h2 id="what-binkd-and-sfx-do">What BinkD and SFX do</h2>
 <p>The setup uses ONE stock BinkD instance and ONE configuration profile for all your FTN networks. Each network has its own domain, addresses and outbound folder.</p>
