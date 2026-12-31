@@ -1,4 +1,4 @@
-BUILDING SPITFIRE-X BBS 1.0.0b36
+BUILDING SPITFIRE-X BBS 1.0.0b37
 
 Use a fresh extraction of the matching corresponding-source archive.
 Keep its companion folders beside SourceSnapshot. Run commands from
@@ -203,6 +203,5 @@ For all three systems see FreeBSDStarterSources/newswire-x-rss alongside
 SourceSnapshot and consult NewsWire-dependencies.txt. The CA file in
 that source matches the December 3 trust bundle in the packages.
 
-This is a private release candidate. These instructions describe the
-source layout and build steps. The helper reconstruction was checked
-separately from the three installer builds.
+These instructions describe the b37 source layout and build steps.
+The helper reconstruction was checked separately from the three installer builds.

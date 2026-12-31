@@ -15,6 +15,7 @@ enum class Outcome { success, cancelled, failure, planning_error, planning_cance
 Outcome outcome{};
 void* context = nullptr;
 unsigned acknowledgements = 0, errors = 0, closes = 0, enabled = 0, executed = 0;
+bool approve_backup = false;
 bool close_after_acknowledgement = false;
 std::atomic<unsigned> inspected{0},wrong_thread{0};
 std::atomic<bool> entered{false},retired{false};
@@ -36,7 +37,7 @@ int notice(HWND, LPCWSTR message, LPCWSTR title, UINT flags) {
     ui_only();
     last_notice = message;
     if(std::wstring(title)==L"Optional ClamAV")return clamav_choice;
-    if(std::wstring(title).find(L"Upgrade Backup")!=std::wstring::npos)return IDCANCEL;
+    if(std::wstring(title).find(L"Upgrade Backup")!=std::wstring::npos)return approve_backup ? IDYES : IDCANCEL;
     if (std::wstring(title) == L"Review SFX installation") return review_no?IDNO:IDYES;
     if (flags & MB_ICONERROR) ++errors;
     else ++acknowledgements;
@@ -86,13 +87,16 @@ ClamAvHost clamav_host()noexcept{return ClamAvHost::enabled;}
 bool clamav_installed(const std::filesystem::path&){return false;}
 }
 namespace sfx::apps::setup {
+Plan inspect_registered_uninstall(const std::wstring&,const PlanningCallbacks&) {
+    throw std::logic_error("registered uninstall is outside the dialog completion test");
+}
 void verify_payload() { throw std::runtime_error("unexpected media call in dialog-only test"); }
 Plan inspect_plan(const install::Path&, bool,const PlanningCallbacks& callbacks) {
     using namespace completion_test;++inspected;callbacks.status(PlanningPhase::installed_files);entered=true;
     if(outcome==Outcome::blocked){while(callbacks.keep_going())std::this_thread::yield();retired=true;throw PlanningCancelled();}
     if(outcome==Outcome::planning_error)throw std::runtime_error("synthetic planning error");
     if(outcome==Outcome::planning_cancel)throw PlanningCancelled();
-    Plan result;result.operation=maintenance?Operation::maintenance:Operation::fresh;return result;
+    Plan result;result.root=L"mock-root";result.operation=maintenance?Operation::maintenance:Operation::fresh;return result;
 }
 Plan inspect_plan(const install::Path& root, bool remove) { return inspect_plan(root,remove,{}); }
 std::wstring summary(const Plan&) { return L"Completion-test review"; }
@@ -127,8 +131,8 @@ int wmain() {
             if(result==Outcome::success)std::cout<<"HANDLER_TASK_TIMING {\"handler_to_queue_us\":"<<trace.requested_us-ui.review_requested_us<<",\"queue_to_start_us\":"<<trace.started_us-trace.requested_us<<",\"synthetic_checks_us\":"<<trace.finished_us-trace.started_us<<",\"finish_to_consumption_us\":"<<trace.consumed_us-trace.finished_us<<"}; mocked UI/checks, not shipping GUI timing\n";
             require(executed == 1 && !ui.busy, "one operation, no lingering busy state");
             if (result == Outcome::success) {
-                require(acknowledgements == 1 && errors == 0, "success acknowledgement exactly once");
-                require(closes == 1 && close_after_acknowledgement, "OK closes Setup after acknowledgement");
+                require(acknowledgements == 0 && errors == 0 && ui.first_run_root==L"mock-root", "fresh install handed to first-run exactly once");
+                require(closes == 1 && !close_after_acknowledgement && ui.closed, "fresh Setup closes before handoff");
                 require(enabled == 0, "no control operations after closing Setup");
             } else if (result == Outcome::cancelled) {
                 require(closes == 0 && acknowledgements == 0 && errors == 0, "No keeps Setup open without success");
@@ -140,6 +144,8 @@ int wmain() {
             }
         }
         {reset(Outcome::planning_error);Ui ui(nullptr);context=&ui;dialog(nullptr,WM_COMMAND,IDOK,0);complete(ui);require(errors==1&&executed==0&&!ui.busy&&!ui.planning.active(),"planning failure restores retry without installer");require(status.back().find(L"did not finish")!=std::wstring::npos,"planning error replaces stale checking status");outcome=Outcome::success;dialog(nullptr,WM_COMMAND,IDOK,0);complete(ui);require(executed==1&&closes==1,"planning error retry completes once");}
+        {reset(Outcome::success);maintenance=true;approve_backup=true;Ui ui(nullptr);context=&ui;dialog(nullptr,WM_COMMAND,IDOK,0);complete(ui);
+         require(executed==1 && closes==1 && close_after_acknowledgement && acknowledgements==1 && errors==0 && ui.first_run_root.empty(),"maintenance acknowledgement exactly once before close");approve_backup=false;}
         {reset(Outcome::success);maintenance=true;Ui ui(nullptr);context=&ui;dialog(nullptr,WM_COMMAND,IDOK,0);complete(ui);require(executed==0&&!ui.busy&&enabled==6&&status.back().find(L"Review cancelled")!=std::wstring::npos,"backup Cancel restores honest idle status and controls");}
         {reset(Outcome::success);review_no=true;Ui ui(nullptr);context=&ui;dialog(nullptr,WM_COMMAND,IDOK,0);complete(ui);require(executed==0&&!ui.busy&&status.back().find(L"Review cancelled")!=std::wstring::npos,"summary No clears completed checker status");}
         {reset(Outcome::success);clamav_choice=IDCANCEL;Ui ui(nullptr);context=&ui;dialog(nullptr,WM_COMMAND,IDOK,0);complete(ui);require(executed==0&&!ui.busy&&enabled==6&&status.back().find(L"Review cancelled")!=std::wstring::npos,"Optional ClamAV Cancel restores honest idle controls/status");}

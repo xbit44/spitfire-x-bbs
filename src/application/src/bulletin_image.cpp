@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstddef>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
@@ -198,7 +199,7 @@ struct ResizedRaster {
 
 std::vector<Rgb> resize_rgb(const std::vector<std::uint8_t>& pixels,
     unsigned width, unsigned height, unsigned w, unsigned h) {
-    std::vector<Rgb> resized(w * h);
+    std::vector<Rgb> resized(static_cast<std::size_t>(w) * h);
     if (width == w && height == h) {
         for (std::size_t i = 0; i < resized.size(); ++i)
             std::copy_n(pixels.data() + 3 * i, 3, resized[i].begin());
@@ -323,7 +324,7 @@ IndexedImage choose_palette(const std::vector<Rgb>& pixels) {
         std::array<std::uint64_t, 3> sum{};
         for (auto i = box.begin; i < box.end; ++i)
             for (unsigned channel = 0; channel < sum.size(); ++channel)
-                sum[channel] += bucket_channel(buckets[i].key, channel) * buckets[i].count;
+                sum[channel] += static_cast<std::uint64_t>(bucket_channel(buckets[i].key, channel)) * buckets[i].count;
         Rgb percent{}, rgb{};
         const unsigned scale = box.count * 255U;
         for (unsigned channel = 0; channel < sum.size(); ++channel) {
@@ -377,7 +378,7 @@ ResizedRaster decode_and_fit(std::string_view bytes, ImageFormat format, ImageSi
     if (work_size > (jpeg ? 192U : 96U) * 1024U * 1024U) return {};
     wuffs_base__pixel_config config{};
     config.set(WUFFS_BASE__PIXEL_FORMAT__RGB, WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, width, height);
-    std::vector<std::uint8_t> pixels(width * height * 3U), work(static_cast<std::size_t>(work_size));
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 3U), work(static_cast<std::size_t>(work_size));
     wuffs_base__pixel_buffer buffer{};
     // Decode just the first frame, with transparency composited onto the
     // zero-initialized black canvas before resizing and quantization.
@@ -490,11 +491,12 @@ std::string encode_raster_as_jxl(std::string_view source, ImageSize canvas, Imag
     if (raster.pixels.empty()) return {};
     if (format == ImageFormat::png) {
         const auto [width, height] = raster.size;
-        std::vector<Rgb> pixels(canvas.width * canvas.height);
+        std::vector<Rgb> pixels(static_cast<std::size_t>(canvas.width) * canvas.height);
         const auto left = (canvas.width - width) / 2U;
         const auto top = (canvas.height - height) / 2U;
         for (unsigned y=0; y<height; ++y)
-            std::copy_n(raster.pixels.begin()+y*width,width,pixels.begin()+(y+top)*canvas.width+left);
+            std::copy_n(raster.pixels.begin() + static_cast<std::ptrdiff_t>(y) * width, width,
+                        pixels.begin() + static_cast<std::ptrdiff_t>(y + top) * canvas.width + left);
         raster={canvas,std::move(pixels)};
     }
     static_assert(sizeof(Rgb) == 3);

@@ -68,6 +68,32 @@
    cursor = next + length;
   }
   row.appendChild(excerpt);
+  // The offline index and a locally preserved page may have different editions.
+  // Expose the matching context directly, even for file URLs without fetch.
+  var details = document.createElement('details');
+  var summary = document.createElement('summary');
+  summary.textContent = 'Read matching text';
+  details.appendChild(summary);
+  var indexed = document.createElement('p');
+  indexed.textContent = 'From the supplied index. Local edits may differ.';
+  details.appendChild(indexed);
+  var lowerText = item.text.toLowerCase();
+  var ranges = [];
+  for (var q = 0; q < terms.length; q++) {
+   var posInText = lowerText.indexOf(terms[q]);
+   if (posInText >= 0) { ranges.push([Math.max(0, posInText - 220), posInText + terms[q].length + 260]); }
+  }
+  ranges.sort(function (a, b) { return a[0] - b[0]; });
+  for (var r = 0; r < ranges.length; r++) {
+   var left = ranges[r][0], right = ranges[r][1];
+   while (r + 1 < ranges.length && ranges[r + 1][0] <= right) {
+    right = Math.max(right, ranges[++r][1]);
+   }
+   var para = document.createElement('p');
+   para.textContent = (left ? '... ' : '') + item.text.substring(left, right) + (right < item.text.length ? ' ...' : '');
+   details.appendChild(para);
+  }
+  row.appendChild(details);
   results.appendChild(row);
  }
 }());

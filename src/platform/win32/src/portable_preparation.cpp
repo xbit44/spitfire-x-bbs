@@ -156,11 +156,19 @@ ins::Receipt prepare_portable_installation(const Path& root,const std::wstring& 
     for(std::size_t i=0;i<ins::current_program_count;++i){const auto path=root/L"Bin"/ins::programs[i];programs.push_back(ins::open_object(path,false,GENERIC_READ,FILE_SHARE_READ));require(ins::file_sha256(path)==source.program_hashes[i],"preparation_program_changed_run_matching_setup_repair");}
     const auto pending=root/L"Bin"/L"preparation.pending";Intent intent;ins::Receipt next;
     auto structure=ins::structural_descriptor(owner),content=ins::mutable_descriptor(owner);
+    const auto location=ins::system_door_component_location();
+    ins::Descriptor descriptor;
+    std::unique_ptr<ins::DoorComponentChange> reservation;
+    if(!location.image.empty()){
+        descriptor=ins::shared_component_descriptor();
+        ins::DoorComponentChange::recover_registered(location,descriptor.get(),{});
+    }
     if(absent(pending)){
         intent=copied_intent(root,source);next=source;next.root=root;next.owner=owner;next.id=ins::unique_id();next.generation=1;next.door_component={};
         auto root_pin=ins::open_object(root,true,FILE_READ_ATTRIBUTES);auto bin=ins::open_object(root/L"Bin",true,FILE_READ_ATTRIBUTES);auto ftn=ins::open_object(root/L"FTN",true,FILE_READ_ATTRIBUTES);
         next.volume=ins::volume_serial(root_pin.get());next.root_id=ins::file_id(root_pin.get());next.bin_id=ins::file_id(bin.get());next.ftn_volume=ins::volume_serial(ftn.get());next.ftn_directory_id=ins::file_id(ftn.get());
         for(std::size_t i=0;i<programs.size();++i)next.program_ids[i]=ins::file_id(programs[i].get());
+        if(!location.image.empty()) reservation=ins::DoorComponentChange::reserve(location,next.id,descriptor.get());
         // Current-root structural access is needed for the exclusive journal.
         for(auto& object:objects)if(object.path==root||object.path==root/L"Bin")set_access(object,structure.get(),source.owner);
         const auto header=std::string("SFX-PREPARATION-1\n")+(intent.service?"SERVICE\n":"DESKTOP\n")+std::to_string(intent.policy)+'\n';auto bytes=ins::encode_receipt(next);bytes.insert(bytes.begin(),header.begin(),header.end());ins::create_file(pending,bytes,structure.get());
@@ -168,6 +176,7 @@ ins::Receipt prepare_portable_installation(const Path& root,const std::wstring& 
         auto journal = read_preparation_journal(pending);
         intent = journal.first;
         next = std::move(journal.second);
+        if(!location.image.empty()) reservation=ins::DoorComponentChange::reserve(location,next.id,descriptor.get());
         require(next.root==root&&next.owner==owner&&next.program_count==ins::current_program_count&&next.program_hashes==source.program_hashes,"preparation_journal_current_copy_mismatch_preserved");
         require(next.volume==ins::volume_serial(objects.front().pin.get())&&next.root_id==ins::file_id(objects.front().pin.get()),"preparation_journal_current_root_changed_preserved");
         for(std::size_t i=0;i<programs.size();++i)require(next.program_ids[i]==ins::file_id(programs[i].get()),"preparation_program_replaced_during_retry");
@@ -218,11 +227,10 @@ ins::Receipt prepare_portable_installation(const Path& root,const std::wstring& 
     if (clamav_needs_attention && clamav_attention) clamav_attention();
     // BEFORE receipt/SCM publication, including restored Automatic intent.
     ins::require_prepared_first_start(next,next.id);
-    const auto location=ins::system_door_component_location();std::unique_ptr<ins::DoorComponentChange> component;
+    std::unique_ptr<ins::DoorComponentChange> component;
     if(!location.image.empty()){
-        auto descriptor=ins::shared_component_descriptor();ins::DoorComponentChange::recover(location,descriptor.get(),[](const ins::Receipt& expected,bool remove)->std::optional<bool>{if(remove)return {};try{return ins::encode_receipt(ins::read_receipt(expected.root,expected.owner))==ins::encode_receipt(expected);}catch(...){return false;}});
         const auto bytes=ins::read_file(root/L"Bin"/L"Support"/L"SFXEXEC.DLL",4U*1024U*1024U);ins::DoorComponentPolicy policy;policy.incoming_sha256=ins::qualified_door_driver_sha256;
-        component=ins::DoorComponentChange::prepare(location,next,bytes,policy,descriptor.get());next.door_component=component->identity();
+        component=ins::DoorComponentChange::prepare(location,next,bytes,policy,descriptor.get(),false,std::move(reservation));next.door_component=component->identity();
     }
     bool registered=false;try{const auto existing=ins::read_receipt(root,owner);registered=ins::encode_receipt(existing)==ins::encode_receipt(next);require(registered,"preparation_registered_generation_changed_preserved");}catch(const std::exception& e){if(std::string(e.what())=="preparation_registered_generation_changed_preserved")throw;}
     if(!registered)ins::create_receipt(next,true);

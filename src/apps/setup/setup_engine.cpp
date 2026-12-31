@@ -133,23 +133,6 @@ void seed_door_ini(const Path& root,const std::wstring& owner){
     if(!absent(path)){auto existing=open_object(path,false);(void)existing;return;}
     const auto ini=resource(241);require(ini.size()<=16384,"setup_door_ini_oversized");auto sd=mutable_descriptor(owner);create_file(path,ini,sd.get());
 }
-std::optional<bool> component_generation_committed(const Receipt& expected,bool remove){
-    try{
-        HKEY raw{};const auto name=L"SOFTWARE\\Spitfire-X BBS.Installation."+expected.id;
-        const auto status=RegOpenKeyExW(HKEY_LOCAL_MACHINE,name.c_str(),REG_OPTION_OPEN_LINK,KEY_READ|KEY_WOW64_64KEY,&raw);
-        if(raw)RegCloseKey(raw);
-        if(status==ERROR_FILE_NOT_FOUND)return remove;
-        if(status!=ERROR_SUCCESS)return {};
-        if(remove){
-            const auto records=registered_installations({expected.id},true);
-            if(records.size()==1&&encode_receipt(records.front().receipt)==encode_receipt(expected))return false;
-        }
-        auto root=open_object(expected.root,true);if(file_id(root.get())!=expected.root_id||volume_serial(root.get())!=expected.volume)return {};
-        const auto actual=read_receipt(expected.root,expected.owner);
-        if(remove)return false;
-        return encode_receipt(actual)==encode_receipt(expected);
-    }catch(...){return {};}
-}
 DoorComponentPolicy door_component_policy(){
     // There is no shipped older incompatible core in this lineage. Keep the
     // predecessor allow-list empty until such a pair is explicitly reviewed.
@@ -1001,7 +984,22 @@ void install_programs(const Plan& plan, const std::wstring& owner, Channel& chan
     const Path& clamav_package, const std::optional<bool>& service_mode, bool install_uninstall_entry) {
     const auto media = payload(); auto structural = structural_descriptor(owner);
     const auto component_location=system_door_component_location();auto component_sd=shared_component_descriptor();
-    if(!component_location.image.empty())DoorComponentChange::recover(component_location,component_sd.get(),component_generation_committed);
+    DoorRecoveryChecks component_recovery;
+    component_recovery.retire=[](const Receipt& incomplete){
+        const auto current=recovery_registration(incomplete);
+        require(current && encode_receipt(*current)==encode_receipt(incomplete),
+                "door_component_retirement_changed");
+        unregister_app(incomplete);
+        remove_receipt(incomplete);
+    };
+    std::unique_ptr<DoorComponentChange> reservation;
+    if(!component_location.image.empty()){
+        DoorComponentChange::recover_registered(component_location,component_sd.get(),component_recovery);
+        if(!removing(plan.operation)){
+            const auto& id=plan.previous ? plan.previous->id : plan.transaction;
+            reservation=DoorComponentChange::reserve(component_location,id,component_sd.get());
+        }
+    }
     std::unique_ptr<DoorComponentChange> component;
     if (plan.operation == Operation::fresh || plan.operation == Operation::rebuild) {
         if (plan.operation == Operation::rebuild) {
@@ -1010,6 +1008,10 @@ void install_programs(const Plan& plan, const std::wstring& owner, Channel& chan
             require(absent(plan.staging), "setup_preservation_collision"); source.reset();
             require(MoveFileExW(plan.root.c_str(), plan.staging.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE,
                 "setup_source_preservation_failed_no_repair");
+        }
+        if (plan.operation == Operation::fresh) {
+            // Repeat discovery under the installation guard after review and UAC.
+            require_fresh_installation_root(plan.root);
         }
         create_directory(plan.root, structural.get());
         create_directory(plan.root / L"Bin", structural.get());
@@ -1051,7 +1053,7 @@ void install_programs(const Plan& plan, const std::wstring& owner, Channel& chan
         }
         seed_missing_sysop_docs(plan.root,owner);
         verify_mutable(plan.root, owner); verify_structure(receipt);
-        if(!component_location.image.empty()){channel.send("DOS-COMPONENT");component=DoorComponentChange::prepare(component_location,receipt,resource(240),door_component_policy(),component_sd.get());receipt.door_component=component->identity();}
+        if(!component_location.image.empty()){channel.send("DOS-COMPONENT");component=DoorComponentChange::prepare(component_location,receipt,resource(240),door_component_policy(),component_sd.get(),false,std::move(reservation));receipt.door_component=component->identity();}
         create_receipt(receipt); // Never created for a partial copy or failed ordinary initialization.
         commit_starter_door_copy(plan.root,owner);
         if(component)component->commit();
@@ -1157,9 +1159,10 @@ void install_programs(const Plan& plan, const std::wstring& owner, Channel& chan
             remove_board_tree(plan.root, [&]{channel.tick();}, true);
             require(absent(plan.root), "setup_full_removal_folder_retained");
         }
+        if(component)unregister_app(previous);
         remove_receipt(incomplete);
         if(component){component->commit();if(component->image_retained())channel.send("DOS-RETAINED");}
-        unregister_app(previous);
+        if(!component)unregister_app(previous);
         channel.send("REMOVED"); return;
     }
     verify_structure(previous);
@@ -1285,7 +1288,7 @@ void install_programs(const Plan& plan, const std::wstring& owner, Channel& chan
         }
         require(!folders.review,"setup_invalid_news_directory");
         seed_door_ini(plan.root,owner);
-        if(!component_location.image.empty()){channel.send("DOS-COMPONENT");component=DoorComponentChange::prepare(component_location,current,resource(240),door_component_policy(),component_sd.get());current.door_component=component->identity();}
+        if(!component_location.image.empty()){channel.send("DOS-COMPONENT");component=DoorComponentChange::prepare(component_location,current,resource(240),door_component_policy(),component_sd.get(),false,std::move(reservation));current.door_component=component->identity();}
         if(platform::win32::windows7_no_av())retirement=platform::win32::ClamAvRetirement::prepare(plan.root,owner,previous.id);
         // The short standalone path is eligible without a saved definition
         // only when its executable is known. Never scan unrelated Doors.
@@ -1316,8 +1319,9 @@ void install_programs(const Plan& plan, const std::wstring& owner, Channel& chan
         }
         require(restored_news,"setup_news_rollback_incomplete");
         try{channel.send("ROLLBACK-PROGRAMS");}catch(...){} // reporting cannot block rollback
+        reservation.reset();
         if(component){component->rollback();component.reset();}
-        else if(!component_location.image.empty())DoorComponentChange::recover(component_location,component_sd.get(),component_generation_committed);
+        else if(!component_location.image.empty())DoorComponentChange::recover_registered(component_location,component_sd.get(),component_recovery);
         // No success is reported after a failed update, even if rollback succeeds.
         // If any restoration fails, the durable incomplete record remains closed.
         for (std::size_t n = 0; n != previous.program_count; ++n) {
@@ -1449,7 +1453,9 @@ Plan inspect_plan(const Path& root, bool uninstall, const PlanningCallbacks& cal
     auto token = process_token(); const auto ancestors = protect_ancestors(plan.root, token.get());
     location.complete();
     if (absent(plan.root)) {
-        require(!uninstall, "setup_uninstall_installation_missing"); plan.operation = Operation::fresh;
+        require(!uninstall, "setup_uninstall_installation_missing");
+        require_fresh_installation_root(plan.root);
+        plan.operation = Operation::fresh;
     } else {
         auto root_handle = open_object(plan.root, true);
         plan.reviewed_root_id = file_id(root_handle.get()); plan.reviewed_volume = volume_serial(root_handle.get());

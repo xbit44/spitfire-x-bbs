@@ -1,5 +1,6 @@
 #include "sfx/platform/linux/file_payload_store.hpp"
 #include "sfx/platform/linux/ftn_processed_expiry.hpp"
+#include "sfx/platform/linux/installation_layout.hpp"
 #include "sfx/platform/linux/portable_file_bindings.hpp"
 #include <sodium.h>
 #include <algorithm>

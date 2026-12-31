@@ -18,6 +18,12 @@ struct DoorComponentPolicy {
     // a known owned predecessor. No callback means replacement is refused.
     std::function<bool(const Receipt&)> stopped_consumer;
 };
+struct DoorRecoveryChecks {
+    std::function<std::optional<Receipt>(const Receipt&)> lookup = recovery_registration;
+    std::function<Receipt(const Path&,const std::wstring&)> bound = read_receipt;
+    // Only Setup may complete an already authorized removal.
+    std::function<void(const Receipt&)> retire;
+};
 // Holds one cross-process exclusive file lock throughout the surrounding Setup
 // transaction. Journal and previous image survive process loss. Destructor
 // never guesses whether Setup committed: finish or rollback is explicit.
@@ -28,9 +34,15 @@ public:
     ~DoorComponentChange();
     DoorComponentChange(const DoorComponentChange&)=delete;
     DoorComponentChange& operator=(const DoorComponentChange&)=delete;
+    // Keep the capacity check and the later publication under the same lock.
+    static std::unique_ptr<DoorComponentChange> reserve(const DoorComponentLocation&,
+        const std::wstring& id, void* protected_descriptor);
     static std::unique_ptr<DoorComponentChange> prepare(const DoorComponentLocation&,
         Receipt consumer,const std::vector<std::uint8_t>& image,const DoorComponentPolicy&,
-        void* protected_descriptor,bool remove=false);
+        void* protected_descriptor,bool remove=false,
+        std::unique_ptr<DoorComponentChange> reservation={});
+    static void recover_registered(const DoorComponentLocation&,void* protected_descriptor,
+        const DoorRecoveryChecks&);
     const DoorComponentIdentity& identity() const;
     bool image_retained() const;
     void commit();

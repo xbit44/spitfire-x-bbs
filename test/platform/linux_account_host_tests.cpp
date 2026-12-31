@@ -38,7 +38,7 @@ struct Caller{
         }
     }
     void login(){
-        prompt("[Y/n] ","n");prompt("Enter your first name: ","Native\r");prompt("Enter your last name: ","Caller\r");
+        prompt("Your choice [1/2/3/4/5 or ? for help]","2");prompt("Enter your first name: ","Native\r");prompt("Enter your last name: ","Caller\r");
         prompt("Enter your password: ","Harness night caller 83\r");prompt("Press <ENTER> to continue.","\r");prompt("<Enter> to continue ","\r");prompt("Command: ");
         check(received.find("Harness night caller 83")==std::string::npos,"caller password never echoed");
     }
@@ -61,7 +61,7 @@ int main(int argc,char** argv){try{
     check(argc==3&&geteuid()!=0,"prepared private board and normal user");check(host::LinuxBbsTimeZoneRuleProvider::initialize(argv[2]),"private timezone");
     Clock clock;rt::LinuxRuntimeHost runtime(argv[1],clock,[]{return false;});check(runtime.open().code==app::LocalControlResponseCode::ok,"management opens stopped");
     const auto config_directory=host::open_owned_directory(std::filesystem::path(argv[1])/"config");
-    const auto before_policy=host::read_private_file(config_directory.get(),"SFX.conf",1024U*1024U);
+    const auto before_policy=host::read_private_file(config_directory.get(),"sfx.conf",1024U*1024U);
     const auto accounts=snapshot(runtime,0);const auto found=std::find_if(accounts.accounts.begin(),accounts.accounts.end(),[](const auto& value){return value.display_name=="Native Caller";});
     check(found!=accounts.accounts.end(),"synthetic ordinary caller exists");const auto account=found->account_id;
     check(runtime.start_bbs().code==app::LocalControlResponseCode::ok,"start actual caller service");
@@ -108,7 +108,7 @@ int main(int argc,char** argv){try{
     check(runtime.start_bbs().code==app::LocalControlResponseCode::ok,"restart before publication failure");
     Caller endangered(runtime.status().telnet_port);endangered.login();
     check(snapshot(runtime,account).online,"real caller online before failed publication");
-    check(linkat(config_directory.get(),"SFXSecurity.conf",config_directory.get(),"security-hold",0)==0,"inject unsafe publication using fixture-only hardlink");
+    check(linkat(config_directory.get(),"sfxsecurity.conf",config_directory.get(),"security-hold",0)==0,"inject unsafe publication using fixture-only hardlink");
     security.expected_revision=security_snapshot->policy.revision;security.level=30;security.label="Established Caller";
     const auto failed_publication=runtime.change_security(security);
     check(failed_publication.committed&&failed_publication.code!=app::LocalAccountResultCode::ok,"database commit cannot disguise failed file publication");
@@ -118,13 +118,13 @@ int main(int argc,char** argv){try{
     check(runtime.shutdown().code==app::LocalControlResponseCode::ok,"management closes after actual worker retirement");
     check(faccessat(config_directory.get(),"security-hold",F_OK,0)==0,"unsafe publication evidence survives shutdown");
     check(unlinkat(config_directory.get(),"security-hold",0)==0,"remove only injected fixture hardlink before recovery");
-    // Simulate interruption after DB/public policy commit but before SFX.conf
+    // Simulate interruption after DB/public policy commit but before sfx.conf
     // publication, only in this synthetic board after every caller has joined.
-    host::publish_private_file(config_directory.get(),"SFX.conf",before_policy,true);
+    host::publish_private_file(config_directory.get(),"sfx.conf",before_policy,true);
     check(runtime.open().code==app::LocalControlResponseCode::ok,"reopen reconciles interrupted policy publication from authoritative DB");
     check(runtime.configuration()->saved.security_policy_revision==security_snapshot->policy.revision+1&&runtime.security_snapshot(0).levels.size()==4,"recovered configuration retains committed catalog including failed publication");
     check(!runtime.bbs_owned(),"offline publication failure begins without any caller engine");
-    check(linkat(config_directory.get(),"SFXSecurity.conf",config_directory.get(),"offline-security-hold",0)==0,"inject offline fixture publication failure");
+    check(linkat(config_directory.get(),"sfxsecurity.conf",config_directory.get(),"offline-security-hold",0)==0,"inject offline fixture publication failure");
     security.expected_revision=runtime.security_snapshot(0).policy.revision;security.level=40;security.label="Longtime Caller";
     const auto failed_offline=runtime.change_security(security);
     check(failed_offline.committed&&failed_offline.code!=app::LocalAccountResultCode::ok,"offline committed publication failure retained");
@@ -137,10 +137,10 @@ int main(int argc,char** argv){try{
     check(unlinkat(config_directory.get(),"offline-security-hold",0)==0,"remove only offline injected fixture hardlink");
     check(runtime.open().code==app::LocalControlResponseCode::ok&&runtime.security_snapshot(0).levels.size()==5,"reopen explicitly reconciles offline committed policy");
     check(runtime.shutdown().code==app::LocalControlResponseCode::ok,"close offline recovered store");
-    auto tampered=host::read_private_file(config_directory.get(),"SFXSecurity.conf",1024U*1024U);tampered.push_back('x');
-    host::publish_private_file(config_directory.get(),"SFXSecurity.conf",tampered,true);
+    auto tampered=host::read_private_file(config_directory.get(),"sfxsecurity.conf",1024U*1024U);tampered.push_back('x');
+    host::publish_private_file(config_directory.get(),"sfxsecurity.conf",tampered,true);
     check(runtime.open().code==app::LocalControlResponseCode::recovery_required,"same-revision edited public policy refuses startup");
-    check(host::read_private_file(config_directory.get(),"SFXSecurity.conf",1024U*1024U)==tampered,"refused policy evidence preserved exactly");
+    check(host::read_private_file(config_directory.get(),"sfxsecurity.conf",1024U*1024U)==tampered,"refused policy evidence preserved exactly");
     check(runtime.shutdown().code==app::LocalControlResponseCode::ok,"close refused fixture without repairing owner file");
     std::cout<<"PASS "<<checks<<" native account host/typed mutation/real revocation and fresh login checks\n";return 0;
 }catch(const std::exception& error){std::cerr<<"FAIL "<<checks<<" "<<error.what()<<'\n';return 1;}}

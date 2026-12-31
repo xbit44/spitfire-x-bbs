@@ -15,7 +15,7 @@ int wmain(int argc,wchar_t** argv)try{
     check(!std::filesystem::exists(root),"new fixture only");const auto owner=ins::operator_sid();auto descriptor=ins::mutable_descriptor(owner);
     ins::create_directory(root,descriptor.get());ins::create_directory(root/L"Display",descriptor.get());
     std::vector<std::wstring> notices;const setup::Progress progress=[&](const auto& text){notices.push_back(text);};
-    const auto run=[&]{setup::seed_missing_stock_menus(root,owner,progress);};run();
+    const auto run=[&]{setup::seed_missing_stock_menus(root,owner,&progress);};run();
     const auto ans=root/L"Display"/L"main.ans",asc=root/L"Display"/L"main.asc";
     const auto new_ans=ins::read_file(source/L"distribution"/L"Display"/L"main.ans",262144),new_asc=ins::read_file(source/L"distribution"/L"Display"/L"main.asc",262144);
     const auto old_ans=ins::read_file(source/L"test"/L"fixtures"/L"rc9-stock"/L"main.ans",262144),old_asc=ins::read_file(source/L"test"/L"fixtures"/L"rc9-stock"/L"main.asc",262144);

@@ -48,10 +48,11 @@
     native::FtnInstallation copied_installation{copied,copied_bindings};
     auto copied_probe=native::FtnProcessedExpiry::inspect(copied_installation,original,std::make_shared<std::atomic_bool>(false));
     check(copied_probe->observation()==native::FtnProcessedExpiry::Observation::exact,"whole-folder copy and explicit Prepare recover captured original at new root");copied_probe.reset();
-    auto copied_processed=native::FilePayloadDirectory::private_store(copied/"FTN/Processed/TEST",copied_bindings);
+    auto copied_processed=native::FilePayloadDirectory::private_store(copied/"ftn/processed/test",copied_bindings);
     check(copied_processed.read(processed_name(original)).identity().file_id==original.native.file_id,"copied recovery retains portable identity and original bytes");
     auto crash_bindings=native::LinuxFilePayloadBindings::open(crash_root);native::FtnInstallation crash_installation{crash_root,crash_bindings};
-    storage::SqliteStorage crash_db(settings(crash_root/"Data"),paths);check(bool(crash_db.start()),"reopen crashed fixture database");
+    auto crash_settings=s;crash_settings.data_directory=crash_root/"data";
+    storage::SqliteStorage crash_db(crash_settings,paths);check(bool(crash_db.start()),"reopen crashed fixture database");
     probe=native::FtnProcessedExpiry::inspect(crash_installation,original,cancellation);
     check(probe->observation()==native::FtnProcessedExpiry::Observation::exact,"same-root restart restores undispatched original");probe.reset();
     pending=crash_db.pending_ftn_expiry(owner,original.ingress);

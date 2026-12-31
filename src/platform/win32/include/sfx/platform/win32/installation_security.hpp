@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -114,6 +115,9 @@ Receipt decode_receipt(const std::vector<std::uint8_t>& bytes);
 std::vector<const wchar_t*> mutable_directories_for(const Receipt&);
 void verify_ftn_directory(const Receipt&);
 Receipt read_receipt(const Path& root, const std::wstring& owner);
+// Missing means an absent key only. Unreadable, untrusted and conflicting
+// records throw, so an installer must preserve an undecidable transaction.
+std::optional<Receipt> recovery_registration(const Receipt& expected);
 struct RegisteredInstallation {
     Receipt receipt;
     bool available{false};
@@ -123,7 +127,10 @@ struct RegisteredInstallation {
 // all records; explicit ids bound native qualification to disposable fixtures.
 std::vector<RegisteredInstallation> registered_installations(
     const std::vector<std::wstring>& ids = {}, bool include_history = false,
-    const Path& exact_recorded_root = {});
+    const Path& exact_recorded_root = {}, bool* partial = nullptr);
+// Only the interactive picker may accept a partial result. Fresh setup
+// must independently establish absence during planning and before creation.
+void require_fresh_installation_root(const Path& root);
 Path suggested_installation_root(const std::vector<RegisteredInstallation>& installations);
 // Group authenticated records by folder; this does not validate or authorize
 // any incoming record. Discovery establishes availability before grouping.

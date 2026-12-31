@@ -16,10 +16,10 @@
     auto wire_output=native::FilePayloadDirectory::private_store(root/L"FTN"/L"Outbound"/L"WIRE",who);
     auto nonsecure=native::FilePayloadDirectory::private_store(root/L"FTN"/L"Nonsecure",who);
 #else
-    for(const auto* role:{"Inbound","Outbound","Processed"})check(::mkdir((root/"FTN"/role/"WIRE").c_str(),0700)==0,"new isolated wire custody directory");
-    auto wire_incoming=native::FilePayloadDirectory::private_store(root/L"FTN"/L"Inbound"/L"WIRE",bindings);
-    auto wire_output=native::FilePayloadDirectory::private_store(root/L"FTN"/L"Outbound"/L"WIRE",bindings);
-    auto nonsecure=native::FilePayloadDirectory::private_store(root/L"FTN"/L"Nonsecure",bindings);
+    for(const auto* role:{"inbound","outbound","processed"})check(::mkdir((root/"ftn"/role/"wire").c_str(),0700)==0,"new isolated wire custody directory");
+    auto wire_incoming=native::FilePayloadDirectory::private_store(root/L"ftn"/L"inbound"/L"wire",bindings);
+    auto wire_output=native::FilePayloadDirectory::private_store(root/L"ftn"/L"outbound"/L"wire",bindings);
+    auto nonsecure=native::FilePayloadDirectory::private_store(root/L"ftn"/L"nonsecure",bindings);
 #endif
     app::FtnOutboundJob private_job;private_job.id=id(87001);private_job.operation=private_job.id;
     private_job.network="WIRE";private_job.link=wire_link.code;private_job.kind=app::FtnOutboundKind::payload;

@@ -1,7 +1,7 @@
     api_get("/api/control/about",[&](const auto& request,auto& response){
         if(!request.params.empty())throw std::runtime_error("about_query_invalid");
         json_response(response,{{"product",SFX_PRODUCT_CONTROL_PANEL_DISPLAY_VERSION},
-            {"release_date",SFX_PRODUCT_RELEASE_DATE},{"platform","Linux AMD64"}});
+            {"release_date",SFX_PRODUCT_RELEASE_DATE},{"platform",freebsd_host ? "FreeBSD amd64" : "Linux AMD64"}});
     });
     api_post("/api/control/check-updates",[&](const auto& request,auto& response){
         require_keys(parse(request,128),{});

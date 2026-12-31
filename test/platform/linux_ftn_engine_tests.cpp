@@ -120,7 +120,29 @@ int main(int argc,char** argv){try {
     #include "linux_ftn_engine_held_checks.inc"
     #include "linux_ftn_engine_stored_checks.inc"
     #include "linux_ftn_engine_retention_checks.inc"
-    check(server.db->preserve_ftn_serial_history({true,{}},{}).succeeded(),"synthetic offline-publication port persists unknown-history hold");server.apply();await([&]{const auto state=server.engine->snapshot();return state.serial_recovery_required&&!state.classic_listening&&state.diagnostic=="ftn_message_id_history_needs_recovery";},"Runtime presents persistent FTN-only recovery status and stops its worker");check(!server.engine->poll("TEST","PEER"),"manual Poll cannot bypass FTN recovery hold");
+    // A missing predecessor alone must not mark a coherent restore as held.
+    server.engine->stop();
+    server.engine.reset();
+    check(server.db->preserve_ftn_serial_history({true,{}},{}).succeeded(),"preserve coherent candidate with unknown prior history");
+    const auto coherent=server.db->ftn_serial_state({true,{}});
+    check(coherent&&coherent.value&&!coherent.value->recovery_required,"unknown prior does not fabricate a recovery hold");
+    check(server.db->shutdown().succeeded(),"stop isolated store before preparing an existing recovery hold");
+    {
+        sfx::adapters::storage::internal::SqliteConnection fixture(server.root/"data/sfx.db",
+            SQLITE_OPEN_READWRITE,std::chrono::milliseconds(500),false);
+        fixture.exec("UPDATE sfx_ftn_serial_allocator SET recovery_required=1 WHERE singleton_id=1",
+                     "simulate an already held installation");
+    }
+    check(server.db->start().succeeded(),"reopen held store");
+    const auto held=server.db->ftn_serial_state({true,{}});
+    check(held&&held.value&&held.value->recovery_required,"existing recovery hold survives restart");
+    server.engine=std::make_unique<runtime::LinuxFtnEngine>(server.receipt,*server.db,*server.db,id(60001),fixture_clock,server.sounds);
+    server.apply();
+    await([&]{
+        const auto state=server.engine->snapshot();
+        return state.serial_recovery_required&&!state.classic_listening&&state.diagnostic=="ftn_message_id_history_needs_recovery";
+    },"Runtime presents persistent FTN-only recovery status and stops its worker");
+    check(!server.engine->poll("TEST","PEER"),"manual Poll cannot bypass FTN recovery hold");
     server.engine->stop();client.engine->stop();check(active(server.engine->snapshot())==0&&!server.engine->snapshot().classic_listening,"explicit shutdown joins every engine session before store close");
     #include "linux_ftn_engine_auth_diagnostic_checks.inc"
     // Linux resolver children are bounded and reaped per query.

@@ -130,7 +130,7 @@ dashboard backend. bin/tools/sfxfiletransfer and sfxqwktransfer use
 internal protocols. Let SFX start them.
 
 Check logs/system.log for startup and listener activity. Check private
-logs/web-start.log and Linux logs/browser-launch.log for diagnostics.
+logs/web-start.log for management startup diagnostics.
 Redact URLs before sharing. Use a private local path without symlinks.
 SFX checks writes, flushing, atomic replacement and locking. A local lock
 test cannot prove that network storage supports SQLite WAL shared memory.
